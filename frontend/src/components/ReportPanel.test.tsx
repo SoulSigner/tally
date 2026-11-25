@@ -6,6 +6,7 @@ import ReportPanel from "./ReportPanel";
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe("ReportPanel", () => {
@@ -36,5 +37,25 @@ describe("ReportPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: /查看报告/ }));
     expect(await screen.findByText("报告加载失败")).toBeInTheDocument();
     expect(screen.getByText("报告未就绪")).toBeInTheDocument();
+  });
+
+  it("exposes a print action that uses the print stylesheet", async () => {
+    vi.spyOn(api, "getReport").mockResolvedValue({
+      run_id: "run_1",
+      markdown: "# 2026-10 收入对账报告\n\n- 总差额：-¥372,000.00",
+      structured: {},
+      claim_refs: ["C0"],
+      rule_version: "v1.3",
+      snapshot_id: "snap",
+    });
+    const printMock = vi.fn();
+    vi.stubGlobal("print", printMock);
+    render(<ReportPanel runId="run_1" reportUrl="/api/v1/analyses/run_1/report" />);
+
+    fireEvent.click(screen.getByRole("button", { name: /查看报告/ }));
+    await screen.findByRole("heading", { name: "2026-10 收入对账报告" });
+    fireEvent.click(screen.getByRole("button", { name: /打印/ }));
+
+    expect(printMock).toHaveBeenCalledTimes(1);
   });
 });

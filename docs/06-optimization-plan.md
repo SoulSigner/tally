@@ -301,7 +301,7 @@ OPT-01 心跳续期
 | OPT-12 | 澄清流程 UI | P1 | 未开始 |
 | OPT-13 | 渠道下钻面板 + 验证 | P1 | **完成**（2026-11-26，见 docs/03 §25.13） |
 | OPT-14 | 幂等键/运行 TTL | P2 | **完成**（2026-11-26，见 docs/03 §25.9） |
-| OPT-15 | 报告 PDF 导出 | P2 | 未开始 |
+| OPT-15 | 报告 PDF 导出 | P2 | **完成**（2026-11-26，见 docs/03 §25.14） |
 | OPT-16 | 可访问性与错误边界 | P2 | **完成**（2026-11-26，见 docs/03 §25.12） |
 | OPT-17 | uv 锁文件 + Docker 分层 | P1 | 未开始 |
 | OPT-18 | Worker healthcheck/优雅停机 | P2 | **完成**（2026-11-26，见 docs/03 §25.11） |
@@ -328,3 +328,4 @@ OPT-01 心跳续期
 | 2026-11-26 | v0.12 | OPT-18 完成（poll 标记 + healthcheck CLI + draining 日志 + compose 健康检查/停机宽限），回归 `pytest -q` 537 passed、`ruff` 通过 |
 | 2026-11-26 | v0.13 | OPT-16 完成（ErrorBoundary + Skip link + 抽屉焦点陷阱/还原），前端 36 tests + build 通过 |
 | 2026-11-26 | v0.14 | OPT-13 完成（详情 drilldown + 渠道构成面板 + Verifier `channel_breakdown` 独立复算），回归 `pytest -q` 539 passed、前端 39 tests + build 通过 |
+| 2026-11-26 | v0.15 | OPT-15 完成（打印/导出 PDF：`@media print` + 按钮，零服务端依赖），前端 43 tests + build 通过 |

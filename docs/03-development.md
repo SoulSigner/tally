@@ -2886,3 +2886,31 @@ GREEN cd frontend; npm test → 13 files / 39 tests passed；npm run build 成�
 **已知限制**：下钻只暴露 `drill_channel`（region/category 维度已由编译器支持但未发布）；
 占比用四舍五入，合计可能与 100.00% 差 0.01–0.02 个百分点；Verifier 的渠道检查只对
 “已发布拆分”生效（未发布时不额外查询）——这是有意的成本控制。
+
+### 25.14 OPT-15 报告 PDF 导出（完成）
+
+**行为**：报告展开后出现“打印 / 导出 PDF”按钮，调用浏览器打印（`window.print()`）；
+打印样式只保留内容区（隐藏顶栏、页脚、按钮、输入区、历史与抽屉），卡片去阴影、
+表格禁止跨页断裂、`@page` 14mm 页边距。服务端零新增依赖。
+
+**实现**：
+
+| 位置 | 变更 |
+|---|---|
+| `frontend/src/components/ReportPanel.tsx` | 新增打印按钮（`Printer` 图标，`window.print()`） |
+| `frontend/src/styles/global.css` | 新增 `@media print` 区块：`@page` 边距、隐藏 chrome、`break-inside: avoid`、`.report` 排版 |
+| `frontend/src/styles/print.test.ts` | 结构断言：存在 `@media print`/`@page`、隐藏 `.topbar`/`.page-footer`/`.button-row`、保留 `.report` 与 `break-inside` |
+| `frontend/src/components/ReportPanel.test.tsx` | 打印按钮存在且只调用 `print()` 一次 |
+
+**TDD 证据**：
+
+```text
+RED   cd frontend; npm test（未加按钮与 @media print）
+      ReportPanel 打印用例失败：找不到“打印 / 导出 PDF”按钮；print.test.ts 无 @media print
+GREEN cd frontend; npm test → 14 files / 43 tests passed
+GREEN cd frontend; npm run build → 成功（CSS 16.58 kB，JS 385.00 kB）
+```
+
+**已知限制**：PDF 由浏览器打印对话框生成，分页/页眉页脚取决于浏览器设置，未做服务端渲染；
+打印整页内容（含 KPI、差异桥、下钻、报告），未提供“只打印报告”的开关；
+无 PDF 自动快照测试（无浏览器容器），只断言样式结构与打印调用。

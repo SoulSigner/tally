@@ -1,4 +1,4 @@
-import { Copy, Download, FileText } from "lucide-react";
+import { Copy, Download, FileText, Printer } from "lucide-react";
 import { useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -89,6 +89,14 @@ export default function ReportPanel({ runId, reportUrl }: ReportPanelProps) {
               <button type="button" className="button button--ghost" onClick={downloadMarkdown}>
                 <Download size={16} aria-hidden="true" />
                 下载
+              </button>
+              <button
+                type="button"
+                className="button button--ghost"
+                onClick={() => window.print()}
+              >
+                <Printer size={16} aria-hidden="true" />
+                打印 / 导出 PDF
               </button>
             </>
           )}

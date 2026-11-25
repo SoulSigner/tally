@@ -1325,3 +1325,52 @@ button {
     grid-column: 1 / -1;
   }
 }
+
+/* -------------------------------------------------------- print / PDF export */
+
+@media print {
+  @page {
+    margin: 14mm;
+  }
+
+  body {
+    background: #fff;
+  }
+
+  .skip-link,
+  .topbar,
+  .page-footer,
+  .button-row,
+  .composer,
+  .run-history,
+  .drawer {
+    display: none !important;
+  }
+
+  .page {
+    padding: 0;
+    max-width: none;
+  }
+
+  .card {
+    box-shadow: none;
+    border: 1px solid #d9dee8;
+    break-inside: avoid;
+  }
+
+  .report {
+    break-inside: auto;
+  }
+
+  .report h1 {
+    font-size: 20pt;
+  }
+
+  .report table {
+    page-break-inside: avoid;
+  }
+
+  .report a::after {
+    content: "";
+  }
+}

@@ -306,6 +306,19 @@ cd frontend; npm test / npm run build                   → 39 passed / 成功�
 - 篡改 `drill_channel` 证据后重跑，run 进入 `VERIFICATION_FAILED`，失败事件含 `channel`；
 - 前端“渠道构成”渲染 5/n 个 `progressbar`，金额与占比来自 API（无硬编码）。
 
+### 2.21 迭代验证（OPT-15 报告 PDF 导出，2026-11-26）
+
+```text
+cd frontend; npm test    → Test Files 14 passed, Tests 43 passed
+cd frontend; npm run build → 成功（CSS 16.58 kB，JS 385.00 kB）
+```
+
+关键断言：
+
+- 报告展开后出现“打印 / 导出 PDF”，点击只调用一次 `window.print()`；
+- `@media print` 区块存在：`@page` 边距、隐藏 `.topbar`/`.page-footer`/`.button-row`、
+  保留 `.report` 与 `break-inside`（样式结构断言）。
+
 ---
 
 ## 3. Definition of Done 对照
