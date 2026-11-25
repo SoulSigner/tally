@@ -216,6 +216,23 @@ pytest -q                                                      → 508 passed (2
 - `extra={"sql": ..., "result_json": ...}` 不会进入日志；
 - 异常只记录 `error.type` 与脱敏消息，无 traceback；5xx 请求日志为 WARNING。
 
+### 2.15 迭代验证（OPT-07 登录与创建限流，2026-11-26）
+
+```text
+pytest backend/tests/unit/test_rate_limit.py -q               → 6 passed
+pytest backend/tests/integration/test_rate_limit_integration.py -q → 4 passed
+ruff check backend                                            → All checks passed
+pytest -q                                                     → 518 passed (2:10)
+```
+
+关键断言：
+
+- 同一 `(IP, email)` 连续失败：第 1–2 次 401，第 3 次 429 `RATE_LIMITED` 且 `Retry-After > 0`；
+- 成功登录清空失败计数（成功后再失败仍是 401，不是 429）；
+- 不同 email 共用同一 IP 不互相牵连；
+- 创建 run 第 3 次（limit=2 测试配置）429，并写 `security.rate_limited` / `DENY` 审计；
+- 限流器状态在测试间重置（autouse fixture），避免限流污染无关用例。
+
 ---
 
 ## 3. Definition of Done 对照

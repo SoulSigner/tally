@@ -85,6 +85,7 @@ class RunSummary(BaseModel):
 class RunListResponse(BaseModel):
     runs: list[RunSummary] = Field(default_factory=list)
     next_before_created_at: datetime | None = None
+    next_before_id: str | None = None
 
 
 class EventPayload(BaseModel):

@@ -1392,13 +1392,14 @@ class LLMProvider(Protocol):
 
 ### 10.4 查询运行与历史
 
-`GET /api/v1/analyses?limit=20&before_created_at=...`：
+`GET /api/v1/analyses?limit=20&before_created_at=...&before_id=...`：
 
 - 返回当前 tenant 最近的 run 摘要（`id/status/period/question/created_at/error_code/...`），
   按 `created_at DESC, id DESC` 排序；
 - 只按 JWT 的 tenant 过滤，跨租户即使知道 run id 也不可见；
-- `limit` 范围 1–100（默认 20）；`before_created_at` 传上一页最后一条的 `created_at`；
-  恰好取满时返回 `next_before_created_at`，否则为 `null`；
+- `limit` 范围 1–100（默认 20）；游标是复合键 `(created_at, id)`：
+  `before_created_at` + `before_id` 一起传可避免同一时间戳的 run 被跳过或重复；
+  恰好取满时返回 `next_before_created_at` / `next_before_id`，否则为 `null`；
 - 前端“最近运行”卡片用它渲染历史列表，点击进入 `/analysis/{id}`。
 
 `GET /api/v1/analyses/{id}`：
@@ -2512,8 +2513,8 @@ GREEN cd frontend; npm run build
 
 **安全断言**：acme 的列表不含 globex 的 run，反之亦然；未带 token 返回 401；`limit` 0/101 返回 422。
 
-**已知限制**：游标基于 `created_at`，同一微秒创建的多条 run 需依赖 `before_created_at` 的严格小于语义；
-分页只做“加载更早”，不做总数统计；刷新页面仍会丢失 token（深链需重新登录，符合 Q2 默认）。
+**已知限制**：游标是 `(created_at, id)` 复合键（`before_created_at` + `before_id`），
+只做“加载更早”，不做总数统计；刷新页面仍会丢失 token（深链需重新登录，符合 Q2 默认）。
 
 ### 25.4 OPT-05 失败分支演示（完成）
 
@@ -2681,3 +2682,34 @@ GREEN pytest backend/tests/integration/test_api.py::test_request_log_carries_the
 **已知限制**：`uvicorn.access` 自身的访问行仍是 uvicorn 格式（作为第二行 coexist），且其
 `request_id` 为 `req_local`（contextvar 已复位）；如需单一访问日志可在 uvicorn 层关闭 access log；
 日志落 stdout 未接入采集/轮转；`latency_ms` 为墙钟毫秒。
+
+### 25.8 OPT-07 登录与创建限流（完成）
+
+**行为**：登录失败按 `(客户端 IP, email)` 计 5 次 / 15 分钟，超限返回 `429 RATE_LIMITED` +
+`Retry-After`；创建 run 按 `user_id` 计 30 次 / 60 秒，超限 429 并写
+`action=security.rate_limited`、`decision=DENY` 审计；成功登录清空该 key 的失败计数。
+
+**实现**：
+
+| 位置 | 变更 |
+|---|---|
+| `app/core/rate_limit.py` | `SlidingWindowLimiter`（deque 时间戳 + 可注入 clock；`hit/peek/reset_key/reset/configure`），进程内单例 `get_login_limiter()` / `get_create_limiter()` |
+| `app/core/errors.py` | 新增 `RateLimited`（429，携带 `retry_after_seconds`） |
+| `app/api/errors.py` | 429 响应加 `Retry-After` 头 |
+| `app/api/routes/auth.py` | 登录前 `peek` 拦截；失败 `hit`、成功 `reset_key`；key 含 IP，避免全站被单账号锁死 |
+| `app/api/routes/analyses.py` | 创建前 `hit(user)`；超限先审计（不带问题原文）再 429 |
+
+**TDD 证据**：
+
+```text
+RED   pytest backend/tests/unit/test_rate_limit.py -q
+      6 failed：stub 恒允许，无计数/窗口/retry_after
+GREEN pytest backend/tests/unit/test_rate_limit.py -q → 6 passed
+RED   pytest backend/tests/integration/test_rate_limit_integration.py -q
+      2 failed：第 3 次失败登录仍 401；第 3 次创建仍 202
+GREEN pytest backend/tests/integration/test_rate_limit_integration.py -q → 4 passed
+回归  ruff check backend → All checks passed；pytest -q → 519 passed
+```
+
+**已知限制**：进程内计数（单实例演示；多实例需共享存储，见 Q3）；重启即清零；
+`X-Forwarded-For` 未解析（本地演示无反向代理）；限流事件审计只记录 scope，不记录 email/问题内容。

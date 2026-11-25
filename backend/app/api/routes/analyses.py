@@ -21,7 +21,8 @@ from app.api.schemas import (
     RunListResponse,
     RunSummary,
 )
-from app.core.errors import EvidenceNotFound, ReportNotReady
+from app.core.errors import EvidenceNotFound, RateLimited, ReportNotReady
+from app.core.rate_limit import get_create_limiter
 from app.services.audit import AuditService
 from app.services.auth import AuthUser
 from app.services.evidence import ClaimService, EvidenceService, ReportService
@@ -98,6 +99,17 @@ def create_run(
     service: Annotated[RunService, Depends(get_run_service)],
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> CreateRunResponse:
+    decision = get_create_limiter().hit(f"user:{user.id}")
+    if not decision.allowed:
+        AuditService().record(
+            tenant_id=user.tenant_id,
+            actor_id=user.id,
+            action="security.rate_limited",
+            resource="analyses",
+            decision="DENY",
+            detail={"scope": "analysis.create"},
+        )
+        raise RateLimited(retry_after_seconds=decision.retry_after_seconds)
     run = service.create_run(
         user=_auth_user(user),
         question=payload.question,
@@ -116,14 +128,19 @@ def list_runs(
     service: Annotated[RunService, Depends(get_run_service)],
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     before_created_at: Annotated[datetime | None, Query()] = None,
+    before_id: Annotated[str | None, Query(max_length=64)] = None,
 ) -> RunListResponse:
     runs = service.list_runs(
-        _auth_user(user), limit=limit, before_created_at=before_created_at
+        _auth_user(user),
+        limit=limit,
+        before_created_at=before_created_at,
+        before_id=before_id,
     )
-    next_cursor = runs[-1].created_at if len(runs) == limit else None
+    last = runs[-1] if len(runs) == limit else None
     return RunListResponse(
         runs=[_summary(run) for run in runs],
-        next_before_created_at=next_cursor,
+        next_before_created_at=last.created_at if last else None,
+        next_before_id=last.id if last else None,
     )
 
 

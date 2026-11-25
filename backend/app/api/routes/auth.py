@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 
 from app.api.deps import CurrentUser, get_auth_service, get_current_user
 from app.api.schemas import (
@@ -14,10 +14,16 @@ from app.api.schemas import (
     TenantPayload,
     UserPayload,
 )
-from app.core.errors import AuthError
+from app.core.errors import AuthError, RateLimited
+from app.core.rate_limit import get_login_limiter
 from app.services.auth import AuthService
 
 router = APIRouter(tags=["auth"])
+
+
+def _login_key(request: Request, email: str) -> str:
+    client_ip = request.client.host if request.client else "unknown"
+    return f"{client_ip}|{email.strip().lower()}"
 
 
 def _user_payload(user_id: str, email: str, role: str, tenant_id: str, scopes: tuple[str, ...]) -> UserPayload:
@@ -31,8 +37,22 @@ def _user_payload(user_id: str, email: str, role: str, tenant_id: str, scopes: t
 
 
 @router.post("/auth/login", response_model=LoginResponse)
-def login(payload: LoginRequest, service: Annotated[AuthService, Depends(get_auth_service)]) -> LoginResponse:
-    result = service.login(payload.email, payload.password)
+def login(
+    payload: LoginRequest,
+    request: Request,
+    service: Annotated[AuthService, Depends(get_auth_service)],
+) -> LoginResponse:
+    limiter = get_login_limiter()
+    key = _login_key(request, payload.email)
+    decision = limiter.peek(key)
+    if not decision.allowed:
+        raise RateLimited(retry_after_seconds=decision.retry_after_seconds)
+    try:
+        result = service.login(payload.email, payload.password)
+    except AuthError:
+        limiter.hit(key)
+        raise
+    limiter.reset_key(key)
     return LoginResponse(
         access_token=result.access_token,
         expires_in=result.expires_in,

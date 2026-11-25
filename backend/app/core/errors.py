@@ -37,6 +37,16 @@ class AuthError(TallyError):
     public_message = "Authentication required"
 
 
+class RateLimited(TallyError):
+    code = "RATE_LIMITED"
+    http_status = 429
+    public_message = "Too many requests; retry later"
+
+    def __init__(self, message: str | None = None, *, retry_after_seconds: int = 1) -> None:
+        super().__init__(message)
+        self.retry_after_seconds = max(1, int(retry_after_seconds))
+
+
 class ForbiddenError(TallyError):
     code = "FORBIDDEN"
     http_status = 403

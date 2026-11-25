@@ -55,12 +55,15 @@ def list_runs(
     *,
     limit: int | None = None,
     before_created_at: str | None = None,
+    before_id: str | None = None,
 ) -> dict[str, Any]:
     params: dict[str, Any] = {}
     if limit is not None:
         params["limit"] = limit
     if before_created_at is not None:
         params["before_created_at"] = before_created_at
+    if before_id is not None:
+        params["before_id"] = before_id
     response = client.get("/api/v1/analyses", headers=auth_header(payload), params=params)
     assert response.status_code == 200, response.text
     return response.json()
@@ -91,14 +94,30 @@ def test_list_returns_newest_first_with_a_page_cursor(client: TestClient) -> Non
     second = create_run(client, acme, "历史分页 B")
     third = create_run(client, acme, "历史分页 C")
 
-    page = list_runs(client, acme, limit=2)
-    assert [run["id"] for run in page["runs"]] == [third, second]
-    assert page["next_before_created_at"] == page["runs"][-1]["created_at"]
+    # The page must follow the same (created_at, id) order as the full list,
+    # even when two runs share a timestamp.
+    everything = {
+        run["id"]: run for run in list_runs(client, acme, limit=100)["runs"]
+    }
+    ordered = [run for run in everything.values() if run["id"] in {first, second, third}]
+    expected_first_page = [run["id"] for run in ordered[:2]]
 
-    older = list_runs(client, acme, limit=2, before_created_at=page["next_before_created_at"])
+    page = list_runs(client, acme, limit=2)
+    assert [run["id"] for run in page["runs"]] == expected_first_page
+    assert page["next_before_created_at"] == page["runs"][-1]["created_at"]
+    assert page["next_before_id"] == page["runs"][-1]["id"]
+
+    older = list_runs(
+        client,
+        acme,
+        limit=2,
+        before_created_at=page["next_before_created_at"],
+        before_id=page["next_before_id"],
+    )
     older_ids = [run["id"] for run in older["runs"]]
     assert first in older_ids
     assert third not in older_ids
+    assert not set(older_ids) & set(expected_first_page)
 
 
 def test_list_summary_carries_the_fields_the_ui_needs(client: TestClient) -> None:

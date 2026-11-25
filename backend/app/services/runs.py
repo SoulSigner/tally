@@ -178,15 +178,24 @@ class RunService:
         *,
         limit: int = 20,
         before_created_at: datetime | None = None,
+        before_id: str | None = None,
     ) -> list[RunRecord]:
         """Recent runs of the caller's tenant, newest first.
 
         The tenant filter is mandatory: the history list must never reveal
-        another tenant's runs, even when the caller knows a run id.
+        another tenant's runs, even when the caller knows a run id. The cursor is
+        the composite `(created_at, id)` so runs sharing a timestamp are neither
+        skipped nor repeated between pages.
         """
         clauses = ["tenant_id = :tenant_id"]
         params: dict[str, Any] = {"tenant_id": user.tenant_id, "limit": int(limit)}
-        if before_created_at is not None:
+        if before_created_at is not None and before_id is not None:
+            clauses.append(
+                "(created_at, id) < (:before_created_at, :before_id)"
+            )
+            params["before_created_at"] = before_created_at
+            params["before_id"] = before_id
+        elif before_created_at is not None:
             clauses.append("created_at < :before_created_at")
             params["before_created_at"] = before_created_at
         with self._session_factory() as session:

@@ -17,6 +17,39 @@ import pytest
 from app.config import Settings, get_settings
 
 
+@pytest.fixture(autouse=True)
+def _reset_rate_limiters() -> Iterator[None]:
+    """Keep the in-process login/create limiters from leaking between tests.
+
+    Rate limiting is process-wide by design; without this reset a suite that
+    creates dozens of runs would trip the create-run budget and fail unrelated
+    tests. The limiter tests reconfigure their own policy after this reset, and
+    the defaults are restored afterwards.
+    """
+    from app.core.rate_limit import (
+        DEFAULT_CREATE_RUN_LIMIT,
+        DEFAULT_CREATE_RUN_WINDOW_SECONDS,
+        DEFAULT_LOGIN_FAILURE_LIMIT,
+        DEFAULT_LOGIN_FAILURE_WINDOW_SECONDS,
+        get_create_limiter,
+        get_login_limiter,
+    )
+
+    def restore() -> None:
+        get_login_limiter().configure(
+            limit=DEFAULT_LOGIN_FAILURE_LIMIT,
+            window_seconds=DEFAULT_LOGIN_FAILURE_WINDOW_SECONDS,
+        )
+        get_create_limiter().configure(
+            limit=DEFAULT_CREATE_RUN_LIMIT,
+            window_seconds=DEFAULT_CREATE_RUN_WINDOW_SECONDS,
+        )
+
+    restore()
+    yield
+    restore()
+
+
 def to_dsn(url: str) -> str:
     """Convert a SQLAlchemy URL into a plain libpq DSN for psycopg."""
     return url.replace("postgresql+psycopg://", "postgresql://")

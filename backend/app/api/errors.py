@@ -5,7 +5,7 @@ from __future__ import annotations
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from app.core.errors import AuthError, TallyError
+from app.core.errors import AuthError, RateLimited, TallyError
 from app.core.request_context import get_request_id
 
 
@@ -15,6 +15,8 @@ def register_error_handlers(app: FastAPI) -> None:
         headers = {"X-Request-ID": get_request_id()}
         if isinstance(exc, AuthError):
             headers["WWW-Authenticate"] = "Bearer"
+        if isinstance(exc, RateLimited):
+            headers["Retry-After"] = str(exc.retry_after_seconds)
         return JSONResponse(
             status_code=exc.http_status,
             headers=headers,
