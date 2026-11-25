@@ -32,6 +32,7 @@ function detail(status: RunDetail["run"]["status"]): RunDetail {
     bridge: null,
     verification: null,
     report_url: null,
+    drilldown: null,
     links: { self: "/api/v1/analyses/run_test", events: "/events" },
   };
 }

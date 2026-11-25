@@ -349,14 +349,29 @@ def _bridge_payload(bridge: DifferenceBridge) -> dict[str, Any]:
     }
 
 
+def _drill_rows(evidence: list[dict[str, Any]], query_key: str) -> list[dict[str, Any]]:
+    for item in evidence:
+        if item.get("query_key") == query_key and isinstance(item.get("result"), list):
+            return list(item["result"])
+    return []
+
+
 def _verify_body(state: AnalysisState, deps: StageDependencies) -> dict[str, Any]:
     result = _analyst_from_evidence(state, deps)
     claims = state.get("claims") or deps.claims.load(state["run_id"])
+    evidence_rows = state.get("evidence") or deps.evidence.load(state["run_id"])
+    channel_amounts = tuple(
+        (str(row["dimension_value"]), int(row["gross_bookings_cents"]))
+        for row in _drill_rows(evidence_rows, "drill_channel")
+        if row.get("dimension_value") is not None
+        and row.get("gross_bookings_cents") is not None
+    )
     expected = ExpectedSnapshot(
         gross_bookings_cents=result.bridge.gross_bookings_cents,
         recognized_revenue_cents=result.bridge.recognized_revenue_cents,
         bucket_amounts={row.bucket: row.amount_cents for row in result.bridge.rows},
         bucket_counts={row.bucket: row.count for row in result.bridge.rows},
+        channel_amounts=channel_amounts,
         claim_evidence_hashes=tuple(
             str(claim["evidence_hash"]) for claim in claims if claim.get("evidence_hash")
         ),

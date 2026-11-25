@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Header, Query, status
 
@@ -12,6 +12,8 @@ from app.api.schemas import (
     ClaimPayload,
     CreateRunRequest,
     CreateRunResponse,
+    DrilldownPayload,
+    DrilldownRow,
     EventPayload,
     EventsResponse,
     EvidenceResponse,
@@ -23,6 +25,7 @@ from app.api.schemas import (
 )
 from app.core.errors import EvidenceNotFound, RateLimited, ReportNotReady
 from app.core.rate_limit import get_create_limiter
+from app.domain.channels import channel_label
 from app.services.audit import AuditService
 from app.services.auth import AuthUser
 from app.services.evidence import ClaimService, EvidenceService, ReportService
@@ -122,6 +125,35 @@ def create_run(
     return CreateRunResponse(run_id=run.id, status=run.status, links=_links(run.id))
 
 
+def _drilldown(evidence_rows: list[dict[str, Any]]) -> DrilldownPayload | None:
+    """Publish the channel split already stored as drilldown evidence."""
+    rows = next(
+        (
+            item["result"]
+            for item in evidence_rows
+            if item.get("query_key") == "drill_channel"
+            and isinstance(item.get("result"), list)
+        ),
+        None,
+    )
+    if not rows:
+        return None
+    total = sum(int(row["gross_bookings_cents"]) for row in rows)
+    payload: list[DrilldownRow] = []
+    for row in rows:
+        amount = int(row["gross_bookings_cents"])
+        payload.append(
+            DrilldownRow(
+                key=str(row["dimension_value"]),
+                label=channel_label(str(row["dimension_value"])),
+                gross_bookings_cents=amount,
+                order_count=int(row.get("order_count") or 0),
+                share_basis_points=round(amount * 10_000 / total) if total else 0,
+            )
+        )
+    return DrilldownPayload(dimension="channel", rows=payload)
+
+
 @router.get("", response_model=RunListResponse)
 def list_runs(
     user: Annotated[CurrentUser, Depends(require_role("analyst", "admin"))],
@@ -154,6 +186,7 @@ def get_run(
     events = service.events(run_id)
     claims = ClaimService().load(run_id)
     report = ReportService().load(run_id)
+    evidence_rows = EvidenceService().load(run_id)
     structured = (report or {}).get("structured") or {}
     return RunDetailResponse(
         run=_summary(run),
@@ -163,6 +196,7 @@ def get_run(
         bridge=structured.get("bridge"),
         verification=structured.get("verification"),
         report_url=f"/api/v1/analyses/{run_id}/report" if report else None,
+        drilldown=_drilldown(evidence_rows),
         links=_links(run.id),
     )
 

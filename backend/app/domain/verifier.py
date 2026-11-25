@@ -113,6 +113,19 @@ ENTRY_TYPE_BY_BUCKET = {
     "rounding": "adjustment",
 }
 
+VERIFY_CHANNEL_BREAKDOWN_SQL = """
+SELECT
+    o.channel_id AS dimension_value,
+    COALESCE(SUM(o.gross_amount_cents), 0)::bigint AS gross_bookings_cents
+FROM analytics.orders o
+JOIN analytics.dim_calendar d
+  ON d.calendar_date = (o.order_ts AT TIME ZONE 'Asia/Shanghai')::date
+WHERE o.tenant_id = %(tenant_id)s
+  AND d.period = %(period)s
+GROUP BY o.channel_id
+ORDER BY o.channel_id
+"""
+
 
 @dataclass(frozen=True, slots=True)
 class VerificationCheck:
@@ -140,6 +153,7 @@ class ExpectedSnapshot:
     recognized_revenue_cents: int
     bucket_amounts: dict[str, int] = field(default_factory=dict)
     bucket_counts: dict[str, int] = field(default_factory=dict)
+    channel_amounts: tuple[tuple[str, int], ...] = ()
     claim_evidence_hashes: tuple[str, ...] = ()
     evidence_hashes: tuple[str, ...] = ()
 
@@ -181,6 +195,13 @@ class Verifier:
                 purpose="verification",
                 estimated_rows=1,
             ),
+            CompiledQuery(
+                query_key="verify_channel_breakdown",
+                sql=VERIFY_CHANNEL_BREAKDOWN_SQL,
+                params=dict(params),
+                purpose="verification",
+                estimated_rows=5,
+            ),
         ]
         for bucket in bucket_order():
             entry_type = ENTRY_TYPE_BY_BUCKET.get(bucket)
@@ -200,6 +221,7 @@ class Verifier:
     def verify(self, ctx: ExecutionContext, expected: ExpectedSnapshot) -> VerificationReport:
         checks: list[VerificationCheck] = []
         results: dict[str, dict[str, Any]] = {}
+        row_sets: dict[str, list[dict[str, Any]]] = {}
         for index, query in enumerate(self.build_queries(ctx), start=1):
             decision = self.guard.evaluate(query, ctx, queries_in_run=index)
             if not decision.allowed:
@@ -212,10 +234,16 @@ class Verifier:
                 )
                 return VerificationReport(status="FAILED", checks=tuple(checks), residual_cents=0)
             evidence = self.executor.execute(query, ctx, snapshot_id=f"verify_{ctx.run_id}")
-            results[query.query_key] = evidence.result[0]
+            rows = list(evidence.result)
+            row_sets[query.query_key] = rows
+            if len(rows) == 1:
+                results[query.query_key] = rows[0]
 
         checks.extend(self._control_checks(results["verify_control_totals"], expected))
         checks.extend(self._bucket_checks(results, expected))
+        checks.extend(
+            self._channel_checks(row_sets.get("verify_channel_breakdown", []), expected)
+        )
 
         difference = expected.recognized_revenue_cents - expected.gross_bookings_cents
         bucket_total = sum(expected.bucket_amounts.get(bucket, 0) for bucket in bucket_order())
@@ -285,6 +313,39 @@ class Verifier:
                 expected=str(expected.recognized_revenue_cents),
                 actual=str(recognized),
             ),
+        ]
+
+    def _channel_checks(
+        self, rows: list[dict[str, Any]], expected: ExpectedSnapshot
+    ) -> list[VerificationCheck]:
+        """The published channel breakdown must equal an independent aggregation.
+
+        Skipped when the snapshot carries no channel data (older unit-level
+        callers); the analysis node always provides it.
+        """
+        if not expected.channel_amounts:
+            return []
+        published = {str(key): int(amount) for key, amount in expected.channel_amounts}
+        verified = {
+            str(row["dimension_value"]): int(row["gross_bookings_cents"]) for row in rows
+        }
+        mismatched = {
+            key: (published.get(key), verified.get(key))
+            for key in set(published) | set(verified)
+            if published.get(key) != verified.get(key)
+        }
+        return [
+            VerificationCheck(
+                name="channel_breakdown",
+                status="PASSED" if not mismatched else "FAILED",
+                expected=str(sum(verified.values())),
+                actual=str(sum(published.values())),
+                detail=(
+                    None
+                    if not mismatched
+                    else f"{len(mismatched)} channel(s) differ: {sorted(mismatched)[:3]}"
+                ),
+            )
         ]
 
     def _bucket_checks(

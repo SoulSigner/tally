@@ -1267,3 +1267,61 @@ button {
 .page:focus {
   outline: none;
 }
+
+/* ------------------------------------------------------------ drilldown */
+
+.drilldown {
+  list-style: none;
+  margin: 16px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.drilldown__item {
+  display: grid;
+  grid-template-columns: minmax(140px, 200px) minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 12px;
+}
+
+.drilldown__label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.drilldown__bar {
+  height: 10px;
+  border-radius: 999px;
+  background: #eef2f8;
+  overflow: hidden;
+}
+
+.drilldown__bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--blue);
+}
+
+.drilldown__amount,
+.drilldown__share {
+  white-space: nowrap;
+}
+
+.drilldown__share {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+@media (max-width: 760px) {
+  .drilldown__item {
+    grid-template-columns: 1fr auto;
+  }
+
+  .drilldown__bar {
+    grid-column: 1 / -1;
+  }
+}

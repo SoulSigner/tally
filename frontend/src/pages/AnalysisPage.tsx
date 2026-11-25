@@ -6,6 +6,7 @@ import { api } from "../api/client";
 import { TERMINAL_STATUSES, type Claim, type RunDetail } from "../api/types";
 import BridgeTable from "../components/BridgeTable";
 import CompositionPanel from "../components/CompositionPanel";
+import DrilldownPanel from "../components/DrilldownPanel";
 import EvidenceDrawer from "../components/EvidenceDrawer";
 import KpiStrip from "../components/KpiStrip";
 import ReportPanel from "../components/ReportPanel";
@@ -279,6 +280,7 @@ export default function AnalysisPage() {
           />
           {detail.bridge && <BridgeTable rows={detail.bridge} />}
           {detail.bridge && <CompositionPanel rows={detail.bridge} />}
+          <DrilldownPanel drilldown={detail.drilldown} />
           <ReportPanel runId={detail.run.id} reportUrl={detail.report_url} />
           {detail.claims.length > 0 && (
             <ClaimsPanel claims={detail.claims} onOpenEvidence={setEvidenceKey} />

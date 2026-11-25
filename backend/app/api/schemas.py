@@ -111,6 +111,19 @@ class ReadyResponse(BaseModel):
     status: str
     alembic_version: str | None = None
 
+class DrilldownRow(BaseModel):
+    key: str
+    label: str
+    gross_bookings_cents: int
+    order_count: int
+    share_basis_points: int
+
+
+class DrilldownPayload(BaseModel):
+    dimension: str
+    rows: list[DrilldownRow] = Field(default_factory=list)
+
+
 class ClaimPayload(BaseModel):
     claim_key: str
     text: str
@@ -130,6 +143,7 @@ class RunDetailResponse(BaseModel):
     bridge: list[dict[str, Any]] | None = None
     verification: dict[str, Any] | None = None
     report_url: str | None = None
+    drilldown: DrilldownPayload | None = None
     links: RunLinks
 
 

@@ -25,6 +25,7 @@ from datetime import UTC, date, datetime, timedelta
 from uuid import NAMESPACE_URL, uuid5
 from zoneinfo import ZoneInfo
 
+from app.domain.channels import CHANNEL_LABELS
 from app.domain.rules import RECONCILIATION_RULES
 from app.seed.targets import (
     BUSINESS_CUTOFF,
@@ -73,11 +74,11 @@ REGIONS: tuple[tuple[str, str], ...] = (
 )
 
 CHANNELS: tuple[tuple[str, str, str, float], ...] = (
-    ("ch-tmall", "天猫旗舰店", "marketplace", 0.30),
-    ("ch-jd", "京东自营", "marketplace", 0.25),
-    ("ch-douyin", "抖音小店", "social", 0.20),
-    ("ch-wechat", "微信小程序", "direct", 0.15),
-    ("ch-store", "线下门店", "offline", 0.10),
+    ("ch-tmall", CHANNEL_LABELS["ch-tmall"], "marketplace", 0.30),
+    ("ch-jd", CHANNEL_LABELS["ch-jd"], "marketplace", 0.25),
+    ("ch-douyin", CHANNEL_LABELS["ch-douyin"], "social", 0.20),
+    ("ch-wechat", CHANNEL_LABELS["ch-wechat"], "direct", 0.15),
+    ("ch-store", CHANNEL_LABELS["ch-store"], "offline", 0.10),
 )
 
 CATEGORIES: tuple[tuple[str, str, str], ...] = (

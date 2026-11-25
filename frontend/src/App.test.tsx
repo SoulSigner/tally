@@ -45,6 +45,7 @@ const RUN_DETAIL = {
   bridge: null,
   verification: null,
   report_url: null,
+  drilldown: null,
   links: { self: "/api/v1/analyses/run_7", events: "/api/v1/analyses/run_7/events" },
 };
 

@@ -2848,3 +2848,41 @@ GREEN cd frontend; npm run build → tsc --noEmit + vite build 成功（JS 382.7
 **已知限制**：未做 Lighthouse 全量审计（无浏览器容器），只覆盖键盘/焦点断言；
 抽屉焦点陷阱不处理 iframe/Shadow DOM；`ErrorBoundary` 只捕获渲染期异常，
 事件处理器与异步错误仍走各自错误态。
+
+### 25.13 OPT-13 渠道下钻面板 + 验证（完成）
+
+**行为**：`GET /api/v1/analyses/{id}` 增加 `drilldown`（`dimension=channel`，5 个渠道的
+成交额/单量/占比）；前端新增“渠道构成”卡片（进度条 + 金额 + 占比）；Verifier 增加
+`channel_breakdown` 检查：已发布的渠道拆分必须等于**独立 SQL** 的渠道聚合，篡改即
+`VERIFICATION_FAILED`。
+
+**实现**：
+
+| 位置 | 变更 |
+|---|---|
+| `app/domain/channels.py` | 新增渠道标签映射（seed 与 API 共用单一来源） |
+| `app/seed/generator.py` | `CHANNELS` 复用 `CHANNEL_LABELS`，避免名称漂移 |
+| `app/domain/verifier.py` | 新增 `VERIFY_CHANNEL_BREAKDOWN_SQL`、`verify_channel_breakdown` 查询（第 9 条）、`ExpectedSnapshot.channel_amounts`、`_channel_checks`（逐渠道比对 + 汇总） |
+| `app/graph/nodes.py` | `_verify_body` 从 `drill_channel` 证据构造渠道金额并传入 Verifier |
+| `app/api/schemas.py` / `routes/analyses.py` | `DrilldownPayload`/`DrilldownRow`；详情接口从已存证据组装（含 share_basis_points、中文标签） |
+| `frontend DrilldownPanel` + `AnalysisPage` | 渠道进度条卡片（`role="progressbar"` + aria 值），无数据时不渲染 |
+
+**TDD 证据**：
+
+```text
+RED   pytest backend/tests/integration/test_drilldown.py -q
+      2 failed：详情无 drilldown 字段；篡改渠道证据后仍 COMPLETED
+GREEN pytest backend/tests/integration/test_drilldown.py -q → 2 passed
+RED   cd frontend; npm test（面板临时 return null）
+      2 failed：找不到“渠道构成”标题与 3 个 progressbar
+GREEN cd frontend; npm test → 13 files / 39 tests passed；npm run build 成功（JS 384.40 kB）
+回归  ruff check backend → All checks passed；pytest -q → 539 passed in 162.69s
+```
+
+**测试覆盖**：5 渠道；金额合计 = KPI 成交额；占比合计 ≈ 100%；按金额降序；
+标签非原始 id；篡改 `drill_channel` 证据后 verify 阶段失败且事件 payload 含 `channel`；
+无 drilldown 时不渲染、空数组显示空态。
+
+**已知限制**：下钻只暴露 `drill_channel`（region/category 维度已由编译器支持但未发布）；
+占比用四舍五入，合计可能与 100.00% 差 0.01–0.02 个百分点；Verifier 的渠道检查只对
+“已发布拆分”生效（未发布时不额外查询）——这是有意的成本控制。

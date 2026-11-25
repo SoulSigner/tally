@@ -117,6 +117,19 @@ export interface Kpis {
   difference_cents: number;
 }
 
+export interface DrilldownRow {
+  key: string;
+  label: string;
+  gross_bookings_cents: number;
+  order_count: number;
+  share_basis_points: number;
+}
+
+export interface DrilldownPayload {
+  dimension: string;
+  rows: DrilldownRow[];
+}
+
 export interface RunDetail {
   run: RunSummary;
   events: RunEvent[];
@@ -125,6 +138,7 @@ export interface RunDetail {
   bridge: BridgeRow[] | null;
   verification: Verification | null;
   report_url: string | null;
+  drilldown: DrilldownPayload | null;
   links: { self: string; events: string };
 }
 

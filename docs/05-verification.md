@@ -291,6 +291,21 @@ cd frontend; npm run build → 成功（dist JS 382.79 kB）
 - 证据抽屉打开后焦点在 dialog 内；Tab 不逃出 dialog；Esc 关闭后焦点回到触发按钮；
 - 登录后 shell 渲染 `跳到主要内容` 链接且 `<main id="main-content">` 存在。
 
+### 2.20 迭代验证（OPT-13 渠道下钻，2026-11-26）
+
+```text
+pytest backend/tests/integration/test_drilldown.py -q   → 2 passed
+ruff check backend                                      → All checks passed
+pytest -q                                               → 539 passed (2:43)
+cd frontend; npm test / npm run build                   → 39 passed / 成功（JS 384.40 kB）
+```
+
+关键断言：
+
+- 详情 `drilldown.rows` 为 5 个渠道，金额合计等于 KPI `gross_bookings_cents`，降序、占比合计≈100%；
+- 篡改 `drill_channel` 证据后重跑，run 进入 `VERIFICATION_FAILED`，失败事件含 `channel`；
+- 前端“渠道构成”渲染 5/n 个 `progressbar`，金额与占比来自 API（无硬编码）。
+
 ---
 
 ## 3. Definition of Done 对照
