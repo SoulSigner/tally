@@ -47,6 +47,8 @@ jobs:
           python -m app.scripts.build_golden
       - name: Lint
         run: ruff check backend
+      - name: Type check (core modules)
+        run: mypy
       - name: Test with coverage (unit + integration + security, no real LLM)
         run: pytest -m "not llm" -q --cov=app --cov-report=term-missing --cov-fail-under=92
       - name: Verify the audit hash chain

@@ -78,7 +78,7 @@ def _event(event: RunEventRecord) -> EventPayload:
     )
 
 
-def _claim(claim: dict) -> ClaimPayload:
+def _claim(claim: dict[str, Any]) -> ClaimPayload:
     return ClaimPayload(
         claim_key=str(claim["claim_key"]),
         text=str(claim["text"]),

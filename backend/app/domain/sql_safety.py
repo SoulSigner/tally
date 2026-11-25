@@ -60,6 +60,6 @@ def literal_matches(node: Any, value: Any) -> bool:
     if node.is_string:
         return value is not None and node.this == str(value)
     try:
-        return int(node.this) == value
+        return bool(int(node.this) == value)
     except (TypeError, ValueError):
         return False

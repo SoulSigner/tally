@@ -30,6 +30,7 @@ dev = [
     "pytest>=8.3",
     "pytest-cov>=6.0",
     "ruff>=0.8",
+    "mypy>=1.13",
 ]
 
 [tool.setuptools]
@@ -60,3 +61,10 @@ ignore = ["E501"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["app"]
+
+[tool.mypy]
+python_version = "3.12"
+mypy_path = "backend"
+strict = true
+ignore_missing_imports = true
+files = ["backend/app/core", "backend/app/domain", "backend/app/api"]

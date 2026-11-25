@@ -117,6 +117,7 @@ npm run dev
 
 ```powershell
 ruff check backend
+mypy                           # 核心模块（core/domain/api）strict 类型检查
 pytest -q                      # 单元测试；数据库不可用时集成/安全 DB 用例自动跳过
 pytest backend/tests/integration -q
 pytest backend/tests/security -q

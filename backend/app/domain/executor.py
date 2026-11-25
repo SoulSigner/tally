@@ -68,7 +68,7 @@ class ReaderExecutor:
                     (f"{self.timeout_ms}ms",),
                 )
                 cursor = conn.execute(compiled.sql, compiled.params)
-                columns = [description.name for description in cursor.description]
+                columns = [column.name for column in (cursor.description or ())]
                 raw_rows = cursor.fetchmany(self.max_rows + 1)
         except psycopg.errors.QueryCanceled as exc:
             raise QueryTimeout(f"query exceeded the {self.timeout_ms}ms statement timeout") from exc

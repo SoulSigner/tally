@@ -3028,3 +3028,46 @@ cd frontend; npm test → 16 files / 52 tests passed；npm run build 成功
 **已知限制**：`run_eval.py`（43%）等评测脚本仍低覆盖（需要完整评测运行，CI 里用 `--limit 3` smoke）；
 `app/api/server.py` 只测参数接线，未在测试里真正拉起 uvicorn；
 覆盖率门槛 92% 基于本机 PostgreSQL + mock LLM，真实 Key 场景不纳入 CI。
+
+### 25.18 OPT-19 类型检查与 OpenAPI 类型生成（完成）
+
+**行为**：`mypy`（strict）覆盖 `backend/app/core`、`backend/app/domain`、`backend/app/api`
+（42 个文件，0 错误）并写进 CI；`python -m app.scripts.dump_openapi` 导出 `frontend/openapi.json`，
+`npm run types:openapi` 生成 `frontend/src/api/generated.ts`，使手写类型的漂移可见。
+
+**实现**：
+
+| 位置 | 变更 |
+|---|---|
+| `pyproject.toml` | dev 依赖加 `mypy>=1.13`；`[tool.mypy]` strict + `mypy_path=backend` + 三个核心包 |
+| `uv.lock` | 重新锁定（新增 5 个包） |
+| `backend/app/api/routes/analyses.py` | `_claim(claim: dict[str, Any])` 补类型参数 |
+| `backend/app/domain/executor.py` | `cursor.description or ()` 显式空值处理（psycopg 类型） |
+| `backend/app/domain/sql_safety.py` | `literal_matches` 返回 `bool(...)`（消除 Any 返回） |
+| `backend/app/scripts/dump_openapi.py` | 新增：`app.openapi()` → JSON（13 条路径） |
+| `frontend/package.json` | dev 依赖 `openapi-typescript`；脚本 `types:openapi` |
+| `frontend/openapi.json` / `frontend/src/api/generated.ts` | 生成并提交（参考类型，UI 仍用手写类型） |
+| `.github/workflows/ci.yml` | 新增 `mypy` 步骤 |
+
+**验证**：
+
+```text
+mypy（配置：core + domain + api）      → Success: no issues found in 42 source files
+uv lock                                → Added mypy 2.4.1 + 4 packages
+python -m app.scripts.dump_openapi     → wrote frontend/openapi.json (13 paths)
+cd frontend; npm run types:openapi     → openapi.json → src/api/generated.ts (31.8 KB)
+cd frontend; npm run build / npm test  → 成功 / 52 tests passed
+ruff check backend                     → All checks passed
+```
+
+**与手写类型的差异（生成结果 vs `src/api/types.ts`）**：
+
+- 生成类型对带默认值的字段用可选（`bridge?`、`kpis?`），手写类型是非可选的 `| null`；
+- `bridge`/`verification` 在 OpenAPI 里是 `dict[str, Any]`，生成成 `Record<string, unknown>`，
+  手写类型给出 `BridgeRow[]`/`Verification` 的强类型；
+- 枚举（run status）在生成类型里是 `string`，手写类型是联合字面量。
+  结论：生成文件作为**契约参考**，UI 继续用手写强类型；漂移由脚本随时可复现。
+
+**已知限制**：CI 只跑 mypy，不校验生成类型是否过期（需要同一 job 同时有 Python + Node，
+本轮未接线）；未把 `generated.ts` 接入运行时；mypy 只覆盖三个包，`graph/services/workers/llm`
+仍是非 strict（后续可按模块扩展）。

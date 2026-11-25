@@ -368,6 +368,23 @@ cd frontend; npm test / npm run build         → 52 passed / 成功
 - Guard 新增 9 条边界（含“JOIN 传递租户过滤通过/未过滤拒绝”“成本估算缺失 fail closed”）；
 - CI 增加 `--cov-fail-under=92` 与 `verify_audit_chain` 步骤。
 
+### 2.25 迭代验证（OPT-19 类型检查与 OpenAPI 类型生成，2026-11-26）
+
+```text
+mypy                                    → Success: no issues found in 42 source files
+uv lock                                 → 新增 mypy 2.4.1 等 5 个包
+python -m app.scripts.dump_openapi      → frontend/openapi.json（13 paths）
+cd frontend; npm run types:openapi      → src/api/generated.ts（31.8 KB）
+cd frontend; npm run build / npm test   → 成功 / 52 passed
+ruff check backend                      → All checks passed
+```
+
+关键断言：
+
+- `mypy` strict 覆盖 core/domain/api 三包 42 个文件，零错误，并写入 CI；
+- OpenAPI 文档包含 `RunDetailResponse`、`DrilldownPayload` 等 schema；
+- 生成类型与手写类型的差异（可选字段、`Record<string, unknown>`、string 状态）已在 docs/03 §25.18 记录。
+
 ---
 
 ## 3. Definition of Done 对照
