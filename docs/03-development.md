@@ -2753,3 +2753,35 @@ GREEN pytest backend/tests/integration/test_purge.py -q → 6 passed
 
 **已知限制**：按 `updated_at` 判断年龄（长期排队但从未更新的 run 不会被删——它是非终态，本就不删）；
 清理是单事务，极端大表会长时间持锁，生产应分批；没有定时调度（由运维 cron/手动执行）。
+
+### 25.10 OPT-11 重试退避与调度（完成）
+
+**行为**：reaper 回收心跳过期的 run 时，`available_at` 按 `5s → 10s → 20s → …`（上限 120s）
+指数退避，不再 `now()` 立即重试；`run_requeued` 事件与 `analysis.requeued` 审计记录
+`attempt` 与 `backoff_seconds`；超过 `MAX_ATTEMPTS` 仍直接 `FAILED`。
+
+**实现**：
+
+| 位置 | 变更 |
+|---|---|
+| `app/core/backoff.py` | 新增 `retry_backoff_seconds(attempt, base_seconds, max_seconds)`（指数 + 封顶） |
+| `app/services/runs.py` `recover_stale` | 回收时写 `available_at = now() + backoff`，事件 payload 增加 `backoff_seconds`，并写 `analysis.requeued`（QUEUED）审计 |
+| `app/config.py` + `.env.example` | 新增 `RETRY_BACKOFF_SECONDS`（默认 5）与 `RETRY_BACKOFF_MAX_SECONDS`（默认 120，校验不小于 base） |
+
+**TDD 证据**：
+
+```text
+RED   pytest backend/tests/unit/test_retry_backoff.py -q → 4 failed（stub 恒返回 0）
+GREEN pytest backend/tests/unit/test_retry_backoff.py -q → 4 passed
+RED   pytest backend/tests/integration/test_worker.py::test_stale_requeue_uses_an_exponential_backoff -q
+      AssertionError: attempt 1 should back off ~5s, got -0.009898
+GREEN pytest backend/tests/integration/test_worker.py -q → 12 passed
+回归  ruff check backend → All checks passed；pytest -q → 529 passed in 145.51s
+```
+
+**测试覆盖**：首次 5s / 每次翻倍 / 封顶 / attempt≤0 防御；集成断言回收后
+`available_at - now()` 落在 3–6s、`claim_next` 立即返回 None（退避生效）、第二次回收为 10s、
+事件 payload 与审计 detail 记录 `backoff_seconds`。
+
+**已知限制**：退避只作用于“心跳过期回收”，节点内异常仍是立即终态；
+退避表是 2 的幂而非 5/30/120 的固定档位（等价的指数曲线，文档已说明）。

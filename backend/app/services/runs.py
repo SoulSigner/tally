@@ -19,6 +19,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.config import Settings, get_settings
+from app.core.backoff import retry_backoff_seconds
 from app.core.canonical import canonical_json, sha256_hex
 from app.core.errors import (
     IdempotencyConflict,
@@ -698,7 +699,7 @@ class RunService:
         with session_scope() as session:
             rows = session.execute(
                 text(
-                    "SELECT id, attempt FROM platform.analysis_runs"
+                    "SELECT id, tenant_id, attempt FROM platform.analysis_runs"
                     " WHERE status <> ALL(:terminal_statuses)"
                     "   AND locked_by IS NOT NULL"
                     "   AND heartbeat_at IS NOT NULL"
@@ -733,15 +734,21 @@ class RunService:
                         payload={"error_code": "MAX_ATTEMPTS"},
                     )
                 else:
+                    backoff = retry_backoff_seconds(
+                        int(row["attempt"]),
+                        base_seconds=self._settings.retry_backoff_seconds,
+                        max_seconds=self._settings.retry_backoff_max_seconds,
+                    )
                     session.execute(
                         text(
                             "UPDATE platform.analysis_runs"
                             " SET status = 'QUEUED', current_stage = 'QUEUED',"
-                            "     locked_by = NULL, heartbeat_at = NULL, available_at = now(),"
+                            "     locked_by = NULL, heartbeat_at = NULL,"
+                            "     available_at = now() + make_interval(secs => :backoff),"
                             "     updated_at = now(), version = version + 1"
                             " WHERE id = :run_id"
                         ),
-                        {"run_id": run_id},
+                        {"run_id": run_id, "backoff": backoff},
                     )
                     self._append_event(
                         session,
@@ -749,7 +756,24 @@ class RunService:
                         stage="RUNNING",
                         event_type=EVENT_RUN_REQUEUED,
                         status="QUEUED",
-                        payload={"reason": "stale_heartbeat", "attempt": int(row["attempt"])},
+                        payload={
+                            "reason": "stale_heartbeat",
+                            "attempt": int(row["attempt"]),
+                            "backoff_seconds": backoff,
+                        },
+                    )
+                    record_audit(
+                        session,
+                        tenant_id=str(row["tenant_id"]),
+                        action="analysis.requeued",
+                        decision="QUEUED",
+                        run_id=run_id,
+                        resource=f"run:{run_id}",
+                        detail={
+                            "reason": "stale_heartbeat",
+                            "attempt": int(row["attempt"]),
+                            "backoff_seconds": backoff,
+                        },
                     )
                 recovered += 1
         return recovered

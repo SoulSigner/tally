@@ -95,6 +95,53 @@ def test_heartbeat_accepts_a_run_while_a_stage_executes(
     assert runs.heartbeat(run.id, "worker_stage_hb") is False
 
 
+def test_stale_requeue_uses_an_exponential_backoff(
+    runs: RunService, analyst: AuthUser, admin_conn: Any
+) -> None:
+    """A requeued run must leave the queue alone for a while (no retry storm)."""
+    run = create_run(runs, analyst)
+    isolate_queue(admin_conn, [run.id])
+    assert runs.claim_next("worker_backoff") is not None
+    admin_conn.execute(
+        "UPDATE platform.analysis_runs"
+        " SET heartbeat_at = now() - interval '10 minutes' WHERE id = %s",
+        (run.id,),
+    )
+
+    runs.recover_stale(older_than_seconds=1)
+
+    requeued = runs.get_run_internal(run.id)
+    assert requeued.status == "QUEUED"
+    available_at, now = admin_conn.execute(
+        "SELECT available_at, now() FROM platform.analysis_runs WHERE id = %s",
+        (run.id,),
+    ).fetchone()
+    delay = (available_at - now).total_seconds()
+    assert 3 <= delay <= 6, f"attempt 1 should back off ~5s, got {delay}"
+    assert runs.claim_next("worker_backoff") is None
+
+    requeued_event = [
+        event for event in runs.events(run.id) if event.event_type == "run_requeued"
+    ][-1]
+    assert requeued_event.payload["backoff_seconds"] == 5
+
+    # Second failure doubles the delay.
+    admin_conn.execute(
+        "UPDATE platform.analysis_runs SET available_at = now() WHERE id = %s", (run.id,)
+    )
+    assert runs.claim_next("worker_backoff_2") is not None
+    admin_conn.execute(
+        "UPDATE platform.analysis_runs"
+        " SET heartbeat_at = now() - interval '10 minutes' WHERE id = %s",
+        (run.id,),
+    )
+    runs.recover_stale(older_than_seconds=1)
+    second_event = [
+        event for event in runs.events(run.id) if event.event_type == "run_requeued"
+    ][-1]
+    assert second_event.payload["backoff_seconds"] == 10
+
+
 def test_stage_transitions_write_events(
     runs: RunService, analyst: AuthUser, admin_conn: Any
 ) -> None:

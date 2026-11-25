@@ -248,6 +248,22 @@ pytest -q                                           → 524 passed (2:25)
 - 被删 run 的 `audit_events` 仍在（审计不随业务数据删除）；
 - 过期幂等键被清理；CLI 只打印计数摘要，不打印 run id。
 
+### 2.17 迭代验证（OPT-11 重试退避与调度，2026-11-26）
+
+```text
+pytest backend/tests/unit/test_retry_backoff.py -q            → 4 passed
+pytest backend/tests/integration/test_worker.py -q            → 12 passed
+ruff check backend                                            → All checks passed
+pytest -q                                                     → 529 passed (2:25)
+```
+
+关键断言：
+
+- 第一次回收后 `available_at - now()` ≈ 5s，`claim_next` 立即返回 None（不再秒级重试）；
+- 第二次失败退避 10s（事件 payload 与 `analysis.requeued` 审计都有 `backoff_seconds`）；
+- 到 `MAX_ATTEMPTS` 仍转 `FAILED/MAX_ATTEMPTS`；
+- 退避封顶 120s，`RETRY_BACKOFF_MAX_SECONDS < RETRY_BACKOFF_SECONDS` 启动即校验失败。
+
 ---
 
 ## 3. Definition of Done 对照

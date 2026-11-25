@@ -53,6 +53,8 @@ class Settings(BaseSettings):
     max_cost_units: float = Field(default=100.0, gt=0)
     max_rows: int = Field(default=1000, ge=1, le=10000)
     max_attempts: int = Field(default=3, ge=1, le=10)
+    retry_backoff_seconds: float = Field(default=5.0, gt=0, le=600)
+    retry_backoff_max_seconds: int = Field(default=120, ge=1, le=3600)
     worker_poll_seconds: float = Field(default=1.0, gt=0, le=30)
     heartbeat_interval_seconds: float = Field(default=15.0, gt=0, le=3600)
     stale_heartbeat_seconds: int = Field(default=60, ge=5, le=3600)
@@ -70,6 +72,10 @@ class Settings(BaseSettings):
             raise ValueError(
                 "heartbeat_interval_seconds must be smaller than stale_heartbeat_seconds"
                 f" ({self.heartbeat_interval_seconds} >= {self.stale_heartbeat_seconds})"
+            )
+        if self.retry_backoff_max_seconds < self.retry_backoff_seconds:
+            raise ValueError(
+                "retry_backoff_max_seconds must not be smaller than retry_backoff_seconds"
             )
         return self
 
