@@ -2324,3 +2324,35 @@ report.read      读取已通过验证的报告
 - 5 分钟演示录屏与逐条演练；
 - 真实 DeepSeek Key 下的评测与成本回填；
 - GitHub Actions 远端首跑（本机无法验证远端）。
+
+### 24.5 恢复演练实测（真实 SIGKILL）
+
+演练脚本（仅本地，不入库）步骤：
+
+1. 启动 API + Worker（`STALE_HEARTBEAT_SECONDS=5`）；
+2. 通过 HTTP 创建对账 run，轮询到 `execute` 完成（evidence 已落库）；
+3. `kill`（SIGKILL）Worker 于 `verify` 阶段；
+4. 等待心跳过期，调用 reaper 逻辑：`recover_stale()`；
+5. 启动第二个 Worker，等待终态。
+
+实测结果（run `run_d06c8554…`）：
+
+```text
+killed_at_stage=analyze           # 已提交 analyze，正在 verify
+heartbeat_stale=True
+reaper recovered=1
+status_after_reaper=QUEUED, run_requeued 事件=1
+final=COMPLETED, attempt=2, 距 kill 16.0s
+evidence rows: bridge(1) control_totals(1) drill_channel(5)   # 3 条，无重复
+execute stage_completed 事件=1    # 未重复执行
+run_claimed 事件=2               # 两次领取，符合预期
+verification=PASSED, residual=0, 15 项检查
+```
+
+演练同时暴露并修复了一个真实缺陷：`recover_stale()` 原来只扫描
+`status = 'RUNNING'`，Worker 在 `PLANNING/VERIFYING` 等阶段状态崩溃时永远不会被回收。
+现改为扫描所有非终态且 `locked_by IS NOT NULL`、心跳过期的 run，
+并新增回归测试 `test_stale_run_inside_a_stage_is_requeued`。
+
+> 这是阶段级恢复：不是节点内部任意位置恢复。节点通过 `query_evidence(run_id, query_key)`
+> 幂等复用产物，因此重跑不会重复写入 evidence。

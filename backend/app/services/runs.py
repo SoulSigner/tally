@@ -552,12 +552,16 @@ class RunService:
             rows = session.execute(
                 text(
                     "SELECT id, attempt FROM platform.analysis_runs"
-                    " WHERE status = 'RUNNING'"
+                    " WHERE status <> ALL(:terminal_statuses)"
+                    "   AND locked_by IS NOT NULL"
                     "   AND heartbeat_at IS NOT NULL"
                     "   AND heartbeat_at < now() - make_interval(secs => :seconds)"
                     " FOR UPDATE SKIP LOCKED"
                 ),
-                {"seconds": seconds},
+                {
+                    "seconds": seconds,
+                    "terminal_statuses": sorted(TERMINAL_STATUSES),
+                },
             ).mappings().all()
             for row in rows:
                 run_id = str(row["id"])

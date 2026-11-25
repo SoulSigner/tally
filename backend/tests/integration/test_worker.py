@@ -124,6 +124,28 @@ def test_stale_run_is_requeued(
     assert any(event.event_type == "run_requeued" for event in runs.events(run.id))
 
 
+def test_stale_run_inside_a_stage_is_requeued(
+    runs: RunService, analyst: AuthUser, admin_conn: Any
+) -> None:
+    """A worker can die during PLANNING/VERIFYING, not only in RUNNING."""
+    run = create_run(runs, analyst)
+    isolate_queue(admin_conn, [run.id])
+    assert runs.claim_next("worker_stage_stale") is not None
+    runs.mark_stage_started(run.id, "plan")
+    started = runs.get_run_internal(run.id)
+    assert started.status == "PLANNING"
+    admin_conn.execute(
+        "UPDATE platform.analysis_runs"
+        " SET heartbeat_at = now() - interval '10 minutes' WHERE id = %s",
+        (run.id,),
+    )
+    recovered = runs.recover_stale(older_than_seconds=1)
+    assert recovered >= 1
+    requeued = runs.get_run_internal(run.id)
+    assert requeued.status == "QUEUED"
+    assert any(event.event_type == "run_requeued" for event in runs.events(run.id))
+
+
 def test_stale_run_fails_after_max_attempts(
     runs: RunService, analyst: AuthUser, admin_conn: Any
 ) -> None:
