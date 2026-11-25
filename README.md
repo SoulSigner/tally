@@ -15,7 +15,7 @@
 | P5（第 5 周）评测与加固 | 完成（20/20 标准题，12/12 拦截，P95 5.2s） |
 | P6（第 6 周）作品集与缓冲 | 完成（审计/截图/录屏/评测面板；真实 Key 与远端 CI 待外部验证） |
 
-后端测试 **469 passed**，覆盖率 **90%**（`pytest --cov=app`）；前端 29 tests + build 通过。
+后端测试 **474 passed**，覆盖率 **90%**（`pytest --cov=app`）；前端 30 tests + build 通过。
 | P5（第 5 周）评测与加固 | 未开始 |
 | P6（第 6 周）作品集与缓冲 | 未开始 |
 
@@ -55,6 +55,7 @@ $env:PYTHONPATH="backend"
 alembic upgrade head
 python -m app.scripts.seed --reset
 python -m app.scripts.build_golden
+python -m app.scripts.seed_demo_failures   # 可选：3 条只读失败分支演示 run（BLOCKED/验证失败/需澄清）
 ```
 
 `build_golden` 的 P1 实测结果（整数分）：

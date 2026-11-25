@@ -22,6 +22,7 @@ function detail(status: RunDetail["run"]["status"]): RunDetail {
       error_code: null,
       error_message: null,
       parent_run_id: null,
+      is_demo: false,
       created_at: "2026-11-26T00:00:00Z",
       updated_at: "2026-11-26T00:00:00Z",
     },

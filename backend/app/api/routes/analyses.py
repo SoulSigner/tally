@@ -56,6 +56,7 @@ def _summary(run: RunRecord) -> RunSummary:
         error_code=run.error_code,
         error_message=run.error_message,
         parent_run_id=run.parent_run_id,
+        is_demo=run.is_demo,
         created_at=run.created_at,
         updated_at=run.updated_at,
     )

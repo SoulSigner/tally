@@ -77,6 +77,7 @@ class RunSummary(BaseModel):
     error_code: str | None
     error_message: str | None
     parent_run_id: str | None
+    is_demo: bool = False
     created_at: datetime
     updated_at: datetime
 

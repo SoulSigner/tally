@@ -1222,3 +1222,23 @@ button {
     grid-column: 2;
   }
 }
+
+.run-history__tags {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.run-summary__demo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.run-summary__demo a {
+  color: var(--blue);
+}

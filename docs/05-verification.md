@@ -141,6 +141,22 @@ cd frontend; npm run build                            → 成功（dist JS 380.4
 - 未登录访问 `/analysis/run_7` → 跳转 `/login?next=%2Fanalysis%2Frun_7`，登录后回到 `/analysis/run_7` 并渲染该 run；
 - “最近运行”点击后路由到对应 `/analysis/{id}`，当前 run 有 `aria-current="true"`。
 
+### 2.11 迭代验证（OPT-05 失败分支演示，2026-11-26）
+
+```text
+pytest backend/tests/integration/test_demo_failures.py -q → 5 passed
+pytest -q                                                → 474 passed (2:18)
+cd frontend; npm test                                    → Test Files 10 passed, Tests 30 passed
+cd frontend; npm run build                               → 成功（dist JS 380.86 kB）
+```
+
+关键断言：
+
+- `python -m app.scripts.seed_demo_failures` 连跑两次仍是 3 条（固定 id），全部终态、无持锁；
+- 3 条演示 run 的 `query_evidence` / `claims` / `reports` 均为 0 行，worker `claim_next` 领不到；
+- `GET /api/v1/analyses` 返回 `is_demo=true`；BLOCKED 详情含 `govern/stage_failed` 事件与公开错误码；
+- globex 租户列表不含演示 run，直接访问 403；前端列表出现“演示样例”标签。
+
 ---
 
 ## 3. Definition of Done 对照

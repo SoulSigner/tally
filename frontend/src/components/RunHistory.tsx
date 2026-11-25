@@ -68,7 +68,10 @@ export default function RunHistory({
                 aria-current={run.id === currentRunId ? "true" : undefined}
                 onClick={() => navigate(`/analysis/${run.id}`)}
               >
-                <span className={statusTone(run.status)}>{statusLabel(run.status)}</span>
+                <span className="run-history__tags">
+                  <span className={statusTone(run.status)}>{statusLabel(run.status)}</span>
+                  {run.is_demo && <span className="tag">演示样例</span>}
+                </span>
                 <span className="run-history__question">{run.question}</span>
                 <span className="run-history__meta">
                   {run.period ?? "—"} · {formatTimestamp(run.created_at)}

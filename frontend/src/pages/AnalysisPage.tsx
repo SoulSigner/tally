@@ -1,6 +1,6 @@
 import { Send } from "lucide-react";
 import { useEffect, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 
 import { api } from "../api/client";
 import { TERMINAL_STATUSES, type Claim, type RunDetail } from "../api/types";
@@ -235,6 +235,13 @@ export default function AnalysisPage() {
         <>
           <section className="run-summary" aria-label="运行摘要">
             <p className="run-summary__question">“{detail.run.question}”</p>
+            {detail.run.is_demo && (
+              <p className="run-summary__demo">
+                <span className="tag">演示样例 · 只读</span>
+                该 run 由 <code>seed_demo_failures</code> 预置，未执行任何 SQL；
+                <Link to="/governance">在治理中心查看审计</Link>
+              </p>
+            )}
             <dl className="run-summary__meta">
               <div>
                 <dt>期间</dt>

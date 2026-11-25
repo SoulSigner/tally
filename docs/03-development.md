@@ -274,6 +274,7 @@ $env:PYTHONPATH="backend"
 alembic upgrade head
 python -m app.scripts.seed --reset
 python -m app.scripts.build_golden
+python -m app.scripts.seed_demo_failures   # 可选：3 条只读失败分支演示 run
 ```
 
 ### 3.4 启动 API 与 Worker
@@ -603,6 +604,7 @@ CREATE TABLE platform.analysis_runs (
     error_code          text,
     error_message       text,
     parent_run_id       text REFERENCES platform.analysis_runs(id),
+    is_demo             boolean NOT NULL DEFAULT false,   -- 0007：只读演示 run
     created_at          timestamptz NOT NULL DEFAULT now(),
     updated_at          timestamptz NOT NULL DEFAULT now()
 );
@@ -2510,3 +2512,50 @@ GREEN cd frontend; npm run build
 
 **已知限制**：游标基于 `created_at`，同一微秒创建的多条 run 需依赖 `before_created_at` 的严格小于语义；
 分页只做“加载更早”，不做总数统计；刷新页面仍会丢失 token（深链需重新登录，符合 Q2 默认）。
+
+### 25.4 OPT-05 失败分支演示（完成）
+
+**行为**：历史列表中出现 3 条 `is_demo` 终态 run（BLOCKED / VERIFICATION_FAILED /
+NEEDS_CLARIFICATION），点击可看到失败原因与阶段；它们**只读、未执行任何 SQL**。
+
+**实现**：
+
+| 位置 | 变更 |
+|---|---|
+| `alembic/versions/0007_demo_runs.py` | `platform.analysis_runs` 新增 `is_demo boolean NOT NULL DEFAULT false` + `(tenant_id, is_demo)` 索引 |
+| `app/scripts/seed_demo_failures.py` | 幂等写入 3 条终态 run（固定 id `run_demo_*`）+ `run_events` + `audit_events`；先删后插，只连 `tally_admin`；不写 evidence/claims/reports |
+| `app/services/runs.py` / `api/schemas.py` / `api/routes/analyses.py` | `RunRecord.is_demo`、`RunSummary.is_demo` 透出到 API |
+| `frontend/src/components/RunHistory.tsx` | 列表条目显示“演示样例”标签 |
+| `frontend/src/pages/AnalysisPage.tsx` | 详情显示“演示样例 · 只读”说明 + 治理中心审计链接；失败原因沿用 `TerminalState` |
+
+**TDD 证据**：
+
+```text
+RED   pytest backend/tests/integration/test_demo_failures.py -q
+      5 failed：column "is_demo" does not exist（列与脚本都未实现）
+GREEN pytest backend/tests/integration/test_demo_failures.py -q
+      5 passed
+RED   cd frontend; npm test（临时移除演示标签）
+      1 failed：Unable to find an element with the text: 演示样例
+GREEN cd frontend; npm test
+      Test Files 10 passed；Tests 30 passed
+GREEN cd frontend; npm run build
+      tsc --noEmit + vite build 成功（dist/assets/index-*.js 380.86 kB）
+回归  ruff check backend → All checks passed；pytest -q → 474 passed in 138.23s
+```
+
+**安全断言**：
+
+- 3 条演示 run 的 `query_evidence` / `claims` / `reports` 均为 0 行（没有执行查询、没有报告）；
+- 状态全部为终态且 `locked_by IS NULL`，worker 的 `claim_next` 不可能领到；
+- globex 租户的列表不含演示 run，直接访问返回 403 `TENANT_MISMATCH`。
+
+**运行方式**：
+
+```powershell
+$env:PYTHONPATH="backend"
+python -m app.scripts.seed_demo_failures    # 幂等；建议在 seed 之后执行
+```
+
+**已知限制**：演示 run 固定属于 `acme-retail`；未在 Docker `seed` profile 中自动执行（需显式一条命令）；
+演示事件里的 `duration_ms` 与 payload 是构造值，只用于展示，不代表真实执行。

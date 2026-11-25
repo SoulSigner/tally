@@ -55,6 +55,7 @@ export interface RunSummary {
   error_code: string | null;
   error_message: string | null;
   parent_run_id: string | null;
+  is_demo: boolean;
   created_at: string;
   updated_at: string;
 }

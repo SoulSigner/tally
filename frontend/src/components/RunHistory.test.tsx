@@ -21,6 +21,7 @@ function makeRun(overrides: Partial<RunSummary> = {}): RunSummary {
     error_code: null,
     error_message: null,
     parent_run_id: null,
+    is_demo: false,
     created_at: "2026-11-26T01:00:00Z",
     updated_at: "2026-11-26T01:01:00Z",
     ...overrides,
@@ -74,6 +75,15 @@ describe("RunHistory", () => {
       "aria-current",
       "true",
     );
+  });
+
+  it("marks seeded demo runs so they are not mistaken for real work", () => {
+    renderHistory([
+      makeRun({ id: "run_demo_blocked", status: "BLOCKED", question: "演示样例：被阻断", is_demo: true }),
+    ]);
+
+    expect(screen.getByText("演示样例")).toBeInTheDocument();
+    expect(screen.getByText("已阻断")).toBeInTheDocument();
   });
 
   it("shows an empty state before any run exists", () => {

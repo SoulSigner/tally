@@ -61,6 +61,7 @@ RUN_COLUMN_EXPRESSIONS: tuple[str, ...] = (
     "error_code",
     "error_message",
     "parent_run_id",
+    "is_demo",
     "locked_by",
     "heartbeat_at",
     "created_at",
@@ -90,6 +91,7 @@ class RunRecord:
     error_code: str | None
     error_message: str | None
     parent_run_id: str | None
+    is_demo: bool
     locked_by: str | None
     heartbeat_at: datetime | None
     created_at: datetime
@@ -127,6 +129,7 @@ def _to_run(row: Mapping[str, Any]) -> RunRecord:
         error_code=row["error_code"],
         error_message=row["error_message"],
         parent_run_id=row["parent_run_id"],
+        is_demo=bool(row["is_demo"]),
         locked_by=row["locked_by"],
         heartbeat_at=row["heartbeat_at"],
         created_at=row["created_at"],
