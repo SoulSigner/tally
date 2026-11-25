@@ -124,6 +124,23 @@ cd frontend; npm run build → tsc --noEmit + vite build 成功（dist/assets/in
 - `api.login()` 自身 401 不触发过期逻辑（错误仍留在表单内）；
 - 成功请求不触发回调。
 
+### 2.10 迭代验证（OPT-06 运行历史与深链，2026-11-26）
+
+```text
+pytest backend/tests/integration/test_runs_list.py -q → 6 passed
+ruff check backend                                    → All checks passed
+pytest -q                                             → 469 passed (2:14)
+cd frontend; npm test                                 → Test Files 10 passed, Tests 29 passed
+cd frontend; npm run build                            → 成功（dist JS 380.49 kB）
+```
+
+关键断言：
+
+- `GET /api/v1/analyses` 只返回调用方租户的 run（acme/globex 双向不可见），无 token 401，`limit` 0/101 422；
+- 分页按 `created_at DESC, id DESC`，`next_before_created_at` 取页尾 `created_at`，翻页不重复；
+- 未登录访问 `/analysis/run_7` → 跳转 `/login?next=%2Fanalysis%2Frun_7`，登录后回到 `/analysis/run_7` 并渲染该 run；
+- “最近运行”点击后路由到对应 `/analysis/{id}`，当前 run 有 `aria-current="true"`。
+
 ---
 
 ## 3. Definition of Done 对照

@@ -1,5 +1,5 @@
 import { LogOut } from "lucide-react";
-import { NavLink, Navigate, Outlet, useNavigate } from "react-router-dom";
+import { NavLink, Navigate, Outlet, useLocation, useNavigate } from "react-router-dom";
 
 import { useAuth } from "../auth/AuthProvider";
 
@@ -12,9 +12,16 @@ const NAV_ITEMS = [
 export default function AppShell() {
   const { token, user, logout } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
 
   if (!token || !user) {
-    return <Navigate to="/login" replace />;
+    // Keep the requested run so a fresh login lands on the deep link again.
+    const requested = `${location.pathname}${location.search}`;
+    const target =
+      requested === "/analysis" || requested === ""
+        ? "/login"
+        : `/login?next=${encodeURIComponent(requested)}`;
+    return <Navigate to={target} replace />;
   }
 
   const handleLogout = async (): Promise<void> => {

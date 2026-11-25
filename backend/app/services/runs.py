@@ -169,6 +169,35 @@ class RunService:
         with self._session_factory() as session:
             return self._require(session, run_id)
 
+    def list_runs(
+        self,
+        user: AuthUser,
+        *,
+        limit: int = 20,
+        before_created_at: datetime | None = None,
+    ) -> list[RunRecord]:
+        """Recent runs of the caller's tenant, newest first.
+
+        The tenant filter is mandatory: the history list must never reveal
+        another tenant's runs, even when the caller knows a run id.
+        """
+        clauses = ["tenant_id = :tenant_id"]
+        params: dict[str, Any] = {"tenant_id": user.tenant_id, "limit": int(limit)}
+        if before_created_at is not None:
+            clauses.append("created_at < :before_created_at")
+            params["before_created_at"] = before_created_at
+        with self._session_factory() as session:
+            rows = session.execute(
+                text(
+                    f"SELECT {RUN_COLUMNS} FROM platform.analysis_runs"
+                    f" WHERE {' AND '.join(clauses)}"
+                    " ORDER BY created_at DESC, id DESC"
+                    " LIMIT :limit"
+                ),
+                params,
+            ).mappings().all()
+        return [_to_run(row) for row in rows]
+
     def list_events(self, user: AuthUser, run_id: str, after_seq: int = 0) -> list[RunEventRecord]:
         self.get_run(user, run_id)
         return self.events(run_id, after_seq)

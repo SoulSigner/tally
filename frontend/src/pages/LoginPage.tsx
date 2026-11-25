@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Navigate, useNavigate } from "react-router-dom";
+import { Navigate, useNavigate, useSearchParams } from "react-router-dom";
 
 import { useAuth } from "../auth/AuthProvider";
 
@@ -10,17 +10,28 @@ interface FormErrors {
 }
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const DEFAULT_LANDING = "/analysis";
+
+function safeNextPath(candidate: string | null): string {
+  // Only in-app analysis deep links are honored; never an absolute URL.
+  if (candidate && candidate.startsWith("/analysis")) {
+    return candidate;
+  }
+  return DEFAULT_LANDING;
+}
 
 export default function LoginPage() {
   const { token, login, notice } = useAuth();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const nextPath = safeNextPath(searchParams.get("next"));
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [errors, setErrors] = useState<FormErrors>({});
   const [submitting, setSubmitting] = useState(false);
 
   if (token) {
-    return <Navigate to="/analysis" replace />;
+    return <Navigate to={nextPath} replace />;
   }
 
   const validate = (): FormErrors => {
@@ -48,7 +59,7 @@ export default function LoginPage() {
     setSubmitting(true);
     try {
       await login(email.trim(), password);
-      navigate("/analysis", { replace: true });
+      navigate(nextPath, { replace: true });
     } catch (error) {
       setErrors({ form: error instanceof Error ? error.message : "登录失败，请稍后重试" });
     } finally {

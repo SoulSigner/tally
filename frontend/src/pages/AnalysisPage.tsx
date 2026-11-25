@@ -1,5 +1,5 @@
 import { Send } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 
 import { api } from "../api/client";
@@ -9,9 +9,11 @@ import CompositionPanel from "../components/CompositionPanel";
 import EvidenceDrawer from "../components/EvidenceDrawer";
 import KpiStrip from "../components/KpiStrip";
 import ReportPanel from "../components/ReportPanel";
+import RunHistory from "../components/RunHistory";
 import RunTimeline from "../components/RunTimeline";
 import StateView from "../components/StateView";
 import VerificationBadge from "../components/VerificationBadge";
+import { useRunHistory } from "../hooks/useRunHistory";
 import { useRunPolling } from "../hooks/useRunPolling";
 import { formatCents, statusLabel } from "../lib/format";
 
@@ -128,6 +130,15 @@ export default function AnalysisPage() {
   const [evidenceKey, setEvidenceKey] = useState<string | null>(null);
   const polling = useRunPolling(runId);
   const detail = polling.detail;
+  const history = useRunHistory();
+  const refreshHistory = history.refresh;
+  const detailStatus = detail?.run.status;
+
+  useEffect(() => {
+    if (detailStatus && TERMINAL_STATUSES.has(detailStatus)) {
+      void refreshHistory();
+    }
+  }, [detailStatus, refreshHistory]);
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
@@ -139,6 +150,7 @@ export default function AnalysisPage() {
     setSubmitError(null);
     try {
       const created = await api.createRun({ question: question.trim(), period: "2026-10" });
+      await refreshHistory();
       navigate(`/analysis/${created.run_id}`);
     } catch (error) {
       setSubmitError(error instanceof Error ? error.message : "创建任务失败");
@@ -203,6 +215,14 @@ export default function AnalysisPage() {
           message="点击“开始对账”创建一条可恢复的任务；任务在后台 Worker 中执行，页面每秒轮询阶段事件。"
         />
       )}
+
+      <RunHistory
+        runs={history.runs}
+        currentRunId={runId}
+        loading={history.loading}
+        error={history.error}
+        onRefresh={() => void refreshHistory()}
+      />
 
       {runId && polling.loading && !detail && (
         <StateView kind="loading" title="正在加载运行…" />

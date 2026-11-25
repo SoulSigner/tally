@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, Query, status
@@ -17,6 +18,7 @@ from app.api.schemas import (
     ReportResponse,
     RunDetailResponse,
     RunLinks,
+    RunListResponse,
     RunSummary,
 )
 from app.core.errors import EvidenceNotFound, ReportNotReady
@@ -105,6 +107,23 @@ def create_run(
         idempotency_key=idempotency_key,
     )
     return CreateRunResponse(run_id=run.id, status=run.status, links=_links(run.id))
+
+
+@router.get("", response_model=RunListResponse)
+def list_runs(
+    user: Annotated[CurrentUser, Depends(require_role("analyst", "admin"))],
+    service: Annotated[RunService, Depends(get_run_service)],
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    before_created_at: Annotated[datetime | None, Query()] = None,
+) -> RunListResponse:
+    runs = service.list_runs(
+        _auth_user(user), limit=limit, before_created_at=before_created_at
+    )
+    next_cursor = runs[-1].created_at if len(runs) == limit else None
+    return RunListResponse(
+        runs=[_summary(run) for run in runs],
+        next_before_created_at=next_cursor,
+    )
 
 
 @router.get("/{run_id}", response_model=RunDetailResponse)

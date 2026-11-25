@@ -81,6 +81,11 @@ class RunSummary(BaseModel):
     updated_at: datetime
 
 
+class RunListResponse(BaseModel):
+    runs: list[RunSummary] = Field(default_factory=list)
+    next_before_created_at: datetime | None = None
+
+
 class EventPayload(BaseModel):
     seq: int
     stage: str

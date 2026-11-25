@@ -59,6 +59,11 @@ export interface RunSummary {
   updated_at: string;
 }
 
+export interface RunListResponse {
+  runs: RunSummary[];
+  next_before_created_at: string | null;
+}
+
 export interface RunEvent {
   seq: number;
   stage: string;

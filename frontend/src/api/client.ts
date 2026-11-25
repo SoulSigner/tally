@@ -7,6 +7,7 @@ import type {
   ReportPayload,
   RunDetail,
   RunEvent,
+  RunListResponse,
   UserPayload,
 } from "./types";
 
@@ -122,6 +123,17 @@ export const api = {
       headers: { "Idempotency-Key": crypto.randomUUID() },
       body: JSON.stringify(body),
     });
+  },
+  listRuns(params: { limit?: number; beforeCreatedAt?: string } = {}): Promise<RunListResponse> {
+    const query = new URLSearchParams();
+    if (params.limit !== undefined) {
+      query.set("limit", String(params.limit));
+    }
+    if (params.beforeCreatedAt) {
+      query.set("before_created_at", params.beforeCreatedAt);
+    }
+    const suffix = query.toString() ? `?${query.toString()}` : "";
+    return request<RunListResponse>(`/analyses${suffix}`);
   },
   getRun(runId: string): Promise<RunDetail> {
     return request<RunDetail>(`/analyses/${runId}`);

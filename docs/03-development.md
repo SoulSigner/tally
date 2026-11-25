@@ -1386,7 +1386,16 @@ class LLMProvider(Protocol):
 - 创建 run；
 - 返回 `202` + `run_id` + links。
 
-### 10.4 查询运行
+### 10.4 查询运行与历史
+
+`GET /api/v1/analyses?limit=20&before_created_at=...`：
+
+- 返回当前 tenant 最近的 run 摘要（`id/status/period/question/created_at/error_code/...`），
+  按 `created_at DESC, id DESC` 排序；
+- 只按 JWT 的 tenant 过滤，跨租户即使知道 run id 也不可见；
+- `limit` 范围 1–100（默认 20）；`before_created_at` 传上一页最后一条的 `created_at`；
+  恰好取满时返回 `next_before_created_at`，否则为 `null`；
+- 前端“最近运行”卡片用它渲染历史列表，点击进入 `/analysis/{id}`。
 
 `GET /api/v1/analyses/{id}`：
 
@@ -1441,8 +1450,8 @@ class LLMProvider(Protocol):
 /evaluation
 ```
 
-- 未登录访问业务路由 → `/login`；
-- 登录成功 → `/analysis`；
+- 未登录访问业务路由 → `/login?next=<原路径>`（保留深链）；
+- 登录成功 → `next` 合法（以 `/analysis` 开头）时回到原路径，否则 `/analysis`；
 - 3 个业务页面；登录页不计入。
 
 ### 11.2 AppShell
@@ -1460,7 +1469,9 @@ class LLMProvider(Protocol):
 - `CompositionPanel`：Top 差异、说明；
 - `EvidenceDrawer`：SQL、参数、hash、快照；
 - `VerificationBadge`：通过/失败/阻断；
-- `ReportPanel`：Markdown、引用、复制/下载；使用 `react-markdown` + `remark-gfm`，**禁用 raw HTML**，不使用 `dangerouslySetInnerHTML`。
+- `ReportPanel`：Markdown、引用、复制/下载；使用 `react-markdown` + `remark-gfm`，**禁用 raw HTML**，不使用 `dangerouslySetInnerHTML`；
+- `RunHistory`：当前租户最近 8 条 run（状态标签、问题摘要、期间/时间），点击进入 `/analysis/{id}`；
+  进入终态或新建 run 后刷新；当前打开的 run 用 `aria-current` 标记。
 
 ### 11.4 治理页
 
@@ -2460,3 +2471,42 @@ GREEN cd frontend; npm run build
 - 401 后 token 变为 `null`、登录页出现过期提示；登录失败时提示为空。
 
 **已知限制**：token 仍只存内存（刷新即丢失），与 Q2 的默认决策一致；深链恢复见 OPT-06。
+
+### 25.3 OPT-06 运行历史与深链（完成）
+
+**行为**：`GET /api/v1/analyses` 返回调用方租户的最近 run；前端分析页展示“最近运行”卡片，
+点击进入 `/analysis/{id}`；未登录访问深链时 `AppShell` 把目标写进 `?next=`，登录后回到该 run。
+
+**实现**：
+
+| 位置 | 变更 |
+|---|---|
+| `app/services/runs.py` | 新增 `list_runs(user, limit, before_created_at)`：强制 `tenant_id` 过滤，`ORDER BY created_at DESC, id DESC` |
+| `app/api/routes/analyses.py` | 新增 `GET /analyses`（`limit` 1–100，默认 20；`before_created_at` 游标；返回 `next_before_created_at`） |
+| `app/api/schemas.py` | 新增 `RunListResponse` |
+| `frontend/src/api/client.ts` + `types.ts` | `api.listRuns()` + `RunListResponse` |
+| `frontend/src/hooks/useRunHistory.ts` | 拉取最近 8 条 + `refresh()` |
+| `frontend/src/components/RunHistory.tsx` | 状态标签、问题摘要、期间/时间；`aria-current` 标记当前 run；空态/错误态 |
+| `frontend/src/pages/AnalysisPage.tsx` | 渲染历史卡片；创建 run 或 run 进入终态后刷新 |
+| `frontend/src/components/AppShell.tsx` / `pages/LoginPage.tsx` | 未登录跳转带 `?next=`；登录后只接受以 `/analysis` 开头的站内路径 |
+
+**TDD 证据**：
+
+```text
+RED   pytest backend/tests/integration/test_runs_list.py -q
+      6 failed：GET /api/v1/analyses 返回 404（路由不存在）
+GREEN pytest backend/tests/integration/test_runs_list.py -q
+      6 passed
+RED   cd frontend; npm test
+      2 files failed：RunHistory 组件不存在；深链登录后 location 仍为 /login
+GREEN cd frontend; npm test
+      Test Files 10 passed；Tests 29 passed（新增 RunHistory 4 条、App 深链 1 条）
+GREEN cd frontend; npm run build
+      tsc --noEmit + vite build 成功（dist/assets/index-*.js 380.49 kB）
+回归  ruff check backend → All checks passed；pytest -q → 469 passed in 133.84s
+```
+
+**安全断言**：acme 的列表不含 globex 的 run，反之亦然；未带 token 返回 401；`limit` 0/101 返回 422。
+
+**已知限制**：游标基于 `created_at`，同一微秒创建的多条 run 需依赖 `before_created_at` 的严格小于语义；
+分页只做“加载更早”，不做总数统计；刷新页面仍会丢失 token（深链需重新登录，符合 Q2 默认）。

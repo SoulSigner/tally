@@ -1160,3 +1160,65 @@ button {
     grid-column: 2;
   }
 }
+
+/* ------------------------------------------------------------ run history */
+
+.run-history__list {
+  list-style: none;
+  margin: 16px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.run-history__item {
+  width: 100%;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.run-history__item:hover {
+  border-color: var(--blue);
+}
+
+.run-history__item:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+
+.run-history__item[aria-current="true"] {
+  border-color: var(--blue);
+  background: var(--blue-soft);
+}
+
+.run-history__question {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.run-history__meta {
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+@media (max-width: 760px) {
+  .run-history__item {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .run-history__meta {
+    grid-column: 2;
+  }
+}
