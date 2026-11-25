@@ -5,7 +5,7 @@ from __future__ import annotations
 from fastapi import FastAPI
 
 from app.api.errors import register_error_handlers
-from app.api.routes import analyses, auth, health
+from app.api.routes import analyses, auth, catalog, health
 from app.core.request_context import RequestIdMiddleware
 
 
@@ -20,6 +20,7 @@ def create_app() -> FastAPI:
     app.include_router(health.router)
     app.include_router(auth.router, prefix="/api/v1")
     app.include_router(analyses.router, prefix="/api/v1")
+    app.include_router(catalog.router, prefix="/api/v1")
     return app
 
 

@@ -23,13 +23,16 @@ class AnalysisState(TypedDict, total=False):
     status: str
     last_completed_stage: str | None
     plan: dict[str, Any] | None
+    plan_meta: dict[str, Any] | None
     resolved_plan: dict[str, Any] | None
     query_specs: list[dict[str, Any]]
     compiled: list[dict[str, Any]]
     policies: list[dict[str, Any]]
     evidence: list[dict[str, Any]]
     claims: list[dict[str, Any]]
+    bridge: dict[str, Any] | None
     verification: dict[str, Any] | None
     report: dict[str, Any] | None
+    report_meta: dict[str, Any] | None
     error_code: str | None
     error_message: str | None

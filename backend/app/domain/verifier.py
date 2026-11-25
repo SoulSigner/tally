@@ -1,0 +1,326 @@
+"""Independent Verifier: its own SQL, its own policy gate, its own context.
+
+The verifier never reads the Analyst narrative. It receives the expected values
+(from claims) and recomputes control totals and every bucket with SQL written
+independently from the compiler templates. A mismatch fails the run instead of
+producing a "looks reasonable" report.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any
+
+from app.domain.catalog import get_catalog
+from app.domain.compiler import CompiledQuery
+from app.domain.context import ExecutionContext
+from app.domain.executor import ReaderExecutor
+from app.domain.policy import PolicyGuard
+from app.domain.rules import bucket_order
+
+VERIFY_CONTROL_TOTALS_SQL = """
+SELECT
+    COALESCE(SUM(o.gross_amount_cents), 0)::bigint AS gross_bookings_cents,
+    COALESCE((
+        SELECT SUM(l.amount_cents)
+        FROM analytics.finance_ledger l
+        WHERE l.tenant_id = %(tenant_id)s
+          AND l.recognized_period = %(period)s
+    ), 0)::bigint AS recognized_revenue_cents
+FROM analytics.orders o
+JOIN analytics.dim_calendar d
+  ON d.calendar_date = (o.order_ts AT TIME ZONE 'Asia/Shanghai')::date
+WHERE o.tenant_id = %(tenant_id)s
+  AND d.period = %(period)s
+"""
+
+VERIFY_TIMING_SQL = """
+SELECT
+    COALESCE(-SUM(o.gross_amount_cents), 0)::bigint AS amount_cents,
+    COUNT(*)::bigint AS count
+FROM analytics.orders o
+JOIN analytics.dim_calendar d
+  ON d.calendar_date = (o.order_ts AT TIME ZONE 'Asia/Shanghai')::date
+WHERE o.tenant_id = %(tenant_id)s
+  AND d.period = %(period)s
+  AND NOT EXISTS (
+      SELECT 1 FROM analytics.finance_ledger l
+      WHERE l.tenant_id = %(tenant_id)s
+        AND l.order_id = o.id
+        AND l.recognized_period = %(period)s
+        AND l.entry_type = 'revenue'
+  )
+"""
+
+VERIFY_DUPLICATE_SQL = """
+WITH ledger AS (
+    SELECT
+        l.amount_cents,
+        ROW_NUMBER() OVER (
+            PARTITION BY l.order_id, l.entry_type, COALESCE(l.source_batch_id, '')
+            ORDER BY l.id
+        ) AS occurrence
+    FROM analytics.finance_ledger l
+    WHERE l.tenant_id = %(tenant_id)s
+      AND l.recognized_period = %(period)s
+)
+SELECT COALESCE(SUM(amount_cents), 0)::bigint AS amount_cents, COUNT(*)::bigint AS count
+FROM ledger
+WHERE occurrence > 1
+"""
+
+VERIFY_LEDGER_BUCKET_SQL = """
+WITH oct_orders AS (
+    SELECT o.id
+    FROM analytics.orders o
+    JOIN analytics.dim_calendar d
+      ON d.calendar_date = (o.order_ts AT TIME ZONE 'Asia/Shanghai')::date
+    WHERE o.tenant_id = %(tenant_id)s
+      AND d.period = %(period)s
+),
+ledger AS (
+    SELECT
+        l.order_id,
+        l.entry_type,
+        l.amount_cents,
+        ROW_NUMBER() OVER (
+            PARTITION BY l.order_id, l.entry_type, COALESCE(l.source_batch_id, '')
+            ORDER BY l.id
+        ) AS occurrence
+    FROM analytics.finance_ledger l
+    WHERE l.tenant_id = %(tenant_id)s
+      AND l.recognized_period = %(period)s
+),
+timing AS (
+    SELECT oo.id
+    FROM oct_orders oo
+    WHERE NOT EXISTS (
+        SELECT 1 FROM ledger lg
+        WHERE lg.order_id = oo.id AND lg.occurrence = 1 AND lg.entry_type = 'revenue'
+    )
+)
+SELECT COALESCE(SUM(lg.amount_cents), 0)::bigint AS amount_cents, COUNT(*)::bigint AS count
+FROM ledger lg
+WHERE lg.occurrence = 1
+  AND lg.entry_type = %(entry_type)s
+  AND lg.order_id IN (SELECT id FROM oct_orders)
+  AND lg.order_id NOT IN (SELECT id FROM timing)
+"""
+
+ENTRY_TYPE_BY_BUCKET = {
+    "refund": "refund",
+    "fee": "fee",
+    "rounding": "adjustment",
+}
+
+
+@dataclass(frozen=True, slots=True)
+class VerificationCheck:
+    name: str
+    status: str
+    expected: str | None = None
+    actual: str | None = None
+    detail: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class VerificationReport:
+    status: str
+    checks: tuple[VerificationCheck, ...]
+    residual_cents: int
+
+    @property
+    def passed(self) -> bool:
+        return self.status == "PASSED"
+
+
+@dataclass(frozen=True, slots=True)
+class ExpectedSnapshot:
+    gross_bookings_cents: int
+    recognized_revenue_cents: int
+    bucket_amounts: dict[str, int] = field(default_factory=dict)
+    bucket_counts: dict[str, int] = field(default_factory=dict)
+    claim_evidence_hashes: tuple[str, ...] = ()
+    evidence_hashes: tuple[str, ...] = ()
+
+
+TOLERANCE_CENTS = 1
+
+
+class Verifier:
+    def __init__(
+        self,
+        executor: ReaderExecutor | None = None,
+        guard: PolicyGuard | None = None,
+    ) -> None:
+        self.catalog = get_catalog()
+        self.executor = executor or ReaderExecutor()
+        self.guard = guard or PolicyGuard(self.catalog, max_queries_per_run=10)
+
+    def build_queries(self, ctx: ExecutionContext) -> list[CompiledQuery]:
+        params = {"tenant_id": ctx.tenant_id, "period": ctx.period}
+        queries = [
+            CompiledQuery(
+                query_key="verify_control_totals",
+                sql=VERIFY_CONTROL_TOTALS_SQL,
+                params=dict(params),
+                purpose="verification",
+                estimated_rows=1,
+            ),
+            CompiledQuery(
+                query_key="verify_timing",
+                sql=VERIFY_TIMING_SQL,
+                params=dict(params),
+                purpose="verification",
+                estimated_rows=1,
+            ),
+            CompiledQuery(
+                query_key="verify_duplicate",
+                sql=VERIFY_DUPLICATE_SQL,
+                params=dict(params),
+                purpose="verification",
+                estimated_rows=1,
+            ),
+        ]
+        for bucket in bucket_order():
+            entry_type = ENTRY_TYPE_BY_BUCKET.get(bucket)
+            if entry_type is None:
+                continue
+            queries.append(
+                CompiledQuery(
+                    query_key=f"verify_{bucket}",
+                    sql=VERIFY_LEDGER_BUCKET_SQL,
+                    params={**params, "entry_type": entry_type},
+                    purpose="verification",
+                    estimated_rows=1,
+                )
+            )
+        return queries
+
+    def verify(self, ctx: ExecutionContext, expected: ExpectedSnapshot) -> VerificationReport:
+        checks: list[VerificationCheck] = []
+        results: dict[str, dict[str, Any]] = {}
+        for index, query in enumerate(self.build_queries(ctx), start=1):
+            decision = self.guard.evaluate(query, ctx, queries_in_run=index)
+            if not decision.allowed:
+                checks.append(
+                    VerificationCheck(
+                        name="policy",
+                        status="FAILED",
+                        detail=f"{query.query_key}: {decision.reason_code}",
+                    )
+                )
+                return VerificationReport(status="FAILED", checks=tuple(checks), residual_cents=0)
+            evidence = self.executor.execute(query, ctx, snapshot_id=f"verify_{ctx.run_id}")
+            results[query.query_key] = evidence.result[0]
+
+        checks.extend(self._control_checks(results["verify_control_totals"], expected))
+        checks.extend(self._bucket_checks(results, expected))
+
+        difference = expected.recognized_revenue_cents - expected.gross_bookings_cents
+        bucket_total = sum(expected.bucket_amounts.get(bucket, 0) for bucket in bucket_order())
+        residual = difference - bucket_total
+        checks.append(
+            VerificationCheck(
+                name="bucket_sum",
+                status="PASSED" if abs(residual) <= TOLERANCE_CENTS else "FAILED",
+                expected=str(difference),
+                actual=str(bucket_total),
+            )
+        )
+        checks.append(
+            VerificationCheck(
+                name="residual",
+                status="PASSED" if residual == 0 else "FAILED",
+                expected="0",
+                actual=str(residual),
+            )
+        )
+        claim_hashes = [hash_value for hash_value in expected.claim_evidence_hashes if hash_value]
+        available = set(expected.evidence_hashes)
+        unknown_hashes = [value for value in claim_hashes if value not in available]
+        missing_hashes = len(expected.claim_evidence_hashes) - len(claim_hashes)
+        checks.append(
+            VerificationCheck(
+                name="evidence_hashes",
+                status=(
+                    "PASSED"
+                    if not missing_hashes and not unknown_hashes and available
+                    else "FAILED"
+                ),
+                expected=f"{len(claim_hashes)} claim hashes over {len(available)} evidence rows",
+                actual=(
+                    f"missing={missing_hashes} unknown={len(unknown_hashes)}"
+                    if missing_hashes or unknown_hashes
+                    else "all claims traceable"
+                ),
+            )
+        )
+        status = "PASSED" if all(check.status == "PASSED" for check in checks) else "FAILED"
+        return VerificationReport(status=status, checks=tuple(checks), residual_cents=residual)
+
+    def _control_checks(
+        self, result: dict[str, Any], expected: ExpectedSnapshot
+    ) -> list[VerificationCheck]:
+        gross = int(result["gross_bookings_cents"])
+        recognized = int(result["recognized_revenue_cents"])
+        return [
+            VerificationCheck(
+                name="control_totals_gross",
+                status=(
+                    "PASSED"
+                    if abs(gross - expected.gross_bookings_cents) <= TOLERANCE_CENTS
+                    else "FAILED"
+                ),
+                expected=str(expected.gross_bookings_cents),
+                actual=str(gross),
+            ),
+            VerificationCheck(
+                name="control_totals_recognized",
+                status=(
+                    "PASSED"
+                    if abs(recognized - expected.recognized_revenue_cents) <= TOLERANCE_CENTS
+                    else "FAILED"
+                ),
+                expected=str(expected.recognized_revenue_cents),
+                actual=str(recognized),
+            ),
+        ]
+
+    def _bucket_checks(
+        self, results: dict[str, dict[str, Any]], expected: ExpectedSnapshot
+    ) -> list[VerificationCheck]:
+        checks: list[VerificationCheck] = []
+        for bucket in bucket_order():
+            key = f"verify_{bucket}"
+            if key not in results:
+                continue
+            actual_amount = int(results[key]["amount_cents"])
+            expected_amount = expected.bucket_amounts.get(bucket, 0)
+            checks.append(
+                VerificationCheck(
+                    name=f"bucket_{bucket}",
+                    status=(
+                        "PASSED"
+                        if abs(actual_amount - expected_amount) <= TOLERANCE_CENTS
+                        else "FAILED"
+                    ),
+                    expected=str(expected_amount),
+                    actual=str(actual_amount),
+                )
+            )
+            if bucket in expected.bucket_counts:
+                actual_count = int(results[key]["count"])
+                checks.append(
+                    VerificationCheck(
+                        name=f"bucket_{bucket}_count",
+                        status=(
+                            "PASSED"
+                            if actual_count == expected.bucket_counts[bucket]
+                            else "FAILED"
+                        ),
+                        expected=str(expected.bucket_counts[bucket]),
+                        actual=str(actual_count),
+                    )
+                )
+        return checks

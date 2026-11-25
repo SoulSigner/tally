@@ -1,9 +1,9 @@
 """Stage nodes for the analysis graph.
 
-P2 wires the deterministic pipeline (catalog, compiler, guard, executor,
-analyst, verifier, report) and leaves the three LLM nodes as deterministic
-fallbacks. P3 replaces `plan` and `query_plan` with the DeepSeek/Mock providers
-and hardens the verifier without changing the stage contract.
+Three LLM nodes (plan, query_plan, report in P4) and six deterministic stages.
+Every stage writes its artefact/event through RunService in one transaction so a
+crashed worker can resume from `last_completed_stage` without recomputing the
+whole pipeline.
 """
 
 from __future__ import annotations
@@ -14,19 +14,27 @@ from time import perf_counter
 from typing import Any
 
 from app.core.errors import (
+    ClarificationNeeded,
     CostBudgetExceeded,
     QueryBlocked,
     TallyError,
     UnsupportedPeriod,
     VerificationFailed,
 )
+from app.domain.analyst import Analyst, AnalystResult, DifferenceBridge
 from app.domain.catalog import SemanticCatalog, get_catalog
 from app.domain.compiler import CompiledQuery, SqlCompiler
 from app.domain.context import ExecutionContext
 from app.domain.executor import QueryEvidence, ReaderExecutor
+from app.domain.numbers import NumberWhitelist
+from app.domain.plan import AnalysisPlan, ResolvedPlan
+from app.domain.planner import Planner
 from app.domain.policy import PolicyGuard
 from app.domain.queryspec import QuerySpec
-from app.domain.rules import BUCKET_LABELS, RULE_VERSION, bucket_order, rule_by_bucket
+from app.domain.queryspec_agent import QuerySpecAgent
+from app.domain.report import ReportWriter
+from app.domain.resolver import CatalogResolver
+from app.domain.rules import RULE_VERSION
 from app.domain.stages import (
     STAGE_ANALYZE,
     STAGE_COMPILE,
@@ -39,7 +47,10 @@ from app.domain.stages import (
     STAGE_TO_STATUS,
     STAGE_VERIFY,
 )
+from app.domain.verifier import ExpectedSnapshot, VerificationReport, Verifier
 from app.graph.state import AnalysisState
+from app.llm import build_llm_provider
+from app.llm.base import LLMProvider
 from app.services.evidence import ClaimService, EvidenceService, ReportService
 from app.services.runs import RunService
 
@@ -52,16 +63,30 @@ class StageDependencies:
     evidence: EvidenceService = field(default_factory=EvidenceService)
     claims: ClaimService = field(default_factory=ClaimService)
     reports: ReportService = field(default_factory=ReportService)
+    catalog: SemanticCatalog | None = None
+    llm: LLMProvider | None = None
     compiler: SqlCompiler | None = None
     guard: PolicyGuard | None = None
     executor: ReaderExecutor | None = None
-    catalog: SemanticCatalog | None = None
+    planner: Planner | None = None
+    resolver: CatalogResolver | None = None
+    queryspec_agent: QuerySpecAgent | None = None
+    analyst: Analyst | None = None
+    verifier: Verifier | None = None
+    report_writer: ReportWriter | None = None
 
     def __post_init__(self) -> None:
         self.catalog = self.catalog or get_catalog()
+        self.llm = self.llm or build_llm_provider()
         self.compiler = self.compiler or SqlCompiler(self.catalog)
         self.guard = self.guard or PolicyGuard(self.catalog)
         self.executor = self.executor or ReaderExecutor()
+        self.planner = self.planner or Planner(self.llm, self.catalog)
+        self.resolver = self.resolver or CatalogResolver(self.catalog)
+        self.queryspec_agent = self.queryspec_agent or QuerySpecAgent(self.llm)
+        self.analyst = self.analyst or Analyst()
+        self.verifier = self.verifier or Verifier(self.executor, PolicyGuard(self.catalog))
+        self.report_writer = self.report_writer or ReportWriter(self.llm)
 
 
 def _context(state: AnalysisState) -> ExecutionContext:
@@ -75,93 +100,76 @@ def _context(state: AnalysisState) -> ExecutionContext:
     )
 
 
-def _default_specs(period: str) -> list[QuerySpec]:
-    return [
-        QuerySpec(
-            query_key="control_totals",
-            intent="control_totals",
-            period=period,
-            expected_grain="one_row",
-        ),
-        QuerySpec(
-            query_key="bridge",
-            intent="difference_bridge",
-            period=period,
-            expected_grain="bucket",
-        ),
-        QuerySpec(
-            query_key="drill_channel",
-            intent="drilldown",
-            period=period,
-            group_by=["channel"],
-            expected_grain="channel",
-            limit=10,
-        ),
-    ]
+def _fallback_specs(period: str) -> list[QuerySpec]:
+    return QuerySpecAgent().fallback_specs(period)
+
+
+def _plan_from_state(state: AnalysisState, deps: StageDependencies) -> AnalysisPlan:
+    plan = state.get("plan")
+    if plan:
+        return AnalysisPlan.model_validate(plan)
+    outcome = deps.planner.plan(
+        question=state["question"], period=state["period"], locale=state["locale"]
+    )
+    return outcome.plan
+
+
+def _resolved_from_state(
+    state: AnalysisState, deps: StageDependencies
+) -> ResolvedPlan:
+    resolved = state.get("resolved_plan")
+    if resolved:
+        return ResolvedPlan.model_validate(resolved)
+    plan = _plan_from_state(state, deps)
+    return deps.resolver.resolve(plan)
 
 
 def _plan_body(state: AnalysisState, deps: StageDependencies) -> dict[str, Any]:
-    period = state["period"]
-    if not deps.catalog.supports_period(period):
-        raise UnsupportedPeriod(f"period {period!r} is outside the MVP scope")
-    plan = {
-        "task_type": "reconciliation",
-        "period": period,
-        "currency": deps.catalog.currency,
-        "objective": state["question"][:500],
-        "required_metrics": [
-            "gross_bookings",
-            "recognized_revenue",
-            "difference",
-            "residual",
-        ],
-        "required_dimensions": ["bucket"],
-        "required_buckets": list(bucket_order()),
-        "clarification_needed": False,
-        "clarification_question": None,
+    if not deps.catalog.supports_period(state["period"]):
+        raise UnsupportedPeriod(f"period {state['period']!r} is outside the MVP scope")
+    outcome = deps.planner.plan(
+        question=state["question"], period=state["period"], locale=state["locale"]
+    )
+    plan = outcome.plan
+    deps.runs.store_plan(state["run_id"], plan.model_dump())
+    if plan.clarification_needed:
+        raise ClarificationNeeded(
+            plan.clarification_question or "问题信息不足，请补充对账期间与口径。"
+        )
+    return {
+        "plan": plan.model_dump(),
+        "plan_meta": {
+            "used_fallback": outcome.used_fallback,
+            "llm_error": outcome.llm_error,
+            "model": outcome.usage.model if outcome.usage else None,
+            "prompt_tokens": outcome.usage.prompt_tokens if outcome.usage else 0,
+            "completion_tokens": outcome.usage.completion_tokens if outcome.usage else 0,
+            "latency_ms": outcome.usage.latency_ms if outcome.usage else 0,
+        },
     }
-    deps.runs.store_plan(state["run_id"], plan)
-    return {"plan": plan}
 
 
 def _ground_body(state: AnalysisState, deps: StageDependencies) -> dict[str, Any]:
-    plan = state.get("plan") or _plan_body(state, deps)["plan"]
-    resolved = {
-        "period": plan["period"],
-        "metric_ids": list(plan["required_metrics"]),
-        "table_ids": ["orders", "finance_ledger", "dim_calendar"],
-        "rule_version": state.get("rule_version") or RULE_VERSION,
-        "rules": [
-            {
-                "bucket": rule.bucket,
-                "priority": rule.priority,
-                "owner": rule.owner,
-                "sign_rule": rule.sign_rule,
-            }
-            for rule in rule_by_bucket().values()
-        ],
-        "restricted_columns": [
-            f"{table}.{column}" for table, column in sorted(deps.catalog.pii_columns())
-        ],
-    }
-    return {"resolved_plan": resolved}
+    plan = _plan_from_state(state, deps)
+    resolved = deps.resolver.resolve(plan)
+    return {"resolved_plan": resolved.model_dump()}
 
 
 def _query_plan_body(state: AnalysisState, deps: StageDependencies) -> dict[str, Any]:
-    specs = [spec.model_dump() for spec in _default_specs(state["period"])]
-    return {"query_specs": specs}
+    resolved = _resolved_from_state(state, deps)
+    specs = deps.queryspec_agent.propose(resolved, question=state["question"])
+    return {"query_specs": [spec.model_dump() for spec in specs]}
 
 
 def _compiled_from_state(state: AnalysisState, deps: StageDependencies) -> list[CompiledQuery]:
     specs = state.get("query_specs") or [
-        spec.model_dump() for spec in _default_specs(state["period"])
+        spec.model_dump() for spec in _fallback_specs(state["period"])
     ]
     ctx = _context(state)
-    compiled: list[CompiledQuery] = []
-    for item in specs:
-        spec = QuerySpec(**item)
-        compiled.append(deps.compiler.compile(spec, ctx))  # type: ignore[union-attr]
-    return compiled
+    return [
+        deps.compiler.compile(QuerySpec(**item), ctx)  # type: ignore[union-attr]
+        for item in specs
+    ]
 
 
 def _compile_body(state: AnalysisState, deps: StageDependencies) -> dict[str, Any]:
@@ -247,179 +255,153 @@ def _bridge_row(evidence: list[dict[str, Any]]) -> dict[str, Any]:
     raise VerificationFailed("difference bridge evidence is missing")
 
 
-def _bucket_rows(bridge: Mapping[str, Any]) -> list[dict[str, Any]]:
-    rules = rule_by_bucket()
-    return [
-        {
-            "bucket": bucket,
-            "amount_cents": int(bridge[f"{bucket}_cents"]),
-            "count": int(bridge[f"{bucket}_count"]),
-            "owner": rules[bucket].owner,
-            "label": BUCKET_LABELS[bucket],
-        }
-        for bucket in bucket_order()
-    ]
+def _analyst_from_evidence(
+    state: AnalysisState, deps: StageDependencies
+) -> AnalystResult:
+    evidence = state.get("evidence") or deps.evidence.load(state["run_id"])
+    control = _control_row(evidence)
+    bridge = _bridge_row(evidence)
+    control_hash = next(
+        item["result_hash"] for item in evidence if item["query_key"] == "control_totals"
+    )
+    bridge_hash = next(
+        item["result_hash"] for item in evidence if item["query_key"] == "bridge"
+    )
+    return deps.analyst.build(  # type: ignore[union-attr]
+        control_row=control,
+        bridge_row=bridge,
+        control_evidence_hash=control_hash,
+        bridge_evidence_hash=bridge_hash,
+    )
 
 
 def _analyze_body(state: AnalysisState, deps: StageDependencies) -> dict[str, Any]:
-    evidence = state.get("evidence") or deps.evidence.load(state["run_id"])
-    control = _control_row(evidence)
-    bridge = _bridge_row(evidence)
-    gross = int(control["gross_bookings_cents"])
-    recognized = int(control["recognized_revenue_cents"])
-    difference = recognized - gross
-    control_evidence = next(
-        item for item in evidence if item["query_key"] == "control_totals"
-    )
-    bridge_evidence = next(item for item in evidence if item["query_key"] == "bridge")
-
-    claims: list[dict[str, Any]] = [
-        {
-            "claim_key": "C0",
-            "text": (
-                f"2026-10 订单系统成交额 {gross} 分，财务确认收入 {recognized} 分，"
-                f"总差额 {difference} 分。"
-            ),
-            "value_cents": difference,
-            "unit": "cents",
-            "bucket": None,
-            "query_id": "control_totals",
-            "evidence_hash": control_evidence["result_hash"],
-            "verified": False,
-        }
-    ]
-    for index, row in enumerate(_bucket_rows(bridge), start=1):
-        claims.append(
-            {
-                "claim_key": f"C{index}",
-                "text": (
-                    f"{row['label']}（{row['owner']}）影响 {row['amount_cents']} 分，"
-                    f"涉及 {row['count']} 条记录。"
-                ),
-                "value_cents": row["amount_cents"],
-                "unit": "cents",
-                "bucket": row["bucket"],
-                "query_id": "bridge",
-                "evidence_hash": bridge_evidence["result_hash"],
-                "verified": False,
-            }
-        )
+    result = _analyst_from_evidence(state, deps)
+    claims = list(result.claims)
     deps.claims.replace(state["run_id"], claims)
-    return {"claims": claims}
+    return {"claims": claims, "bridge": _bridge_payload(result.bridge)}
+
+
+def _bridge_payload(bridge: DifferenceBridge) -> dict[str, Any]:
+    return {
+        "gross_bookings_cents": bridge.gross_bookings_cents,
+        "recognized_revenue_cents": bridge.recognized_revenue_cents,
+        "difference_cents": bridge.difference_cents,
+        "bucket_total_cents": bridge.bucket_total_cents,
+        "residual_cents": bridge.residual_cents,
+        "rows": [
+            {
+                "bucket": row.bucket,
+                "label": row.label,
+                "amount_cents": row.amount_cents,
+                "count": row.count,
+                "owner": row.owner,
+                "share_basis_points": row.share_basis_points,
+                "share_text": row.share_text,
+            }
+            for row in bridge.rows
+        ],
+    }
 
 
 def _verify_body(state: AnalysisState, deps: StageDependencies) -> dict[str, Any]:
-    evidence = state.get("evidence") or deps.evidence.load(state["run_id"])
-    control = _control_row(evidence)
-    bridge = _bridge_row(evidence)
-    gross = int(control["gross_bookings_cents"])
-    recognized = int(control["recognized_revenue_cents"])
-    difference = recognized - gross
-    buckets = _bucket_rows(bridge)
-    bucket_total = sum(row["amount_cents"] for row in buckets)
-    residual = difference - bucket_total
-    checks = [
-        {
-            "name": "control_totals",
-            "status": "PASSED" if gross > 0 and recognized > 0 else "FAILED",
-            "expected": "positive control totals",
-            "actual": f"gross={gross} recognized={recognized}",
-        },
-        {
-            "name": "bucket_sum",
-            "status": "PASSED" if bucket_total == difference else "FAILED",
-            "expected": str(difference),
-            "actual": str(bucket_total),
-        },
-        {
-            "name": "residual",
-            "status": "PASSED" if residual == 0 else "FAILED",
-            "expected": "0",
-            "actual": str(residual),
-        },
-    ]
-    if any(check["status"] == "FAILED" for check in checks):
-        raise VerificationFailed(
-            f"verification failed: residual={residual} cents"
-        )
+    result = _analyst_from_evidence(state, deps)
+    claims = state.get("claims") or deps.claims.load(state["run_id"])
+    expected = ExpectedSnapshot(
+        gross_bookings_cents=result.bridge.gross_bookings_cents,
+        recognized_revenue_cents=result.bridge.recognized_revenue_cents,
+        bucket_amounts={row.bucket: row.amount_cents for row in result.bridge.rows},
+        bucket_counts={row.bucket: row.count for row in result.bridge.rows},
+        claim_evidence_hashes=tuple(
+            str(claim["evidence_hash"]) for claim in claims if claim.get("evidence_hash")
+        ),
+        evidence_hashes=tuple(
+            str(item["result_hash"])
+            for item in (state.get("evidence") or deps.evidence.load(state["run_id"]))
+        ),
+    )
+    report: VerificationReport = deps.verifier.verify(_context(state), expected)  # type: ignore[union-attr]
+    if not report.passed:
+        failed = [check.name for check in report.checks if check.status != "PASSED"]
+        raise VerificationFailed(f"verification failed: {', '.join(failed)}")
+    deps.claims.mark_verified(
+        state["run_id"], [str(claim["claim_key"]) for claim in claims]
+    )
     return {
         "verification": {
-            "status": "PASSED",
-            "checks": checks,
-            "residual_cents": residual,
+            "status": report.status,
+            "checks": [
+                {
+                    "name": check.name,
+                    "status": check.status,
+                    "expected": check.expected,
+                    "actual": check.actual,
+                    "detail": check.detail,
+                }
+                for check in report.checks
+            ],
+            "residual_cents": report.residual_cents,
         }
     }
 
 
-def _format_yuan(cents: int) -> str:
-    sign = "-" if cents < 0 else ""
-    cents = abs(cents)
-    return f"{sign}¥{cents // 100:,}.{cents % 100:02d}"
-
-
 def _report_body(state: AnalysisState, deps: StageDependencies) -> dict[str, Any]:
-    evidence = state.get("evidence") or deps.evidence.load(state["run_id"])
-    control = _control_row(evidence)
-    bridge = _bridge_row(evidence)
-    buckets = _bucket_rows(bridge)
-    gross = int(control["gross_bookings_cents"])
-    recognized = int(control["recognized_revenue_cents"])
-    difference = recognized - gross
-    bucket_total = sum(row["amount_cents"] for row in buckets)
-    residual = difference - bucket_total
+    result = _analyst_from_evidence(state, deps)
     resolved = state.get("resolved_plan") or {}
-    rule_version = resolved.get("rule_version") or state.get("rule_version") or RULE_VERSION
-
-    lines = [
-        "# 2026-10 收入对账报告",
-        "",
-        f"- 订单系统成交额：{_format_yuan(gross)}",
-        f"- 财务确认收入：{_format_yuan(recognized)}",
-        f"- 总差额：{_format_yuan(difference)}",
-        f"- 规则版本：{rule_version}",
-        f"- 快照：{state.get('snapshot_id')}",
-        "",
-        "## 差异桥",
-        "",
-        "| 差异类型 | 金额 | 记录数 | 责任方 |",
-        "|---|---:|---:|---|",
-    ]
-    for row in buckets:
-        lines.append(
-            f"| {row['label']} | {_format_yuan(row['amount_cents'])} | {row['count']} | {row['owner']} |"
-        )
-    lines.extend(
-        [
-            "",
-            "## 结论",
-            "",
-            "五类差异按规则优先级顺序计算，互斥且可加和；"
-            f"残差为 {residual} 分（本报告由确定性 Verifier 复核）。",
-            "",
-            "> 本报告数字全部来自已验证的查询证据，不含手工输入。",
-        ]
+    rule_version = (
+        str(resolved.get("rule_version"))
+        if resolved.get("rule_version")
+        else (state.get("rule_version") or RULE_VERSION)
     )
-    markdown = "\n".join(lines)
+    claims = state.get("claims") or deps.claims.load(state["run_id"])
+    verification = state.get("verification") or deps.runs.latest_stage_payload(
+        state["run_id"], STAGE_VERIFY
+    )
+    outcome = deps.report_writer.write(  # type: ignore[union-attr]
+        period=state["period"],
+        question=state["question"],
+        bridge=result.bridge,
+        claims=list(claims),
+        verification=verification,
+        rule_version=rule_version,
+        snapshot_id=state.get("snapshot_id"),
+    )
+    markdown = outcome.markdown
+    whitelist = NumberWhitelist.from_bridge(
+        result.bridge, period=state["period"], rule_version=rule_version
+    )
+    unknown = whitelist.unknown(markdown)
+    if unknown:
+        raise VerificationFailed(
+            f"report contains numbers outside the verified claim whitelist: {unknown[:5]}"
+        )
     structured = {
         "period": state["period"],
-        "kpis": {
-            "gross_bookings_cents": gross,
-            "recognized_revenue_cents": recognized,
-            "difference_cents": difference,
-        },
-        "bridge": buckets,
+        "kpis": result.control_totals,
+        "bridge": _bridge_payload(result.bridge)["rows"],
+        "verification": verification,
         "rule_version": rule_version,
         "snapshot_id": state.get("snapshot_id"),
-        "claim_keys": [claim["claim_key"] for claim in state.get("claims") or []],
+        "claim_keys": [claim["claim_key"] for claim in claims],
+        "report_writer": {
+            "used_fallback": outcome.used_fallback,
+            "model": outcome.usage.model if outcome.usage else None,
+        },
     }
     deps.reports.save(state["run_id"], markdown, structured)
-    return {"report": {"markdown": markdown, "structured": structured}}
-
+    return {
+        "report": {"markdown": markdown, "structured": structured},
+        "report_meta": {
+            "used_fallback": outcome.used_fallback,
+            "model": outcome.usage.model if outcome.usage else None,
+            "completion_tokens": outcome.usage.completion_tokens if outcome.usage else 0,
+        },
+    }
 
 _TERMINAL_BY_ERROR: tuple[tuple[type[TallyError], str], ...] = (
     ((QueryBlocked, CostBudgetExceeded), "BLOCKED"),
     ((VerificationFailed,), "VERIFICATION_FAILED"),
-    ((UnsupportedPeriod,), "NEEDS_CLARIFICATION"),
+    ((UnsupportedPeriod, ClarificationNeeded), "NEEDS_CLARIFICATION"),
 )
 
 
@@ -433,10 +415,22 @@ def _terminal_status(exc: TallyError) -> str:
 def _summarize(stage: str, partial: Mapping[str, Any]) -> dict[str, Any]:
     if stage == STAGE_PLAN:
         plan = partial.get("plan") or {}
-        return {"required_buckets": len(plan.get("required_buckets") or [])}
+        meta = partial.get("plan_meta") or {}
+        return {
+            "required_buckets": len(plan.get("required_buckets") or []),
+            "used_fallback": bool(meta.get("used_fallback")),
+            "llm_error": meta.get("llm_error"),
+            "model": meta.get("model"),
+            "prompt_tokens": meta.get("prompt_tokens"),
+            "completion_tokens": meta.get("completion_tokens"),
+            "llm_latency_ms": meta.get("latency_ms"),
+        }
     if stage == STAGE_GROUND:
         resolved = partial.get("resolved_plan") or {}
-        return {"metric_ids": len(resolved.get("metric_ids") or [])}
+        return {
+            "metric_ids": len(resolved.get("metric_ids") or []),
+            "rule_version": resolved.get("rule_version"),
+        }
     if stage == STAGE_QUERY_PLAN:
         return {"query_keys": [item["query_key"] for item in partial.get("query_specs") or []]}
     if stage == STAGE_COMPILE:
@@ -454,15 +448,24 @@ def _summarize(stage: str, partial: Mapping[str, Any]) -> dict[str, Any]:
         verification = partial.get("verification") or {}
         return {
             "status": verification.get("status"),
+            "checks": len(verification.get("checks") or []),
             "residual_cents": verification.get("residual_cents"),
         }
     if stage == STAGE_REPORT:
         report = partial.get("report") or {}
-        return {"markdown_chars": len(report.get("markdown") or "")}
+        meta = partial.get("report_meta") or {}
+        return {
+            "markdown_chars": len(report.get("markdown") or ""),
+            "used_fallback": bool(meta.get("used_fallback")),
+            "model": meta.get("model"),
+            "completion_tokens": meta.get("completion_tokens"),
+        }
     return {}
 
 
-def _stage_node(stage: str, body: StageBody, deps: StageDependencies) -> Callable[[AnalysisState], dict[str, Any]]:
+def _stage_node(
+    stage: str, body: StageBody, deps: StageDependencies
+) -> Callable[[AnalysisState], dict[str, Any]]:
     def node(state: AnalysisState) -> dict[str, Any]:
         run_id = state["run_id"]
         started = perf_counter()
@@ -492,7 +495,9 @@ def _stage_node(stage: str, body: StageBody, deps: StageDependencies) -> Callabl
             duration_ms=int((perf_counter() - started) * 1000),
             payload=_summarize(stage, partial),
         )
-        status = "COMPLETED" if stage == STAGE_REPORT else STAGE_TO_STATUS.get(stage, state.get("status"))
+        status = (
+            "COMPLETED" if stage == STAGE_REPORT else STAGE_TO_STATUS.get(stage, state.get("status"))
+        )
         return {
             **partial,
             "last_completed_stage": stage,

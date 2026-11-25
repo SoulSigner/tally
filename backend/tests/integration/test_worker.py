@@ -177,8 +177,14 @@ def test_worker_runs_the_deterministic_pipeline_to_completion(
         " WHERE run_id = %s ORDER BY claim_key",
         (run.id,),
     ).fetchall()
-    assert [row[0] for row in claims] == ["C0", "C1", "C2", "C3", "C4", "C5"]
+    assert [row[0] for row in claims] == ["C0", "C1", "C2", "C3", "C4", "C5", "C6"]
     assert claims[0][1] == -37_200_000
+    assert claims[6][2] == "timing"
+    assert all(
+        row[0] for row in admin_conn.execute(
+            "SELECT verified FROM platform.claims WHERE run_id = %s", (run.id,)
+        ).fetchall()
+    )
 
     report = admin_conn.execute(
         "SELECT markdown, structured_json FROM platform.reports WHERE run_id = %s",

@@ -84,6 +84,36 @@ class EvidenceService:
             for row in rows
         ]
 
+    def load_detail(self, run_id: str, query_key: str) -> dict[str, Any] | None:
+        with self._session_factory() as session:
+            row = session.execute(
+                text(
+                    "SELECT query_key, purpose, sql_text, params_json, sql_hash,"
+                    "       result_json, result_hash, snapshot_id, cost_estimate,"
+                    "       latency_ms, row_count"
+                    " FROM platform.query_evidence"
+                    " WHERE run_id = :run_id AND query_key = :query_key"
+                ),
+                {"run_id": run_id, "query_key": query_key},
+            ).mappings().one_or_none()
+        if row is None:
+            return None
+        return {
+            "query_key": row["query_key"],
+            "purpose": row["purpose"],
+            "sql": row["sql_text"],
+            "params": row["params_json"],
+            "sql_hash": row["sql_hash"],
+            "result": row["result_json"],
+            "result_hash": row["result_hash"],
+            "snapshot_id": row["snapshot_id"],
+            "cost_estimate": float(row["cost_estimate"])
+            if row["cost_estimate"] is not None
+            else None,
+            "latency_ms": row["latency_ms"],
+            "row_count": row["row_count"],
+        }
+
 
 class ClaimService:
     def __init__(self, session_factory: Any | None = None) -> None:
@@ -128,6 +158,18 @@ class ClaimService:
                 {"run_id": run_id},
             ).mappings().all()
         return [dict(row) for row in rows]
+
+    def mark_verified(self, run_id: str, claim_keys: Sequence[str]) -> None:
+        if not claim_keys:
+            return
+        with session_scope() as session:
+            session.execute(
+                text(
+                    "UPDATE platform.claims SET verified = true"
+                    " WHERE run_id = :run_id AND claim_key = ANY(:keys)"
+                ),
+                {"run_id": run_id, "keys": list(claim_keys)},
+            )
 
 
 class ReportService:

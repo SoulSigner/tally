@@ -18,7 +18,7 @@ from app.core.security import (
     verify_password,
 )
 
-SECRET = "unit-test-secret"
+SECRET = "unit-test-secret-that-is-long-enough-0123456789"
 
 
 def test_password_hash_roundtrip() -> None:
@@ -71,7 +71,7 @@ def test_token_signed_with_another_secret_is_rejected() -> None:
         user_id="user_1", tenant_id="acme-retail", role="analyst", secret=SECRET
     )
     with pytest.raises(AuthError):
-        decode_access_token(token, secret="another-secret")
+        decode_access_token(token, secret="another-secret-that-is-long-enough-0123")
 
 
 def test_tampered_token_is_rejected() -> None:

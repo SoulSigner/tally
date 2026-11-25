@@ -1,0 +1,81 @@
+"""Unit tests for the numeric whitelist used to validate written reports."""
+
+from __future__ import annotations
+
+from app.domain.analyst import Analyst
+from app.domain.numbers import NumberWhitelist, extract_number_tokens, normalize_number
+
+CONTROL = {"gross_bookings_cents": 879_200_000, "recognized_revenue_cents": 842_000_000}
+BRIDGE = {
+    "timing_cents": -18_000_000,
+    "timing_count": 25,
+    "duplicate_cents": -6_100_000,
+    "duplicate_count": 20,
+    "refund_cents": -9_200_000,
+    "refund_count": 120,
+    "fee_cents": -3_400_000,
+    "fee_count": 4_325,
+    "rounding_cents": -500_000,
+    "rounding_count": 204,
+}
+
+
+def build_whitelist() -> NumberWhitelist:
+    bridge = (
+        Analyst()
+        .build(
+            control_row=CONTROL,
+            bridge_row=BRIDGE,
+            control_evidence_hash="h1",
+            bridge_evidence_hash="h2",
+        )
+        .bridge
+    )
+    return NumberWhitelist.from_bridge(bridge, period="2026-10", rule_version="v1.3")
+
+
+def test_extract_numbers_handles_yuan_commas_and_percentages() -> None:
+    tokens = extract_number_tokens("成交额 ¥8,792,000.00，差额 -¥372,000.00，占 48.4%。")
+    assert tokens == ["¥8,792,000.00", "-¥372,000.00", "48.4%"]
+
+
+def test_extract_numbers_ignores_hex_snapshots_and_rule_versions() -> None:
+    text = "快照 8f3a9b2c7d1e4f60a1b2c3d4e5f60718，规则 v1.3，期间 2026-10"
+    tokens = extract_number_tokens(text)
+    assert "8f3a9b2c7d1e4f60a1b2c3d4e5f60718" not in tokens
+    assert "1.3" not in tokens
+    assert "2026" in tokens
+    assert "10" in tokens
+
+
+def test_normalize_number_matches_yuan_and_cents_display() -> None:
+    assert normalize_number("¥8,792,000.00") == normalize_number("8792000")
+    assert normalize_number("-¥372,000.00") == normalize_number("-372000")
+
+
+def test_whitelist_accepts_a_report_built_from_claims() -> None:
+    report = (
+        "# 2026-10 收入对账报告\n\n"
+        "订单成交额 ¥8,792,000.00，财务确认收入 ¥8,420,000.00，总差额 -¥372,000.00。\n"
+        "时间性差异为 -¥180,000.00，涉及 25 条记录，占差额 48.4%。\n"
+        "退款确认差异 -¥92,000.00，涉及 120 条；手续费净额 -¥34,000.00，涉及 4,325 条。\n"
+        "五类差异合计 -¥372,000.00，残差 0 分。规则版本 v1.3，快照 8f3a9b2c7d1e4f60。\n"
+    )
+    whitelist = build_whitelist()
+    assert whitelist.unknown(report) == []
+
+
+def test_whitelist_rejects_a_hallucinated_amount() -> None:
+    whitelist = build_whitelist()
+    unknown = whitelist.unknown("订单成交额 ¥8,792,000.00，另外还有 ¥999,999.99 未解释。")
+    assert unknown == ["¥999,999.99"]
+
+
+def test_whitelist_rejects_an_unknown_percentage() -> None:
+    whitelist = build_whitelist()
+    assert whitelist.unknown("时间性差异占差额 77.7%。") == ["77.7%"]
+
+
+def test_whitelist_accepts_padded_zero_values() -> None:
+    whitelist = build_whitelist()
+    assert whitelist.unknown("残差为 0 分，占比 0.0%。") == []

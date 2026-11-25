@@ -91,12 +91,6 @@ class EventPayload(BaseModel):
     created_at: datetime
 
 
-class RunDetailResponse(BaseModel):
-    run: RunSummary
-    events: list[EventPayload]
-    links: RunLinks
-
-
 class EventsResponse(BaseModel):
     events: list[EventPayload]
     links: RunLinks
@@ -109,3 +103,70 @@ class HealthResponse(BaseModel):
 class ReadyResponse(BaseModel):
     status: str
     alembic_version: str | None = None
+
+class ClaimPayload(BaseModel):
+    claim_key: str
+    text: str
+    value_cents: int | None = None
+    unit: str | None = None
+    bucket: str | None = None
+    query_id: str | None = None
+    evidence_hash: str | None = None
+    verified: bool = False
+
+
+class RunDetailResponse(BaseModel):
+    run: RunSummary
+    events: list[EventPayload]
+    claims: list[ClaimPayload] = Field(default_factory=list)
+    kpis: dict[str, int] | None = None
+    bridge: list[dict[str, Any]] | None = None
+    verification: dict[str, Any] | None = None
+    report_url: str | None = None
+    links: RunLinks
+
+
+class ReportResponse(BaseModel):
+    run_id: str
+    markdown: str
+    structured: dict[str, Any]
+    claim_refs: list[str] = Field(default_factory=list)
+    rule_version: str | None = None
+    snapshot_id: str | None = None
+
+
+class EvidenceResponse(BaseModel):
+    query_key: str
+    purpose: str
+    sql: str
+    params: dict[str, Any]
+    sql_hash: str
+    result: list[dict[str, Any]]
+    result_hash: str
+    snapshot_id: str
+    cost_estimate: float | None = None
+    latency_ms: int | None = None
+    row_count: int | None = None
+
+
+class MetricPayload(BaseModel):
+    metric_id: str
+    name_zh: str
+    description: str
+    period_strategy: str
+
+
+class BucketPayload(BaseModel):
+    bucket: str
+    label: str
+    owner: str
+    priority: int
+    sign_rule: str
+
+
+class CatalogResponse(BaseModel):
+    currency: str
+    rule_version: str
+    supported_periods: list[str]
+    metrics: list[MetricPayload]
+    buckets: list[BucketPayload]

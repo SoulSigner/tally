@@ -26,7 +26,10 @@ def build_dependencies(
     )
 
 
-def build_state(run: RunRecord, deps: StageDependencies) -> AnalysisState:
+def build_state(
+    run: RunRecord, deps: StageDependencies, runs: RunService | None = None
+) -> AnalysisState:
+    service = runs or deps.runs
     evidence = deps.evidence.load(run.id)
     claims = deps.claims.load(run.id)
     report = deps.reports.load(run.id)
@@ -49,7 +52,7 @@ def build_state(run: RunRecord, deps: StageDependencies) -> AnalysisState:
         policies=[],
         evidence=evidence,
         claims=claims,
-        verification=None,
+        verification=service.latest_stage_payload(run.id, "verify"),
         report=report,
         error_code=run.error_code,
         error_message=run.error_message,
@@ -63,7 +66,7 @@ def execute_run(
     graph: Any | None = None,
 ) -> AnalysisState:
     compiled_graph = graph or build_analysis_graph(build_nodes(deps))
-    state = build_state(run, deps)
+    state = build_state(run, deps, deps.runs)
     final: AnalysisState = compiled_graph.invoke(
         state, config={"configurable": {"run_id": run.id}}
     )

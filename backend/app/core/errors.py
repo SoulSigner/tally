@@ -61,6 +61,18 @@ class TenantMismatch(TallyError):
     public_message = "The run belongs to another tenant"
 
 
+class ReportNotReady(TallyError):
+    code = "REPORT_NOT_READY"
+    http_status = 409
+    public_message = "The report is not available until the run completes verification"
+
+
+class EvidenceNotFound(TallyError):
+    code = "EVIDENCE_NOT_FOUND"
+    http_status = 404
+    public_message = "Query evidence not found"
+
+
 class CompileError(TallyError):
     code = "COMPILE_ERROR"
     http_status = 422
@@ -71,6 +83,19 @@ class UnsupportedPeriod(TallyError):
     code = "UNSUPPORTED_PERIOD"
     http_status = 422
     public_message = "Only the target period 2026-10 is supported"
+
+
+class ClarificationNeeded(TallyError):
+    code = "NEEDS_CLARIFICATION"
+    http_status = 200
+    public_message = "The question needs clarification before reconciliation"
+
+
+class LLMUnavailable(TallyError):
+    code = "LLM_UNAVAILABLE"
+    http_status = 200
+    retryable = True
+    public_message = "The language model did not return a usable answer"
 
 
 class QueryBlocked(TallyError):

@@ -196,6 +196,19 @@ class RunService:
             for row in rows
         ]
 
+    def latest_stage_payload(self, run_id: str, stage: str) -> dict[str, Any] | None:
+        with self._session_factory() as session:
+            row = session.execute(
+                text(
+                    "SELECT payload_json FROM platform.run_events"
+                    " WHERE run_id = :run_id AND stage = :stage"
+                    "   AND event_type = 'stage_completed'"
+                    " ORDER BY seq DESC LIMIT 1"
+                ),
+                {"run_id": run_id, "stage": stage},
+            ).scalar_one_or_none()
+        return row if isinstance(row, dict) else None
+
     # ---------------------------------------------------------------- create
     def create_run(
         self,

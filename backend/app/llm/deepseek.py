@@ -1,0 +1,115 @@
+"""DeepSeek provider (OpenAI-compatible chat completions).
+
+The provider only returns validated Pydantic objects. JSON validation failures
+are retried once with the validation error appended; transport failures raise
+`LLMUnavailable`, which the node turns into a deterministic fallback.
+"""
+
+from __future__ import annotations
+
+import json
+from time import perf_counter
+from typing import Any
+
+from pydantic import BaseModel, ValidationError
+
+from app.config import Settings, get_settings
+from app.core.errors import LLMUnavailable
+from app.llm.base import LLMResult, LLMTextResult, LLMUsage
+
+
+class DeepSeekProvider:
+    def __init__(self, settings: Settings | None = None, client: Any | None = None) -> None:
+        self.settings = settings or get_settings()
+        self.model = self.settings.deepseek_model
+        self.max_retries = self.settings.llm_max_retries
+        self.timeout = self.settings.llm_timeout_seconds
+        api_key = self.settings.deepseek_api_key.get_secret_value()
+        if client is None:
+            if not api_key:
+                raise LLMUnavailable("DEEPSEEK_API_KEY is not configured")
+            from openai import OpenAI
+
+            client = OpenAI(
+                api_key=api_key,
+                base_url=self.settings.deepseek_base_url,
+                timeout=self.timeout,
+            )
+        self._client = client
+
+    def generate_json(
+        self,
+        *,
+        system: str,
+        user: str,
+        schema: type[BaseModel],
+        purpose: str,
+    ) -> LLMResult:
+        schema_text = json.dumps(schema.model_json_schema(), ensure_ascii=False)
+        system_prompt = f"{system}\n\n必须输出符合该 JSON Schema 的单个 JSON 对象：\n{schema_text}"
+        messages: list[dict[str, str]] = [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user},
+        ]
+        last_error: Exception | None = None
+        for attempt in range(1, self.max_retries + 2):
+            started = perf_counter()
+            try:
+                completion = self._client.chat.completions.create(
+                    model=self.model,
+                    messages=messages,
+                    temperature=0,
+                    response_format={"type": "json_object"},
+                )
+                content = completion.choices[0].message.content or ""
+                payload = schema.model_validate_json(content)
+            except ValidationError as exc:
+                last_error = exc
+                messages[-1]["content"] = (
+                    user
+                    + "\n\n上一次输出未通过 JSON Schema 校验："
+                    + str(exc)[:500]
+                    + "\n请只输出严格合法的 JSON，不要输出 Markdown。"
+                )
+                continue
+            except Exception as exc:  # noqa: BLE001 - SDK raises vendor-specific errors
+                raise LLMUnavailable(
+                    f"DeepSeek request failed ({type(exc).__name__}) for {purpose}"
+                ) from exc
+            return LLMResult(
+                payload=payload,
+                usage=self._usage(completion, started, attempt),
+            )
+        raise LLMUnavailable(
+            f"DeepSeek returned invalid JSON for {purpose} after retries: {last_error}"
+        )
+
+    def generate_text(self, *, system: str, user: str, purpose: str) -> LLMTextResult:
+        started = perf_counter()
+        try:
+            completion = self._client.chat.completions.create(
+                model=self.model,
+                messages=[
+                    {"role": "system", "content": system},
+                    {"role": "user", "content": user},
+                ],
+                temperature=0,
+            )
+            text = completion.choices[0].message.content or ""
+        except Exception as exc:  # noqa: BLE001 - SDK raises vendor-specific errors
+            raise LLMUnavailable(
+                f"DeepSeek request failed ({type(exc).__name__}) for {purpose}"
+            ) from exc
+        if not text.strip():
+            raise LLMUnavailable(f"DeepSeek returned an empty answer for {purpose}")
+        return LLMTextResult(text=text, usage=self._usage(completion, started, 1))
+
+    def _usage(self, completion: Any, started: float, attempt: int) -> LLMUsage:
+        usage = getattr(completion, "usage", None)
+        return LLMUsage(
+            model=self.model,
+            prompt_tokens=int(getattr(usage, "prompt_tokens", 0) or 0),
+            completion_tokens=int(getattr(usage, "completion_tokens", 0) or 0),
+            latency_ms=int((perf_counter() - started) * 1000),
+            attempts=attempt,
+        )

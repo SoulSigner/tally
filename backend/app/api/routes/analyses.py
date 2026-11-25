@@ -8,15 +8,20 @@ from fastapi import APIRouter, Depends, Header, Query, status
 
 from app.api.deps import CurrentUser, get_run_service, require_role
 from app.api.schemas import (
+    ClaimPayload,
     CreateRunRequest,
     CreateRunResponse,
     EventPayload,
     EventsResponse,
+    EvidenceResponse,
+    ReportResponse,
     RunDetailResponse,
     RunLinks,
     RunSummary,
 )
+from app.core.errors import EvidenceNotFound, ReportNotReady
 from app.services.auth import AuthUser
+from app.services.evidence import ClaimService, EvidenceService, ReportService
 from app.services.runs import RunEventRecord, RunRecord, RunService
 
 router = APIRouter(prefix="/analyses", tags=["analyses"])
@@ -27,7 +32,9 @@ def _auth_user(user: CurrentUser) -> AuthUser:
 
 
 def _links(run_id: str) -> RunLinks:
-    return RunLinks(self=f"/api/v1/analyses/{run_id}", events=f"/api/v1/analyses/{run_id}/events")
+    return RunLinks(
+        self=f"/api/v1/analyses/{run_id}", events=f"/api/v1/analyses/{run_id}/events"
+    )
 
 
 def _summary(run: RunRecord) -> RunSummary:
@@ -63,6 +70,19 @@ def _event(event: RunEventRecord) -> EventPayload:
     )
 
 
+def _claim(claim: dict) -> ClaimPayload:
+    return ClaimPayload(
+        claim_key=str(claim["claim_key"]),
+        text=str(claim["text"]),
+        value_cents=claim.get("value_cents"),
+        unit=claim.get("unit"),
+        bucket=claim.get("bucket"),
+        query_id=claim.get("query_id"),
+        evidence_hash=claim.get("evidence_hash"),
+        verified=bool(claim.get("verified")),
+    )
+
+
 @router.post(
     "",
     response_model=CreateRunResponse,
@@ -94,8 +114,18 @@ def get_run(
 ) -> RunDetailResponse:
     run = service.get_run(_auth_user(user), run_id)
     events = service.events(run_id)
+    claims = ClaimService().load(run_id)
+    report = ReportService().load(run_id)
+    structured = (report or {}).get("structured") or {}
     return RunDetailResponse(
-        run=_summary(run), events=[_event(event) for event in events], links=_links(run.id)
+        run=_summary(run),
+        events=[_event(event) for event in events],
+        claims=[_claim(claim) for claim in claims],
+        kpis=structured.get("kpis"),
+        bridge=structured.get("bridge"),
+        verification=structured.get("verification"),
+        report_url=f"/api/v1/analyses/{run_id}/report" if report else None,
+        links=_links(run.id),
     )
 
 
@@ -107,6 +137,51 @@ def list_events(
     after_seq: Annotated[int, Query(ge=0)] = 0,
 ) -> EventsResponse:
     events = service.list_events(_auth_user(user), run_id, after_seq=after_seq)
-    return EventsResponse(
-        events=[_event(event) for event in events], links=_links(run_id)
+    return EventsResponse(events=[_event(event) for event in events], links=_links(run_id))
+
+
+@router.get("/{run_id}/report", response_model=ReportResponse)
+def get_report(
+    run_id: str,
+    user: Annotated[CurrentUser, Depends(require_role("analyst", "admin"))],
+    service: Annotated[RunService, Depends(get_run_service)],
+) -> ReportResponse:
+    run = service.get_run(_auth_user(user), run_id)
+    report = ReportService().load(run_id)
+    if report is None or run.status != "COMPLETED":
+        raise ReportNotReady()
+    structured = report["structured"]
+    return ReportResponse(
+        run_id=run.id,
+        markdown=report["markdown"],
+        structured=structured,
+        claim_refs=list(structured.get("claim_keys") or []),
+        rule_version=structured.get("rule_version"),
+        snapshot_id=structured.get("snapshot_id"),
+    )
+
+
+@router.get("/{run_id}/evidence/{query_key}", response_model=EvidenceResponse)
+def get_evidence(
+    run_id: str,
+    query_key: str,
+    user: Annotated[CurrentUser, Depends(require_role("analyst", "admin"))],
+    service: Annotated[RunService, Depends(get_run_service)],
+) -> EvidenceResponse:
+    service.get_run(_auth_user(user), run_id)
+    detail = EvidenceService().load_detail(run_id, query_key)
+    if detail is None:
+        raise EvidenceNotFound()
+    return EvidenceResponse(
+        query_key=detail["query_key"],
+        purpose=detail["purpose"],
+        sql=detail["sql"],
+        params=detail["params"],
+        sql_hash=detail["sql_hash"],
+        result=detail["result"],
+        result_hash=detail["result_hash"],
+        snapshot_id=detail["snapshot_id"],
+        cost_estimate=detail["cost_estimate"],
+        latency_ms=detail["latency_ms"],
+        row_count=detail["row_count"],
     )
