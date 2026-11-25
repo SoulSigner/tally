@@ -1,0 +1,27 @@
+name: tally
+
+services:
+  db:
+    # PostgreSQL 16. `pgvector/pgvector:pg16` is the same upstream postgres:16
+    # image (plus an unused extension) and is used here because this offline
+    # environment cannot pull from Docker Hub. Set TALLY_DB_IMAGE=postgres:16
+    # when the registry is reachable.
+    image: ${TALLY_DB_IMAGE:-pgvector/pgvector:pg16}
+    container_name: tally-db
+    environment:
+      POSTGRES_DB: tally
+      POSTGRES_USER: tally_admin
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:-dev_admin_password}
+    ports:
+      - "5432:5432"
+    volumes:
+      - tally_pg:/var/lib/postgresql/data
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tally_admin -d tally"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  tally_pg:

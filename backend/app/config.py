@@ -1,0 +1,65 @@
+"""Application settings.
+
+All configuration is environment driven. Defaults match the local development
+profile in `.env.example`; production deployments must override credentials and
+secrets. Secrets use ``SecretStr`` so they never appear in repr/log output.
+"""
+
+from __future__ import annotations
+
+from functools import lru_cache
+
+from pydantic import Field, SecretStr, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+DEFAULT_DATABASE_URL = (
+    "postgresql+psycopg://tally_app:dev_app_password@localhost:5432/tally"
+)
+DEFAULT_READER_DATABASE_URL = (
+    "postgresql+psycopg://tally_reader:dev_reader_password@localhost:5432/tally"
+)
+DEFAULT_ADMIN_DATABASE_URL = (
+    "postgresql+psycopg://tally_admin:dev_admin_password@localhost:5432/tally"
+)
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        case_sensitive=False,
+    )
+
+    app_env: str = "development"
+    log_level: str = "INFO"
+
+    database_url: str = DEFAULT_DATABASE_URL
+    reader_database_url: str = DEFAULT_READER_DATABASE_URL
+    admin_database_url: str = DEFAULT_ADMIN_DATABASE_URL
+
+    jwt_secret: SecretStr = SecretStr("change-me-in-local-env")
+    jwt_ttl_minutes: int = Field(default=30, ge=1, le=1440)
+
+    deepseek_api_key: SecretStr = SecretStr("")
+    deepseek_base_url: str = "https://api.deepseek.com"
+    deepseek_model: str = "deepseek-chat"
+    llm_timeout_seconds: int = Field(default=30, ge=1, le=120)
+    llm_max_retries: int = Field(default=1, ge=0, le=3)
+
+    query_timeout_ms: int = Field(default=5000, ge=100, le=60000)
+    max_queries_per_run: int = Field(default=10, ge=1, le=100)
+    max_cost_units: float = Field(default=100.0, gt=0)
+    max_rows: int = Field(default=1000, ge=1, le=10000)
+
+    @field_validator("reader_database_url")
+    @classmethod
+    def _reader_must_not_use_admin_role(cls, value: str) -> str:
+        if "tally_admin" in value:
+            raise ValueError("READER_DATABASE_URL must not use the tally_admin role")
+        return value
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    return Settings()

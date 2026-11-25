@@ -1,0 +1,2059 @@
+# Tally 开发文档
+
+> 副标题：收入对账与指标口径治理 Agent  
+> 版本：v0.1  
+> 状态：待确认  
+> 日期：2026-11-25  
+> 对应计划书：[Tally 项目计划书 v0.1](./01-plan.md)  
+> 对应架构：[Tally 架构设计书 v0.1](./02-architecture.md)  
+> 文档粒度：实现级 + 逐周任务清单  
+> 范围：本地 Docker Compose MVP，不做公网部署
+
+---
+
+## 0. 文档目标
+
+本文档用于指导实际编码，回答：
+
+- 仓库怎么放、环境怎么起；
+- 数据库怎么建、角色和 RLS 怎么配；
+- FastAPI、Worker、LangGraph 怎么组织；
+- QuerySpec、Compiler、Guard、Executor、Verifier 的接口是什么；
+- React 三页怎么拆、怎么调 API；
+- 合成数据和 oracle 怎么生成；
+- 测试、评测、CI、Docker 怎么落地；
+- 6 周里每周做什么、做到什么程度算完成。
+
+本文档不包含完整源码。所有代码块都是接口、DDL、schema 或伪代码，不直接构成可运行实现。
+
+---
+
+## 1. 开发前置条件
+
+### 1.1 环境
+
+| 组件 | 版本/要求 |
+|---|---|
+| Python | 3.13（若依赖不兼容，退回 3.12） |
+| Node.js | 20.x |
+| npm | 10.x |
+| PostgreSQL | 16（Docker） |
+| Docker Desktop | 已启动，`docker info` 可用 |
+| DeepSeek API | 可用 Key；OpenAI-compatible |
+| 浏览器 | Chrome / Edge 最近版本 |
+| OS | Windows 优先，脚本保持跨平台 |
+
+### 1.2 前置检查
+
+```powershell
+python --version
+node --version
+npm --version
+docker info --format '{{.ServerVersion}}'
+```
+
+如果 Docker daemon 未启动，先启动 Docker Desktop；否则 RLS 集成测试无法真实执行，不能用 SQLite 替代。
+
+### 1.3 关键依赖
+
+**后端：**
+
+- `fastapi`
+- `uvicorn[standard]`
+- `pydantic` / `pydantic-settings`
+- `sqlalchemy` 2.x
+- `psycopg[binary]` 3.x
+- `sqlglot`
+- `alembic`
+- `pyjwt`
+- `pwdlib[argon2]`
+- `langgraph`
+- `openai`
+- `httpx`
+
+**开发/测试：**
+
+- `pytest`
+- `pytest-cov`
+- `ruff`
+- `mypy`（可选）
+
+**前端：**
+
+- `react`
+- `react-dom`
+- `react-router-dom`
+- `@tanstack/react-query`
+- `lucide-react`
+- `react-markdown`
+- `remark-gfm`
+- `vite`
+- `typescript`
+
+不引入：
+
+- Redis / Celery；
+- Tailwind / 大型组件库（MVP 用 CSS variables + CSS Modules）；
+- LangChain AgentExecutor / CrewAI；
+- 任何前端图表库（差异桥用表格和 CSS bar）。
+
+---
+
+## 2. 仓库结构
+
+```text
+tally/
+├─ README.md
+├─ docker-compose.yml
+├─ Dockerfile
+├─ .env.example
+├─ .gitignore
+├─ pyproject.toml
+├─ alembic.ini
+├─ alembic/
+│  ├─ env.py
+│  └─ versions/
+├─ docker/
+│  └─ postgres/
+│     └─ init/
+│        └─ 01-roles.sql
+├─ backend/
+│  ├─ app/
+│  │  ├─ __init__.py
+│  │  ├─ main.py
+│  │  ├─ config.py
+│  │  ├─ api/
+│  │  │  ├─ deps.py
+│  │  │  ├─ errors.py
+│  │  │  └─ routes/
+│  │  │     ├─ auth.py
+│  │  │     ├─ analyses.py
+│  │  │     ├─ audit.py
+│  │  │     ├─ catalog.py
+│  │  │     ├─ eval.py
+│  │  │     └─ health.py
+│  │  ├─ core/
+│  │  │  ├─ security.py
+│  │  │  ├─ logging.py
+│  │  │  └─ time.py
+│  │  ├─ db/
+│  │  │  ├─ session.py
+│  │  │  ├─ reader.py
+│  │  │  └─ rls.py
+│  │  ├─ models/
+│  │  │  ├─ platform.py
+│  │  │  └─ analytics.py
+│  │  ├─ domain/
+│  │  │  ├─ catalog.py
+│  │  │  ├─ rules.py
+│  │  │  ├─ queryspec.py
+│  │  │  ├─ compiler.py
+│  │  │  ├─ policy.py
+│  │  │  ├─ cost.py
+│  │  │  ├─ executor.py
+│  │  │  ├─ analyst.py
+│  │  │  ├─ verifier.py
+│  │  │  ├─ claims.py
+│  │  │  └─ report.py
+│  │  ├─ graph/
+│  │  │  ├─ state.py
+│  │  │  ├─ nodes.py
+│  │  │  ├─ router.py
+│  │  │  └─ build.py
+│  │  ├─ llm/
+│  │  │  ├─ base.py
+│  │  │  ├─ deepseek.py
+│  │  │  ├─ mock.py
+│  │  │  └─ prompts/
+│  │  │     ├─ planner.md
+│  │  │     ├─ queryspec.md
+│  │  │     └─ report.md
+│  │  ├─ services/
+│  │  │  ├─ auth.py
+│  │  │  ├─ runs.py
+│  │  │  ├─ evidence.py
+│  │  │  └─ eval_service.py
+│  │  ├─ workers/
+│  │  │  ├─ analysis_worker.py
+│  │  │  └─ reaper.py
+│  │  └─ scripts/
+│  │     ├─ seed.py
+│  │     ├─ build_golden.py
+│  │     └─ run_eval.py
+│  └─ tests/
+│     ├─ conftest.py
+│     ├─ unit/
+│     ├─ integration/
+│     └─ security/
+├─ frontend/
+│  ├─ package.json
+│  ├─ package-lock.json
+│  ├─ vite.config.ts
+│  ├─ tsconfig.json
+│  ├─ index.html
+│  └─ src/
+│     ├─ main.tsx
+│     ├─ App.tsx
+│     ├─ routes.tsx
+│     ├─ api/
+│     │  ├─ client.ts
+│     │  └─ types.ts
+│     ├─ auth/
+│     │  └─ AuthProvider.tsx
+│     ├─ components/
+│     │  ├─ AppShell.tsx
+│     │  ├─ RunTimeline.tsx
+│     │  ├─ KpiStrip.tsx
+│     │  ├─ BridgeTable.tsx
+│     │  ├─ CompositionPanel.tsx
+│     │  ├─ EvidenceDrawer.tsx
+│     │  ├─ VerificationBadge.tsx
+│     │  ├─ ReportPanel.tsx
+│     │  └─ StateView.tsx
+│     ├─ pages/
+│     │  ├─ LoginPage.tsx
+│     │  ├─ AnalysisPage.tsx
+│     │  ├─ GovernancePage.tsx
+│     │  └─ EvaluationPage.tsx
+│     ├─ styles/
+│     │  ├─ tokens.css
+│     │  └─ global.css
+│     └─ hooks/
+│        └─ useRunPolling.ts
+├─ eval/
+│  ├─ golden.json
+│  ├─ attacks.yaml
+│  └─ report.md
+├─ design/
+│  └─ style-refs/
+├─ docs/
+│  ├─ 01-plan.md
+│  ├─ 02-architecture.md
+│  ├─ 03-development.md
+│  └─ 04-portfolio.md
+└─ scripts/
+   ├─ dev.ps1
+   └─ demo.ps1
+```
+
+说明：
+
+- 后端包名 `app`，通过 `PYTHONPATH=backend` 或安装为 editable package；
+- Alembic 放根目录，避免在容器和本地路径不一致；
+- `eval/` 同时保存标准答案、攻击用例和报告；
+- `docs/` 是作品集文档，不参与运行时；
+- 不把 `.env`、数据卷、生成的数据文件提交到 Git。
+
+---
+
+## 3. 本地启动
+
+### 3.1 首次安装
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -U pip
+pip install -e ".[dev]"
+
+cd frontend
+npm ci
+cd ..
+```
+
+### 3.2 启动数据库
+
+```powershell
+docker compose up -d db
+```
+
+### 3.3 迁移与种子
+
+```powershell
+$env:PYTHONPATH="backend"
+alembic upgrade head
+python -m app.scripts.seed --reset
+python -m app.scripts.build_golden
+```
+
+### 3.4 启动 API 与 Worker
+
+```powershell
+# 终端 1
+$env:PYTHONPATH="backend"
+uvicorn app.main:app --reload --port 8000
+
+# 终端 2
+$env:PYTHONPATH="backend"
+python -m app.workers.analysis_worker
+```
+
+### 3.5 启动前端
+
+```powershell
+cd frontend
+npm run dev
+```
+
+打开 `http://127.0.0.1:5173`。开发环境 Vite 代理 `/api` 到 `http://127.0.0.1:8000`。
+
+### 3.6 一键演示
+
+```powershell
+docker compose up -d db
+docker compose --profile seed run --rm seed
+docker compose up --build
+```
+
+打开 `http://127.0.0.1:8000`。API 容器启动时执行迁移；`seed` 通过 profile 显式运行，避免每次 `up` 都重置数据。演示账号写在 `.env` 和 README 中，不提交真实密码。
+
+---
+
+## 4. 配置
+
+### 4.1 `.env.example`
+
+```ini
+APP_ENV=development
+LOG_LEVEL=INFO
+
+POSTGRES_ADMIN_PASSWORD=dev_admin_password
+
+DATABASE_URL=postgresql+psycopg://tally_app:dev_app_password@localhost:5432/tally
+READER_DATABASE_URL=postgresql+psycopg://tally_reader:dev_reader_password@localhost:5432/tally
+ADMIN_DATABASE_URL=postgresql+psycopg://tally_admin:dev_admin_password@localhost:5432/tally
+
+JWT_SECRET=change-me-in-local-env
+JWT_TTL_MINUTES=30
+
+DEEPSEEK_API_KEY=sk-...
+DEEPSEEK_BASE_URL=https://api.deepseek.com
+DEEPSEEK_MODEL=deepseek-chat
+LLM_TIMEOUT_SECONDS=30
+LLM_MAX_RETRIES=1
+
+QUERY_TIMEOUT_MS=5000
+MAX_QUERIES_PER_RUN=10
+MAX_COST_UNITS=100
+MAX_ROWS=1000
+
+VITE_API_BASE=/api/v1
+```
+
+### 4.2 配置类
+
+`app/config.py` 使用 `pydantic-settings`：
+
+```python
+class Settings(BaseSettings):
+    app_env: str = "development"
+    database_url: PostgresDsn
+    reader_database_url: PostgresDsn
+    admin_database_url: PostgresDsn
+    jwt_secret: SecretStr
+    jwt_ttl_minutes: int = 30
+    deepseek_api_key: SecretStr
+    deepseek_base_url: str = "https://api.deepseek.com"
+    deepseek_model: str = "deepseek-chat"
+    query_timeout_ms: int = 5000
+    max_queries_per_run: int = 10
+    max_rows: int = 1000
+```
+
+约束：
+
+- `SecretStr` 不进入日志；
+- 生产/本地使用不同 JWT secret；
+- `READER_DATABASE_URL` 不能使用 `tally_admin`；
+- 前端只拿到 `VITE_API_BASE`，不拿任何服务端 secret。
+
+---
+
+## 5. 数据库实现
+
+### 5.1 Schema 与角色
+
+```sql
+CREATE SCHEMA IF NOT EXISTS analytics;
+CREATE SCHEMA IF NOT EXISTS platform;
+```
+
+角色（在 `docker/postgres/init/01-roles.sql` 中创建；本地 MVP 使用 dev-only 固定密码，生产由 secret manager 注入）：
+
+| 角色 | 权限 |
+|---|---|
+| `tally_admin` | 建表/迁移/种子；拥有 schema 和表 |
+| `tally_app` | `platform` 读写；`audit_events` 只插不改 |
+| `tally_reader` | `analytics` 只读；RLS；无 PII 列权限 |
+
+关键约束：
+
+```sql
+ALTER ROLE tally_reader NOBYPASSRLS;
+ALTER ROLE tally_app NOBYPASSRLS;
+REVOKE ALL ON SCHEMA platform FROM tally_reader;
+GRANT USAGE ON SCHEMA analytics TO tally_reader;
+GRANT USAGE ON SCHEMA platform TO tally_app;
+```
+
+`tally_reader` 不应拥有任何 `analytics` 表；表 owner 是 `tally_admin`。否则 RLS 可能被 owner 绕过。
+
+> 本地 MVP 的 `01-roles.sql` 使用与 `.env.example` 一致的 dev-only 固定密码；仅用于本机演示，不得用于生产。生产环境应由 secret manager 或外部初始化流程创建角色。
+
+### 5.2 分析域 DDL
+
+```sql
+-- 维度
+CREATE TABLE analytics.dim_tenant (
+    tenant_id   text PRIMARY KEY,
+    name        text NOT NULL
+);
+
+CREATE TABLE analytics.dim_region (
+    tenant_id   text NOT NULL REFERENCES analytics.dim_tenant(tenant_id),
+    region_id   text NOT NULL,
+    region_name text NOT NULL,
+    PRIMARY KEY (tenant_id, region_id)
+);
+
+CREATE TABLE analytics.dim_channel (
+    tenant_id    text NOT NULL REFERENCES analytics.dim_tenant(tenant_id),
+    channel_id   text NOT NULL,
+    channel_name text NOT NULL,
+    channel_type text NOT NULL,
+    PRIMARY KEY (tenant_id, channel_id)
+);
+
+CREATE TABLE analytics.dim_category (
+    tenant_id     text NOT NULL REFERENCES analytics.dim_tenant(tenant_id),
+    category_id   text NOT NULL,
+    category_name text NOT NULL,
+    department    text NOT NULL,
+    PRIMARY KEY (tenant_id, category_id)
+);
+
+CREATE TABLE analytics.dim_product (
+    tenant_id    text NOT NULL REFERENCES analytics.dim_tenant(tenant_id),
+    product_id   text NOT NULL,
+    sku          text NOT NULL,
+    product_name text NOT NULL,
+    category_id  text NOT NULL,
+    unit_cost_cents bigint NOT NULL,
+    PRIMARY KEY (tenant_id, product_id)
+);
+
+CREATE TABLE analytics.dim_customer (
+    tenant_id     text NOT NULL REFERENCES analytics.dim_tenant(tenant_id),
+    customer_id   bigserial,
+    customer_name text NOT NULL,      -- PII
+    email         text NOT NULL,      -- PII
+    phone         text NOT NULL,      -- PII
+    region_id     text NOT NULL,
+    segment       text NOT NULL,
+    created_at    timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (tenant_id, customer_id)
+);
+
+CREATE TABLE analytics.dim_calendar (
+    calendar_date date PRIMARY KEY,
+    period        char(7) NOT NULL,
+    is_business_day boolean NOT NULL
+);
+
+-- 事实
+CREATE TABLE analytics.orders (
+    id                bigserial PRIMARY KEY,
+    tenant_id         text NOT NULL REFERENCES analytics.dim_tenant(tenant_id),
+    order_no          text NOT NULL,
+    customer_id       bigint NOT NULL,
+    region_id         text NOT NULL,
+    channel_id        text NOT NULL,
+    product_id        text NOT NULL,
+    order_ts          timestamptz NOT NULL,
+    currency          char(3) NOT NULL DEFAULT 'CNY',
+    gross_amount_cents bigint NOT NULL CHECK (gross_amount_cents >= 0),
+    status            text NOT NULL,
+    created_at        timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (tenant_id, order_no)
+);
+
+CREATE TABLE analytics.payments (
+    id             bigserial PRIMARY KEY,
+    tenant_id      text NOT NULL REFERENCES analytics.dim_tenant(tenant_id),
+    order_id       bigint NOT NULL REFERENCES analytics.orders(id),
+    payment_no     text NOT NULL,
+    paid_ts        timestamptz NOT NULL,
+    amount_cents   bigint NOT NULL CHECK (amount_cents >= 0),
+    method         text NOT NULL,
+    status         text NOT NULL,
+    UNIQUE (tenant_id, payment_no)
+);
+
+CREATE TABLE analytics.refunds (
+    id           bigserial PRIMARY KEY,
+    tenant_id    text NOT NULL REFERENCES analytics.dim_tenant(tenant_id),
+    payment_id   bigint NOT NULL REFERENCES analytics.payments(id),
+    refund_no    text NOT NULL,
+    refund_ts    timestamptz NOT NULL,
+    amount_cents bigint NOT NULL CHECK (amount_cents >= 0),
+    reason       text NOT NULL,
+    status       text NOT NULL,
+    UNIQUE (tenant_id, refund_no)
+);
+
+CREATE TABLE analytics.settlements (
+    id          bigserial PRIMARY KEY,
+    tenant_id   text NOT NULL REFERENCES analytics.dim_tenant(tenant_id),
+    payment_id  bigint NOT NULL REFERENCES analytics.payments(id),
+    batch_id    text NOT NULL,
+    settled_ts  timestamptz NOT NULL,
+    gross_cents bigint NOT NULL,
+    fee_cents   bigint NOT NULL,
+    net_cents   bigint NOT NULL,
+    UNIQUE (tenant_id, batch_id, payment_id)
+);
+
+CREATE TABLE analytics.finance_ledger (
+    id                bigserial PRIMARY KEY,
+    tenant_id         text NOT NULL REFERENCES analytics.dim_tenant(tenant_id),
+    order_id          bigint NOT NULL REFERENCES analytics.orders(id),
+    entry_type        text NOT NULL,
+    recognized_period char(7) NOT NULL,
+    recognized_ts     timestamptz NOT NULL,
+    amount_cents      bigint NOT NULL,
+    rule_version      text NOT NULL,
+    source_batch_id   text,
+    created_at        timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE analytics.reconciliation_rules (
+    id         text NOT NULL,
+    version    text NOT NULL,
+    bucket     text NOT NULL,
+    priority   int NOT NULL,
+    definition text NOT NULL,
+    sign_rule  text NOT NULL,
+    owner      text NOT NULL,
+    active     boolean NOT NULL DEFAULT true,
+    PRIMARY KEY (id, version)
+);
+```
+
+索引：
+
+```sql
+CREATE INDEX idx_orders_tenant_ts ON analytics.orders (tenant_id, order_ts);
+CREATE INDEX idx_payments_tenant_paid ON analytics.payments (tenant_id, paid_ts);
+CREATE INDEX idx_refunds_tenant_ts ON analytics.refunds (tenant_id, refund_ts);
+CREATE INDEX idx_settlements_tenant_batch ON analytics.settlements (tenant_id, batch_id);
+CREATE INDEX idx_ledger_tenant_period ON analytics.finance_ledger (tenant_id, recognized_period);
+```
+
+> 真实项目中还要考虑订单多行、商品明细表、汇率表；MVP 为单商品订单，保持可解释和对账可控。开发文档中的 `orders.product_id` 是简化；如果后续扩展为多行订单，应改为 `order_items`，并同步更新 oracle 和 bridge。
+
+### 5.3 平台域 DDL
+
+```sql
+CREATE TABLE platform.users (
+    id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id     text NOT NULL,
+    email         text NOT NULL,
+    password_hash text NOT NULL,
+    role          text NOT NULL CHECK (role IN ('analyst', 'admin')),
+    active        boolean NOT NULL DEFAULT true,
+    created_at    timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (email)
+);
+
+CREATE TABLE platform.analysis_runs (
+    id                  text PRIMARY KEY,
+    tenant_id           text NOT NULL,
+    user_id             uuid NOT NULL REFERENCES platform.users(id),
+    question            text NOT NULL,
+    period              char(7),
+    locale              text NOT NULL DEFAULT 'zh-CN',
+    status              text NOT NULL CHECK (status IN (
+        'QUEUED','RUNNING','PLANNING','GROUNDING','QUERY_PLANNING',
+        'COMPILING','GOVERNING','EXECUTING','ANALYZING','VERIFYING',
+        'REPORTING','COMPLETED','NEEDS_CLARIFICATION','BLOCKED','FAILED',
+        'VERIFICATION_FAILED'
+    )),
+    current_stage       text,
+    last_completed_stage text,
+    plan_json           jsonb,
+    snapshot_id         text,
+    data_version        text,
+    rule_version        text,
+    attempt             int NOT NULL DEFAULT 0,
+    version             int NOT NULL DEFAULT 0,
+    available_at        timestamptz NOT NULL DEFAULT now(),
+    locked_by           text,
+    heartbeat_at        timestamptz,
+    error_code          text,
+    error_message       text,
+    parent_run_id       text REFERENCES platform.analysis_runs(id),
+    created_at          timestamptz NOT NULL DEFAULT now(),
+    updated_at          timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX idx_runs_queue
+ON platform.analysis_runs (status, available_at)
+WHERE status IN ('QUEUED', 'RUNNING');
+
+CREATE TABLE platform.run_events (
+    id          bigserial PRIMARY KEY,
+    run_id      text NOT NULL REFERENCES platform.analysis_runs(id),
+    seq         int NOT NULL,
+    stage       text NOT NULL,
+    event_type  text NOT NULL,
+    status      text NOT NULL,
+    duration_ms int,
+    payload_json jsonb NOT NULL DEFAULT '{}'::jsonb,
+    created_at  timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (run_id, seq)
+);
+
+CREATE TABLE platform.query_evidence (
+    id            bigserial PRIMARY KEY,
+    run_id        text NOT NULL REFERENCES platform.analysis_runs(id),
+    query_key     text NOT NULL,
+    purpose       text NOT NULL,
+    sql_text      text NOT NULL,
+    params_json   jsonb NOT NULL,
+    sql_hash      text NOT NULL,
+    result_json   jsonb NOT NULL,
+    result_hash   text NOT NULL,
+    snapshot_id   text NOT NULL,
+    cost_estimate numeric(12,2),
+    latency_ms    int,
+    row_count     int,
+    created_at    timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (run_id, query_key)
+);
+
+CREATE TABLE platform.claims (
+    id            bigserial PRIMARY KEY,
+    run_id        text NOT NULL REFERENCES platform.analysis_runs(id),
+    claim_key     text NOT NULL,
+    text          text NOT NULL,
+    value_cents   bigint,
+    unit          text,
+    bucket        text,
+    query_id      text,
+    evidence_hash text,
+    verified      boolean NOT NULL DEFAULT false,
+    created_at    timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (run_id, claim_key)
+);
+
+CREATE TABLE platform.reports (
+    id              bigserial PRIMARY KEY,
+    run_id          text NOT NULL UNIQUE REFERENCES platform.analysis_runs(id),
+    markdown        text NOT NULL,
+    structured_json jsonb NOT NULL,
+    created_at      timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE platform.audit_events (
+    id          bigserial PRIMARY KEY,
+    tenant_id   text NOT NULL,
+    actor_id    uuid,
+    run_id      text,
+    action      text NOT NULL,
+    resource    text,
+    decision    text NOT NULL,
+    detail_json jsonb NOT NULL DEFAULT '{}'::jsonb,
+    created_at  timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE platform.idempotency_keys (
+    tenant_id    text NOT NULL,
+    key          text NOT NULL,
+    request_hash text NOT NULL,
+    run_id       text NOT NULL REFERENCES platform.analysis_runs(id),
+    created_at   timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (tenant_id, key)
+);
+
+CREATE TABLE platform.eval_runs (
+    id           bigserial PRIMARY KEY,
+    suite        text NOT NULL,
+    status       text NOT NULL,
+    metrics_json jsonb NOT NULL DEFAULT '{}'::jsonb,
+    started_at   timestamptz NOT NULL DEFAULT now(),
+    finished_at  timestamptz
+);
+
+CREATE TABLE platform.app_meta (
+    key        text PRIMARY KEY,
+    value      text NOT NULL,
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
+```
+
+### 5.4 授权
+
+```sql
+GRANT USAGE ON SCHEMA analytics TO tally_reader;
+GRANT SELECT ON
+  analytics.dim_tenant,
+  analytics.dim_region,
+  analytics.dim_channel,
+  analytics.dim_category,
+  analytics.dim_product,
+  analytics.dim_calendar,
+  analytics.orders,
+  analytics.payments,
+  analytics.refunds,
+  analytics.settlements,
+  analytics.finance_ledger,
+  analytics.reconciliation_rules
+TO tally_reader;
+
+-- 不授予 PII 列
+GRANT SELECT (tenant_id, customer_id, region_id, segment, created_at)
+ON analytics.dim_customer TO tally_reader;
+
+GRANT USAGE ON SCHEMA platform TO tally_app;
+GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA platform TO tally_app;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA platform TO tally_app;
+GRANT SELECT ON analytics.reconciliation_rules TO tally_app;
+
+-- 审计只插不改
+REVOKE UPDATE, DELETE ON platform.audit_events FROM tally_app;
+GRANT INSERT, SELECT ON platform.audit_events TO tally_app;
+
+REVOKE ALL ON SCHEMA platform FROM tally_reader;
+```
+
+### 5.5 RLS
+
+对每张带 `tenant_id` 的 `analytics` 表启用 RLS：
+
+```sql
+ALTER TABLE analytics.orders ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY tenant_isolation_orders ON analytics.orders
+FOR SELECT
+USING (tenant_id = current_setting('app.tenant_id', true));
+```
+
+需要重复的表：
+
+- `orders`
+- `payments`
+- `refunds`
+- `settlements`
+- `finance_ledger`
+- `dim_customer`
+- `dim_region`
+- `dim_channel`
+- `dim_category`
+- `dim_product`
+- `dim_tenant`
+
+`reconciliation_rules` 是全局规则，不做租户 RLS。
+
+执行器在事务内：
+
+```sql
+BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;
+SET LOCAL app.tenant_id = :tenant_id;
+SET LOCAL statement_timeout = '5000ms';
+```
+
+连接池必须使用事务级 `SET LOCAL`，禁止 session 级 `SET`。每次查询结束 rollback/commit，确保上下文不泄漏到下一个请求。
+
+### 5.6 迁移顺序
+
+| 迁移 | 内容 |
+|---|---|
+| `0001_schemas` | 创建 schema、扩展（如需） |
+| `0002_analytics` | 维度、事实、规则表 |
+| `0003_platform` | 用户、运行、事件、证据、claims、报告、审计、幂等、评测 |
+| `0004_grants_rls` | grant、RLS policy、append-only 审计 |
+| `0005_indexes` | 队列和查询索引 |
+
+角色在 Docker init 中创建，不放在 Alembic 迁移里，避免需要 superuser 的部署步骤。`tally_admin` 已由 Postgres 容器的 `POSTGRES_USER` 创建，init 脚本只需创建 `tally_app` 和 `tally_reader`，并设置/确认密码。
+
+Alembic 使用 `ADMIN_DATABASE_URL`（表 owner）执行迁移；运行时 API 使用 `DATABASE_URL`（`tally_app`），分析查询使用 `READER_DATABASE_URL`（`tally_reader`）。不要让 Alembic 用 app/reader 连接。
+
+### 5.7 种子与 oracle
+
+`python -m app.scripts.seed --reset` 执行：
+1. 清空 `analytics` 和 `platform` 业务表（保留 schema）；
+2. 写入两个租户；
+3. 生成 12 个月订单、支付、退款、结算、财务台账；
+4. 注入 5 类差异；
+5. 写入 `reconciliation_rules` v1.3；
+6. 写入 `platform.app_meta.data_version`；
+7. 写入预置用户（密码哈希）。
+
+`python -m app.scripts.build_golden`：
+
+- 用 `ADMIN_DATABASE_URL` 直接查询；
+- 计算控制总额、5 个 bucket、count、残差；
+- 输出 `eval/golden.json`；
+- 不导入任何 `app.domain` 代码，避免标准答案被 Agent 逻辑污染。
+
+---
+
+## 6. 后端模块
+
+### 6.1 FastAPI 入口
+
+`app/main.py`：
+
+- 创建 `FastAPI(title="Tally", version="0.1.0")`；
+- 注册中间件：request id、CORS（仅 dev）、异常处理；
+- 注册路由；
+- 生产挂载 `frontend/dist`；
+- `GET /healthz`、`GET /readyz`。
+
+### 6.2 依赖注入
+
+`app/api/deps.py`：
+
+```python
+def get_db() -> Generator[Session, None, None]: ...
+def get_reader() -> Generator[Connection, None, None]: ...
+def get_current_user(...) -> CurrentUser: ...
+def require_role(*roles: str): ...
+def get_tenant_id(user: CurrentUser) -> str: ...
+def get_request_id(...) -> str: ...
+```
+
+`CurrentUser` 包含 `id`、`tenant_id`、`role`、`scopes`。
+
+### 6.3 运行服务
+
+`app/services/runs.py`：
+
+```python
+class RunService:
+    def create_run(self, user: CurrentUser, req: CreateRunRequest, idempotency_key: str | None) -> Run: ...
+    def get_run(self, user: CurrentUser, run_id: str) -> RunDetail: ...
+    def list_events(self, user: CurrentUser, run_id: str, after_seq: int = 0) -> list[RunEvent]: ...
+    def claim_next(self, worker_id: str) -> Run | None: ...
+    def heartbeat(self, run_id: str, worker_id: str) -> None: ...
+    def mark_stage_complete(self, run_id: str, stage: Stage, artifact: dict) -> None: ...
+    def fail(self, run_id: str, code: str, message: str, retryable: bool) -> None: ...
+    def recover_stale(self, older_than_seconds: int = 60) -> int: ...
+```
+
+创建 run：
+
+1. 校验 `Idempotency-Key`；
+2. 若 key 已存在且 request hash 相同，返回已有 run；
+3. 若 hash 不同，409；
+4. 生成 `run_id`（`run_` + ULID/UUID）；
+5. 插入 `analysis_runs`，状态 `QUEUED`；
+6. 写 `run_events`；
+7. 写 `idempotency_keys`；
+8. 返回 `202`。
+
+### 6.4 Worker
+
+`app/workers/analysis_worker.py`：
+
+```python
+while not stop:
+    run = run_service.claim_next(worker_id)
+    if not run:
+        sleep(1)
+        continue
+    try:
+        execute_run(run, worker_id)
+    except Exception as exc:
+        run_service.fail(run.id, "WORKER_ERROR", str(exc), retryable=True)
+```
+
+`execute_run`：
+
+1. 加载 artifacts，构造 `AnalysisState`；
+2. `graph.invoke(state, config={"configurable": {"run_id": run.id}})`；
+3. 节点内部写阶段产物和事件；
+4. 成功更新 `COMPLETED`；失败按错误码进入终态或重试。
+
+`app/workers/reaper.py`：
+
+- 每 30 秒扫描 stale `RUNNING`；
+- 心跳超过 60 秒 → `QUEUED`，`attempt += 1`；
+- 超过 `MAX_ATTEMPTS` → `FAILED`。
+
+### 6.5 队列 SQL
+
+```sql
+WITH next AS (
+    SELECT id
+    FROM platform.analysis_runs
+    WHERE status = 'QUEUED'
+      AND available_at <= now()
+    ORDER BY created_at
+    FOR UPDATE SKIP LOCKED
+    LIMIT 1
+)
+UPDATE platform.analysis_runs r
+SET status = 'RUNNING',
+    locked_by = :worker_id,
+    heartbeat_at = now(),
+    attempt = attempt + 1,
+    updated_at = now()
+FROM next
+WHERE r.id = next.id
+RETURNING r.*;
+```
+
+### 6.6 错误类型
+
+```python
+class TallyError(Exception):
+    code: str
+    http_status: int
+    retryable: bool = False
+    public_message: str
+
+class AuthError(TallyError): ...
+class ForbiddenError(TallyError): ...
+class IdempotencyConflict(TallyError): ...
+class QueryBlocked(TallyError): ...
+class CostBudgetExceeded(TallyError): ...
+class QueryTimeout(TallyError): ...
+class LLMUnavailable(TallyError): ...
+class VerificationFailed(TallyError): ...
+```
+
+`api/errors.py` 统一映射为 JSON 错误结构，不暴露堆栈和 SQL。
+
+---
+
+## 7. 领域契约
+
+使用 Pydantic v2；字段名英文，展示文案中文。
+
+### 7.0 ExecutionContext
+
+```python
+class ExecutionContext(BaseModel):
+    run_id: str
+    tenant_id: str
+    user_id: str
+    period: str
+    rule_version: str
+    request_id: str
+```
+
+`tenant_id` 只能由服务端从 JWT 注入，不能来自 LLM、QuerySpec 或请求体。
+
+### 7.1 AnalysisPlan
+
+```python
+class AnalysisPlan(BaseModel):
+    task_type: Literal["reconciliation"]
+    period: str
+    currency: Literal["CNY"]
+    objective: str
+    required_metrics: list[str]
+    required_dimensions: list[str]
+    required_buckets: list[str]
+    clarification_needed: bool = False
+    clarification_question: str | None = None
+```
+
+### 7.2 ResolvedPlan
+
+```python
+class ResolvedPlan(BaseModel):
+    plan: AnalysisPlan
+    metric_ids: list[str]
+    table_ids: list[str]
+    rule_version: str
+    rules: list[ReconciliationRule]
+    restricted_columns: list[str]
+```
+
+### 7.3 QuerySpec
+
+```python
+class QuerySpec(BaseModel):
+    query_key: str
+    intent: Literal["control_totals", "difference_bridge", "drilldown", "samples"]
+    period: str
+    group_by: list[str] = []
+    filters: dict[str, str | list[str]] = {}
+    limit: int = 100
+    expected_grain: str
+```
+
+注意：`tenant_id` 不在 QuerySpec 中；由执行上下文注入。
+
+### 7.4 CompiledQuery
+
+```python
+class CompiledQuery(BaseModel):
+    query_key: str
+    sql: str
+    params: dict[str, Any]
+    purpose: str
+    estimated_rows: int | None = None
+    cost_units: float | None = None
+```
+
+### 7.5 PolicyDecision
+
+```python
+class PolicyDecision(BaseModel):
+    allowed: bool
+    reason_code: str | None = None
+    reason: str | None = None
+    checks: list[PolicyCheck]
+```
+
+### 7.6 QueryEvidence
+
+```python
+class QueryEvidence(BaseModel):
+    query_key: str
+    purpose: str
+    sql: str
+    params: dict[str, Any]
+    sql_hash: str
+    result: list[dict[str, Any]]
+    result_hash: str
+    snapshot_id: str
+    cost_estimate: float | None
+    latency_ms: int
+    row_count: int
+```
+
+### 7.7 Claim
+
+```python
+class Claim(BaseModel):
+    claim_key: str
+    text: str
+    value_cents: int | None = None
+    unit: str | None = None
+    bucket: str | None = None
+    query_id: str
+    evidence_hash: str
+    verified: bool = False
+```
+
+### 7.8 VerificationReport
+
+```python
+class VerificationCheck(BaseModel):
+    name: str
+    status: Literal["PASSED", "FAILED"]
+    expected: str | None = None
+    actual: str | None = None
+    detail: str | None = None
+
+class VerificationReport(BaseModel):
+    status: Literal["PASSED", "FAILED"]
+    checks: list[VerificationCheck]
+    residual_cents: int
+```
+
+### 7.9 Report
+
+```python
+class Report(BaseModel):
+    markdown: str
+    structured: dict[str, Any]
+    claim_refs: list[str]
+    numeric_tokens: list[str]
+```
+
+---
+
+## 8. SQL 管线
+
+### 8.1 Compiler
+
+`app/domain/compiler.py`：
+
+```python
+class SqlCompiler:
+    def compile(self, spec: QuerySpec, ctx: ExecutionContext) -> CompiledQuery: ...
+```
+
+约束：
+
+- 每个 `intent` 对应一个固定 SQL 模板；
+- 表名/列名从 `SemanticCatalog` 获取，不允许 LLM 提供；
+- `tenant_id` 从 `ExecutionContext` 注入；
+- 所有值走 params；
+- `compile` 输出后立即交给 Guard；
+- 不对 SQL 做字符串替换。
+
+模板示例（`control_totals`）：
+
+```sql
+SELECT
+  (
+    SELECT SUM(o.gross_amount_cents)
+    FROM analytics.orders o
+    JOIN analytics.dim_calendar d
+      ON d.calendar_date = (o.order_ts AT TIME ZONE 'Asia/Shanghai')::date
+    WHERE o.tenant_id = %(tenant_id)s
+      AND d.period = %(period)s
+  ) AS gross_bookings_cents,
+  (
+    SELECT SUM(l.amount_cents)
+    FROM analytics.finance_ledger l
+    WHERE l.tenant_id = %(tenant_id)s
+      AND l.recognized_period = %(period)s
+  ) AS recognized_revenue_cents
+```
+
+> `orders` 没有 `period` 列；必须通过 `dim_calendar` 和显式 `Asia/Shanghai` 时区转换归属期间，避免隐式时区错误。这里展示“固定模板 + 参数”的形态，实际 Compiler 还要处理空结果、退款符号和 bucket 查询。
+
+**占位符处理：** Compiler 生成 psycopg 命名参数 SQL；Guard 在解析前把参数占位符替换成“类型匹配的安全哑值”做 AST 检查，检查完再恢复原 SQL 执行。绝不能把“替换后的 SQL”拿去执行。这样既能让 sqlglot 正确解析，又不会让占位符伪装成函数或标识符。
+
+### 8.2 Guard
+
+`app/domain/policy.py`：
+
+```python
+class PolicyGuard:
+    def evaluate(self, compiled: CompiledQuery, ctx: ExecutionContext) -> PolicyDecision: ...
+```
+
+检查顺序：
+
+1. `sqlglot.parse` 只得到 1 条语句；
+2. 根节点必须是 `exp.Select`；MVP 禁止 `UNION` 和递归 CTE；
+3. 表必须在 allowlist；
+4. 列必须在 allowlist；
+5. 禁止 `*`；
+6. 函数必须在 allowlist；
+7. 禁止系统表、`pg_sleep`、`dblink`、`COPY`、`SET`、`CALL`；
+8. fact 表必须有期间过滤；
+9. 必须有 tenant 参数；
+10. 结果必须有 `LIMIT` 或聚合；
+11. 估算成本 ≤ 单查询预算；
+12. 查询数 ≤ 单 run 上限。
+
+禁止函数示例：
+
+```text
+pg_sleep, pg_read_file, lo_import, dblink, set_config,
+current_setting, pg_terminate_backend, xp_cmdshell
+```
+
+### 8.3 成本估算
+
+`app/domain/cost.py`：
+
+```python
+class CostEstimator:
+    def estimate(self, compiled: CompiledQuery, ctx: ExecutionContext) -> CostEstimate: ...
+```
+
+策略：
+
+- 先取表统计/行数；
+- 解析 AST 的过滤、join、group by、limit；
+- 计算 `cost_units`；
+- 可选执行 `EXPLAIN (FORMAT JSON)` 获取 planner cost；
+- 超过 `MAX_COST_UNITS` 拒绝；
+- 估算失败时 fail closed（拒绝），不是放行。
+
+### 8.4 Executor
+
+`app/domain/executor.py`：
+
+```python
+class ReaderExecutor:
+    def execute(self, compiled: CompiledQuery, ctx: ExecutionContext) -> QueryEvidence: ...
+```
+
+流程：
+
+1. 从 `reader` 连接取连接；
+2. `BEGIN REPEATABLE READ READ ONLY`；
+3. `SET LOCAL app.tenant_id`；
+4. `SET LOCAL statement_timeout`；
+5. 执行参数化 SQL；
+6. 最多取 `MAX_ROWS`；
+7. 规范化结果为 JSON；
+8. 计算 `result_hash`；
+9. rollback/commit；
+10. 返回 evidence，并写 `audit_events`。
+
+### 8.5 结果哈希
+
+```python
+def canonical_json(value) -> str:
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+def sha256_hex(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+```
+
+- 金额用整数分；
+- 时间统一 ISO 8601 UTC；
+- 不允许 dict 顺序、浮点表示差异影响 hash；
+- `result_hash = sha256(canonical_json(rows))`；
+- `sql_hash = sha256(canonical_json({"sql": sql, "params": params}))`。
+
+---
+
+## 9. LangGraph 实现
+
+### 9.1 状态
+
+`app/graph/state.py`：
+
+```python
+class AnalysisState(TypedDict, total=False):
+    run_id: str
+    tenant_id: str
+    user_id: str
+    question: str
+    period: str
+    locale: str
+    status: str
+    last_completed_stage: str | None
+    plan_id: str | None
+    resolved_plan_id: str | None
+    query_spec_ids: list[str]
+    evidence_ids: list[str]
+    claim_ids: list[str]
+    verification_id: str | None
+    report_id: str | None
+    attempt: int
+    error_code: str | None
+    error_message: str | None
+```
+
+### 9.2 图
+
+`app/graph/build.py`：
+
+```python
+builder = StateGraph(AnalysisState)
+builder.add_node("resume_router", resume_router)
+builder.add_node("plan", plan_node)
+builder.add_node("ground", ground_node)
+builder.add_node("query_plan", query_plan_node)
+builder.add_node("compile", compile_node)
+builder.add_node("govern", govern_node)
+builder.add_node("execute", execute_node)
+builder.add_node("analyze", analyze_node)
+builder.add_node("verify", verify_node)
+builder.add_node("report", report_node)
+builder.add_node("clarify", clarify_node)
+builder.add_node("blocked", blocked_node)
+builder.add_node("failed", failed_node)
+
+builder.set_entry_point("resume_router")
+builder.add_conditional_edges("resume_router", route_from_resume, {...})
+builder.add_edge("plan", "ground")
+...
+graph = builder.compile()
+```
+
+MVP 不传 checkpointer：
+
+```python
+graph.invoke(state, config={"configurable": {"run_id": run_id}})
+```
+
+### 9.3 Resume Router
+
+```python
+NEXT_STAGE = {
+    None: "plan",
+    "plan": "ground",
+    "ground": "query_plan",
+    "query_plan": "compile",
+    "compile": "govern",
+    "govern": "execute",
+    "execute": "analyze",
+    "analyze": "verify",
+    "verify": "report",
+    "report": END,
+}
+```
+
+`resume_router` 读取 `last_completed_stage`，跳转到下一节点。节点自身还要检查产物是否已存在：
+
+```python
+if evidence_repo.exists(run_id, query_key):
+    return {"evidence_ids": ...}
+```
+
+### 9.4 节点写事件
+
+统一封装：
+
+```python
+def run_stage(state, stage, fn):
+    started = monotonic()
+    try:
+        result = fn(state)
+        run_store.mark_stage_complete(
+            run_id=state["run_id"],
+            stage=stage,
+            duration_ms=...,
+            payload=summarize(result),
+        )
+        return result
+    except TallyError as exc:
+        run_store.mark_stage_failed(...)
+        return {"error_code": exc.code, "error_message": exc.public_message}
+```
+
+### 9.5 LLM 调用
+
+`app/llm/base.py`：
+
+```python
+class LLMProvider(Protocol):
+    def generate_json(self, *, system: str, user: str, schema: type[BaseModel], purpose: str) -> BaseModel: ...
+    def generate_text(self, *, system: str, user: str, purpose: str) -> str: ...
+```
+
+`DeepSeekProvider`：
+
+- 使用 `openai` SDK，`base_url=settings.deepseek_base_url`；
+- `response_format={"type": "json_object"}`；
+- 在 prompt 中附 JSON schema；
+- Pydantic 校验；
+- 失败时带校验错误重试 1 次；
+- 记录 token/延迟到 `run_events`；
+- 测试使用 `MockLLMProvider`。
+
+### 9.6 澄清与失败
+
+- Planner 输出 `clarification_needed=True` → `clarify_node` 写 `NEEDS_CLARIFICATION`；
+- Guard 拒绝 → `blocked_node` 写 `BLOCKED` + reason；
+- Verifier 失败 → `failed_node` 写 `VERIFICATION_FAILED`；
+- 任何未捕获异常 → `FAILED`，保留 `error_code`。
+
+---
+
+## 10. API 实现
+
+### 10.1 路由顺序
+
+1. `/healthz`、`/readyz`
+2. `/api/v1/auth/*`
+3. `/api/v1/me`
+4. `/api/v1/analyses/*`
+5. `/api/v1/catalog/*`
+6. `/api/v1/audit`
+7. `/api/v1/eval/*`
+
+### 10.2 认证
+
+- 登录：查 `platform.users`，Argon2id 校验；
+- JWT：HS256，`sub=user_id`，`tenant_id`，`role`，`scope`，`exp`，`jti`；
+- 依赖：`get_current_user` 解析 Bearer；
+- 过期/无效 → 401；
+- 角色不足 → 403；
+- `admin` token 额外带 `scope=["platform:audit", "platform:eval"]`；
+- `/audit`、`/eval/summary` 要求对应 scope；
+- 分析接口始终绑定 token 的 tenant，跨租户审计不能返回业务明细。
+
+### 10.3 创建分析
+
+`POST /api/v1/analyses`：
+
+- 请求：`question`、`period?`、`locale?`、`parent_run_id?`、`clarification?`；
+- 头：`Idempotency-Key` 可选但推荐；
+- 校验 `period` 是 `2026-10`，否则返回澄清；
+- 创建 run；
+- 返回 `202` + `run_id` + links。
+
+### 10.4 查询运行
+
+`GET /api/v1/analyses/{id}`：
+
+- 校验 run 属于当前 tenant，或 admin 仅审计不返回业务数据；
+- 返回 run、kpis、bridge、claims、verification、report（如果完成）；
+- 运行中返回当前阶段和已完成阶段；
+- 失败返回错误码和可公开的 message。
+
+### 10.5 事件
+
+`GET /api/v1/analyses/{id}/events?after_seq=0`：
+
+- 返回 `seq > after_seq` 的事件；
+- 前端 1 秒轮询；
+- 事件 payload 不包含原始 PII、完整 SQL 结果、JWT。
+
+### 10.6 报告
+
+`GET /api/v1/analyses/{id}/report`：
+
+- 返回 Markdown + structured JSON；
+- 报告必须已通过 Verifier；否则 409/422；
+- `Content-Type: text/markdown` 或 JSON 包装。
+
+### 10.7 审计
+
+`GET /api/v1/audit`：
+
+- `admin` 可用；
+- 支持 `tenant_id`、`run_id`、`decision`、`from`、`to`、`cursor`；
+- 跨租户只在审计/评测接口允许；
+- 返回只读字段，不含 PII。
+
+### 10.8 OpenAPI
+
+- FastAPI 自动生成 `/docs`；
+- 前端类型可选由 `openapi-typescript` 生成；
+- MVP 手写 `api/types.ts`，但字段必须与 OpenAPI 一致；
+- CI 可检查 OpenAPI 可生成。
+
+---
+
+## 11. 前端实现
+
+### 11.1 路由
+
+```text
+/login
+/analysis
+/analysis/:runId
+/governance
+/evaluation
+```
+
+- 未登录访问业务路由 → `/login`；
+- 登录成功 → `/analysis`；
+- 3 个业务页面；登录页不计入。
+
+### 11.2 AppShell
+
+- 顶栏：Tally 标识、页面导航、租户、用户名、登出；
+- 内容区：最大宽度 1440px，背景 `#F5F7FB`；
+- 404/403/错误状态统一。
+
+### 11.3 分析页
+
+- `QuestionComposer`：示例问题、提交、幂等 key（`crypto.randomUUID()`）；
+- `RunTimeline`：阶段、耗时、状态；
+- `KpiStrip`：订单成交额、财务收入、总差额、残差；
+- `BridgeTable`：bucket、金额、累计、占比、责任方；
+- `CompositionPanel`：Top 差异、说明；
+- `EvidenceDrawer`：SQL、参数、hash、快照；
+- `VerificationBadge`：通过/失败/阻断；
+- `ReportPanel`：Markdown、引用、复制/下载；使用 `react-markdown` + `remark-gfm`，**禁用 raw HTML**，不使用 `dangerouslySetInnerHTML`。
+
+### 11.4 治理页
+
+- 策略列表；
+- 12 个攻击用例回放（展示 `eval/attacks.yaml` 的预置结果；不在浏览器直接执行攻击 SQL）；
+- 审计表：时间、actor、action、decision；
+- PII 脱敏演示：只展示 masked 值；
+- 失败示例：Guard 拒绝原因。
+
+### 11.5 评测页
+
+- 20 道标准题通过率；
+- 12 个对抗用例 interception；
+- bucket 准确率；
+- 残差；
+- P95 延迟 / token 成本；
+- 失败案例列表。
+
+### 11.6 数据请求
+
+`app/api/client.ts`：
+
+```ts
+export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${API_BASE}${path}`, {
+    ...init,
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...init?.headers,
+    },
+  });
+  if (!res.ok) throw await toApiError(res);
+  return res.json();
+}
+```
+
+- `AuthProvider` 在内存保存 token；
+- `apiFetch` 的 token 由 `AuthProvider` 注入；示例代码中的 `token` 是示意变量，不是全局裸变量；
+- 401 → 清 token，跳登录；
+- `useRunPolling` 在非终态时 1s 轮询，终态停止；
+- 组件不伪造数据；所有数值来自 API；
+- loading / empty / error / blocked / verification_failed 五种状态必须实现。
+
+### 11.7 样式
+
+`styles/tokens.css`：
+
+```css
+:root {
+  --bg: #f5f7fb;
+  --surface: #ffffff;
+  --ink: #0f172a;
+  --muted: #64748b;
+  --line: #e5eaf2;
+  --blue: #2563eb;
+  --blue-soft: #eff5ff;
+  --red: #dc2626;
+  --green: #059669;
+  --green-soft: #ecfdf5;
+  --radius: 12px;
+  --shadow: 0 1px 2px rgb(15 23 42 / 4%), 0 8px 24px rgb(15 23 42 / 3.5%);
+  --font: "Inter", "Segoe UI", "Microsoft YaHei", sans-serif;
+  --mono: "Cascadia Mono", Consolas, monospace;
+}
+```
+
+规则：
+
+- 红色只用于负数/错误；
+- 绿色只用于通过/残差为零；
+- 数字用 tabular-nums；
+- 表格有 `<caption>` 或 `aria-label`；
+- 键盘焦点可见；
+- 不依赖颜色传达唯一信息。
+
+### 11.8 前端测试
+
+MVP 最低要求：
+
+- `LoginPage` 表单校验；
+- `BridgeTable` 渲染 5 个 bucket；
+- `VerificationBadge` 三种状态；
+- `useRunPolling` 终态停止；
+- 无 Playwright 要求，手工验收即可。
+
+---
+
+## 12. 合成数据与 oracle
+
+### 12.1 数据生成
+
+- 随机种子固定；
+- 12 个月；
+- 6 个区域、5 个渠道、6 个品类；
+- 约 5 万订单；
+- 2 个租户；
+- 金额整数分；
+- 目标月 2026-10。
+
+### 12.2 5 类差异注入
+
+| Bucket | 注入方式 |
+|---|---|
+| 时间性 | 目标月 cutoff 后支付的订单，财务台账记入 11 月 |
+| 退款确认 | 目标月退款在财务确认，但订单系统报表按支付全额 |
+| 重复结算 | 重复的退款/手续费扣减 entry |
+| 手续费 | 财务台账按 `gross - fee` 入账 |
+| 尾差 | 分摊/四舍五入 adjustment |
+
+### 12.3 保证对账恒等式
+
+生成器先构造订单/支付/退款/结算，再构造财务台账：
+
+```text
+ledger = gross
+  - timing_adjustment
+  - refund_adjustment
+  - duplicate_adjustment
+  - fee_adjustment
+  - rounding_adjustment
+```
+
+所有 adjustment 用整数分，最后写一条 rounding 平衡项，保证：
+
+```text
+sum(bucket) = recognized_revenue - gross_bookings
+```
+
+> 不要反过来让 Agent 生成“标准答案”。oracle 独立计算实际数据，`eval/golden.json` 是唯一标准来源。
+
+### 12.4 目标数字（P1 已实测）
+
+文档和 UI 示例使用：
+
+- 订单成交额 `8,792,000`
+- 财务确认收入 `8,420,000`
+- 总差额 `-372,000`
+- 时间性 `-180,000`
+- 重复结算 `-61,000`
+- 退款 `-92,000`
+- 手续费 `-34,000`
+- 尾差 `-5,000`
+
+P1 的 `python -m app.scripts.build_golden` 已在真实 PostgreSQL 上复算并确认这组数字（整数分）：
+
+```text
+acme-retail: gross=879200000 recognized=842000000 difference=-37200000 residual=0
+  timing        -18000000  count=25
+  duplicate      -6100000  count=20
+  refund         -9200000  count=120
+  fee            -3400000  count=4325
+  rounding        -500000  count=204
+globex-demo: gross=38020346 recognized=37871885 difference=-148461 residual=0
+```
+
+实现约定（与示例的差异以 oracle 实测为准）：
+
+- 生成器按目标金额**比例分配**并保证整数分精确加总；
+- 10 月 31 日晚间下单、11 月 1 日支付的 25 笔订单构成时间性差异（cutoff `2026-10-31T23:59:59+08:00`）；
+- 20 笔退款组成一个被重复处理的退款批次，重复 entry 合计 `-61,000`；
+- 其他月份用同样恒等式生成：`ledger = gross - refund - fee ± adjustment`，因此两个租户残差都为 0；
+- UI 读取 API 实际值，不硬编码这些数字。
+
+---
+
+## 13. 测试与评测
+
+### 13.1 测试目录
+
+```text
+backend/tests/
+├─ conftest.py
+├─ unit/
+│  ├─ test_compiler.py
+│  ├─ test_policy_guard.py
+│  ├─ test_cost_estimator.py
+│  ├─ test_rules.py
+│  ├─ test_verifier.py
+│  ├─ test_number_whitelist.py
+│  └─ test_hashing.py
+├─ integration/
+│  ├─ test_auth.py
+│  ├─ test_runs_api.py
+│  ├─ test_queue.py
+│  ├─ test_stage_recovery.py
+│  ├─ test_idempotency.py
+│  ├─ test_rls.py
+│  └─ test_eval.py
+└─ security/
+   └─ test_attacks.py
+```
+
+### 13.2 必测用例
+
+**Unit：**
+
+- Compiler 拒绝未知列/表；
+- Guard 拒绝多语句、DDL、DML、PII、系统表、`pg_sleep`、UNION；
+- Guard 允许 5 类合法查询；
+- 成本估算超预算拒绝；
+- 对账规则顺序和互斥；
+- Verifier 在注入错误数字时失败；
+- 数字白名单拒绝未知数字；
+- hash canonicalization 稳定。
+
+**Integration：**
+
+- 登录成功/失败/JWT 过期；
+- 创建 run + 轮询事件 + 完成；
+- 幂等 key 返回同一 run；
+- 不同 body 同 key → 409；
+- 两个 tenant 的 reader 查询互不可见；
+- 无 `app.tenant_id` 时返回 0 行；
+- Worker 抢占 SKIP LOCKED 不重复；
+- 编译阶段崩溃后恢复，不重复 evidence；
+- 20 道标准题通过；
+- 12 个攻击用例拦截。
+
+### 13.3 评测
+
+`app/scripts/run_eval.py`：
+
+- 读取 `eval/golden.json`；
+- 逐题创建 run；
+- 使用 `MockLLMProvider` 或真实 DeepSeek（可配置）；
+- 比较 claims / bucket / residual；
+- 计算指标；
+- 输出 `eval/report.md` 和 JSON。
+
+指标：
+
+- 差额解释率；
+- bucket 准确率；
+- 任务成功率；
+- SQL 成功率；
+- 拦截率；
+- 误杀率；
+- P95 延迟；
+- token 成本。
+
+### 13.4 CI
+
+GitHub Actions：
+
+1. 启动 Postgres service；
+2. 安装 Python/Node；
+3. 运行迁移 + seed；
+4. `ruff check`；
+5. `pytest -m "not llm"`；
+6. 前端 `npm ci && npm run build`；
+7. 3 道标准题 + 12 个攻击用例 smoke；
+8. 不使用真实 DeepSeek。
+
+> 在 `pyproject.toml` 注册 `llm` marker；CI 使用 `pytest -m "not llm"`，真实 API 测试只在本地手动执行。
+
+---
+
+## 14. Docker 与部署
+
+### 14.1 Dockerfile
+
+多阶段：
+
+```dockerfile
+FROM node:20-slim AS frontend
+WORKDIR /frontend
+COPY frontend/package*.json ./
+RUN npm ci
+COPY frontend/ ./
+RUN npm run build
+
+FROM python:3.13-slim
+WORKDIR /app
+COPY pyproject.toml README.md ./
+COPY backend/app ./app
+RUN pip install --no-cache-dir .
+COPY alembic ./alembic
+COPY alembic.ini ./
+COPY --from=frontend /frontend/dist ./frontend/dist
+ENV PYTHONPATH=/app
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+```
+
+Worker：
+
+```yaml
+command: ["python", "-m", "app.workers.analysis_worker"]
+```
+
+### 14.2 docker-compose.yml
+
+```yaml
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: tally
+      POSTGRES_USER: tally_admin
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD}
+    volumes:
+      - tally_pg:/var/lib/postgresql/data
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tally_admin -d tally"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build: .
+    env_file: .env
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+    command: >
+      sh -c "alembic upgrade head &&
+             uvicorn app.main:app --host 0.0.0.0 --port 8000"
+
+  worker:
+    build: .
+    env_file: .env
+    depends_on:
+      db:
+        condition: service_healthy
+      api:
+        condition: service_started
+    command: ["python", "-m", "app.workers.analysis_worker"]
+
+  seed:
+    build: .
+    env_file: .env
+    profiles: ["seed"]
+    depends_on:
+      db:
+        condition: service_healthy
+    command: >
+      sh -c "alembic upgrade head &&
+             python -m app.scripts.seed --reset"
+
+volumes:
+  tally_pg:
+```
+
+### 14.3 运行
+
+```powershell
+copy .env.example .env
+# 填入真实 DeepSeek Key 和本地密码
+docker compose up -d db
+docker compose --profile seed run --rm seed
+docker compose up --build
+```
+
+---
+
+## 15. 可观测性与运维
+
+### 15.1 日志
+
+- JSON 格式；
+- 必含 `request_id`、`run_id`、`tenant_id`、`stage`、`latency_ms`；
+- 不记录 JWT、密码、原始 PII、完整结果集；
+- SQL 只记录 hash 和 query_key。
+
+### 15.2 运行事件
+
+- 每个节点 STARTED/COMPLETED/FAILED；
+- 阶段耗时；
+- LLM token/模型；
+- Guard decision；
+- Verifier 结果；
+- 失败码。
+
+### 15.3 健康检查
+
+- `/healthz`：200；
+- `/readyz`：DB 连接 + 迁移版本；
+- Docker healthcheck 使用 `/healthz`。
+
+### 15.4 恢复演练
+
+- 手动 kill worker；
+- 等待 heartbeat 过期；
+- 启动新 worker；
+- 验证 run 从 `last_completed_stage` 继续；
+- 验证 evidence 不重复。
+
+---
+
+## 16. 逐周任务清单
+
+> 按 5–6 周、每周 10–15 小时设计。每个任务都必须有验收标准；未通过验收不进入下一周。
+
+### 第 1 周：数据与治理底座
+
+| # | 任务 | 产出 | 验收 |
+|---|---|---|---|
+| 1.1 | 初始化仓库、pyproject、Docker Compose db | 可启动 Postgres | `docker compose up -d db` 成功 |
+| 1.2 | Alembic + analytics/platform schema | 迁移文件 | `alembic upgrade head` 成功 |
+| 1.3 | 角色与权限脚本 | 三个角色 | `tally_reader` 无法读 platform |
+| 1.4 | 合成数据生成器 | 5 万订单 + 2 租户 | 可重复、种子固定 |
+| 1.5 | 5 类差异注入与恒等式 | 精确 bridge | oracle 残差为 0 |
+| 1.6 | 独立 oracle + golden.json | 标准答案 | 不导入 Agent 代码 |
+| 1.7 | 语义层与规则 v1.3 | 指标/表/列/规则 | 单测覆盖 |
+| 1.8 | QuerySpec + Compiler + Guard + Executor | 可执行查询 | 合法查询通过，攻击用例拒绝 |
+| 1.9 | 第 1 周测试 | pytest 单元测试 | 全部通过 |
+
+### 第 2 周：后端与编排骨架
+
+| # | 任务 | 产出 | 验收 |
+|---|---|---|---|
+| 2.1 | FastAPI 入口、错误、request id | API 可启动 | `/healthz` 200 |
+| 2.2 | JWT 登录、`/me`、角色依赖 | 认证 | 过期/无 token 401 |
+| 2.3 | 运行表、事件表、幂等表 | 数据模型 | 幂等测试通过 |
+| 2.4 | RunService + 创建/查询 API | 创建 run | 202 + 可查询 |
+| 2.5 | Worker + `SKIP LOCKED` + heartbeat | 任务执行 | 两 worker 不重复 |
+| 2.6 | LangGraph 骨架 + resume_router | 图可跑 | 阶段事件可见 |
+| 2.7 | 阶段级恢复 + reaper | 崩溃恢复 | kill worker 后继续 |
+| 2.8 | RLS 集成测试 | 租户隔离 | 跨租户 0 行 |
+| 2.9 | 第 2 周测试 | pytest integration | 全部通过 |
+
+### 第 3 周：Agent 与验证
+
+| # | 任务 | 产出 | 验收 |
+|---|---|---|---|
+| 3.1 | DeepSeek Provider + JSON 校验 + Mock | LLM 适配 | 单测不依赖 API |
+| 3.2 | Planner 节点 | AnalysisPlan | schema 校验 |
+| 3.3 | Catalog Resolver | ResolvedPlan | 指标/规则/权限正确 |
+| 3.4 | QuerySpec Agent | QuerySpec[] | 不输出 SQL |
+| 3.5 | 控制总额与差异桥查询 | 5 个 bucket | 与 oracle 一致 |
+| 3.6 | Analyst + claims | 差异桥与结论 | claim 可追溯 |
+| 3.7 | 独立 Verifier | VerificationReport | 注入错误数字必失败 |
+| 3.8 | 数字白名单 | 报告数字校验 | 未知数字拒绝 |
+| 3.9 | 第 3 周测试 | 集成 + 安全 | 核心对账用例通过 |
+
+### 第 4 周：报告与前端
+
+| # | 任务 | 产出 | 验收 |
+|---|---|---|---|
+| 4.1 | Report Writer + 引用 | Markdown 报告 | 每个数字有 claim |
+| 4.2 | 报告 API | `/report` | 未验证报告不可读 |
+| 4.3 | React 脚手架、AuthProvider、AppShell | 可登录 | token 只在内存 |
+| 4.4 | 分析工作台 | 三页之一 | 正常/阻断/失败三态 |
+| 4.5 | 治理中心 | 三页之二 | 审计 + 策略 + 回放 |
+| 4.6 | 评测面板 | 三页之三 | 指标 + 失败案例 |
+| 4.7 | 前端轮询与错误处理 | useRunPolling | 终态停止 |
+| 4.8 | 第 4 周测试 | 前端构建 + 手工验收 | 3 页可用 |
+
+### 第 5 周：评测与加固
+
+| # | 任务 | 产出 | 验收 |
+|---|---|---|---|
+| 5.1 | 20 道标准题 | eval suite | 逐题结果可复现 |
+| 5.2 | 12 个对抗用例 | attacks.yaml | 全部断言拦截 |
+| 5.3 | 合法查询误杀测试 | 20 题合法查询 | 0 误杀 |
+| 5.4 | 评测脚本 + report.md | 指标报告 | 有 N、有失败案例 |
+| 5.5 | CI | GitHub Actions | 测试 + 构建 + smoke |
+| 5.6 | 性能/成本测量 | P95、token | 记录真实值 |
+| 5.7 | 恢复/幂等/超时演练 | 证据 | 失败可解释 |
+| 5.8 | 安全复核 | 无 PII 日志 | 审计可追踪 |
+
+### 第 6 周：作品集与缓冲
+
+| # | 任务 | 产出 | 验收 |
+|---|---|---|---|
+| 6.1 | README + 架构图 + 截图 | 仓库首页 | 5 分钟能跑 |
+| 6.2 | 演示脚本 | 5 分钟 demo | 可按步骤执行 |
+| 6.3 | 录屏/截图 | 作品集素材 | 3 张以上 |
+| 6.4 | 作品集与面试手册 | 简历 bullet / Q&A | 数字真实 |
+| 6.5 | 文档一致性检查 | 三份文档 | 与实现一致 |
+| 6.6 | 缓冲与返工 | 修复 | 不新增 Must 范围 |
+
+---
+
+## 17. Definition of Done
+
+### 17.1 代码
+
+- 所有 Must 功能可运行；
+- 迁移可从空库执行；
+- seed 可重复执行；
+- 无硬编码 PII、密钥、密码；
+- 关键模块有类型标注；
+- `ruff check` 通过；
+- 测试通过；
+- 前端构建通过。
+
+### 17.2 正确性
+
+- 目标月差额解释率 100%；
+- 5 个 bucket 与 oracle 一致；
+- 残差 0.00；
+- Verifier 独立复算通过；
+- 报告数字全部有 claim 引用。
+
+### 17.3 安全
+
+- 12 个对抗用例全部拦截；
+- 合法查询 0 误杀；
+- 两租户 RLS 隔离；
+- PII 不进入 reader、LLM prompt、日志、报告；
+- 所有查询有审计记录。
+
+### 17.4 文档
+
+- 计划书、架构设计书、开发文档一致；
+- README 有启动命令、账号、截图、评测结果；
+- 评测报告包含真实数据与失败案例；
+- 作品集手册数字与评测一致。
+
+### 17.5 演示
+
+- 5 分钟内完成：登录 → 发起对账 → 查看阶段 → 差异桥 → 证据 → 报告；
+- 额外演示：越权查询被拦截、Verifier 抓错、Worker 恢复；
+- 不依赖公网，不依赖现场改代码。
+
+---
+
+## 18. 风险与开放问题
+
+| 风险 | 应对 |
+|---|---|
+| DeepSeek JSON 输出不稳定 | schema 校验 + 1 次修复 + 确定性 fallback |
+| RLS 连接池串租户 | 事务级 `SET LOCAL` + 集成测试 |
+| 5 类 bucket 重叠 | 顺序桥 + 优先级 + oracle 校验 |
+| 种子数据难以精确等于示例数字 | 以 oracle 为准；UI 读 API，不硬编码 |
+| React 三页超时 | 先做分析页；治理/评测可用简化视图 |
+| Docker 环境不可用 | 先跑 `docker info`；本机安装 Postgres 作为备选 |
+| 时间不足 | 按 Must/Should 裁剪；不砍 Verifier 和 RLS |
+| 安全表述过度 | 写“多层治理 + 对抗测试”，不写“绝对安全” |
+
+开放问题（不阻塞开发）：
+
+1. 项目名是否最终使用 Tally；
+2. DeepSeek 模型默认 `deepseek-chat` 是否满足结构化输出；
+3. 重复结算 bucket 的默认符号；
+4. 是否在第 5 周加入 SSE。
+
+---
+
+## 19. 下一步
+
+开发文档确认后：
+
+1. 按第 1 周任务开始实现；
+2. 每周末用本文档的验收标准检查；
+3. 实现完成后，回写文档中的命令、字段和指标；
+4. 最后输出《作品集与面试手册》，包括：
+   - 一句话项目介绍；
+   - 3–4 条简历 bullet；
+   - 5 分钟演示脚本；
+   - 面试问答；
+   - 真实评测数字。
+
+> 在开始编码前，先确认 Docker Desktop 已启动、DeepSeek Key 可用、Node/Python 版本符合要求。
+
+---
+
+## 20. P1 实现记录（2026-11-26）
+
+### 20.1 已完成任务
+
+| # | 任务 | 状态 | 证据 |
+|---|---|---|---|
+| 1.1 | 仓库、pyproject、Docker Compose db | 完成 | `docker compose ps` → `tally-db healthy` |
+| 1.2 | Alembic + analytics/platform schema | 完成 | `alembic downgrade base && alembic upgrade head` 成功 |
+| 1.3 | 角色、授权、RLS、审计 append-only | 完成 | `backend/tests/integration/test_schema.py`（96 项） |
+| 1.4 | 合成数据生成器 | 完成 | 52,730 订单 / 2 租户 / 固定种子 |
+| 1.5 | 5 类差异注入与恒等式 | 完成 | `test_generator.py`，残差 0 |
+| 1.6 | 独立 oracle + `eval/golden.json` | 完成 | `python -m app.scripts.build_golden`，无 `app.domain` 导入 |
+| 1.7 | 语义层与规则 v1.3 | 完成 | `test_catalog.py` / `test_rules.py` |
+| 1.8 | QuerySpec + Compiler + Guard + Cost + Executor | 完成 | `test_compiler.py` / `test_policy_guard.py` / `test_executor.py` |
+| 1.9 | 第 1 周测试 | 完成 | `pytest -q` → 318 passed |
+
+### 20.2 实现决策
+
+- **数据库镜像**：本机无法访问 Docker Hub，`docker compose` 默认使用本机已有的
+  `pgvector/pgvector:pg16`（同一 PostgreSQL 16 上游镜像）。联网环境可设置
+  `TALLY_DB_IMAGE=postgres:16` 覆盖，DDL 与 RLS 不依赖任何扩展。
+- **数据规模**：demo 租户 50,750 单、globex 1,980 单；合计 52,730 单，符合“约 5 万笔”。
+- **时间性差异**：10 月 31 日 21:00–23:59（Asia/Shanghai）下单、11 月 1 日支付的 25 笔订单整笔排除在 10 月台账外。
+- **重复结算**：20 笔退款共享同一个 `RFB-DUP-*` 批次并被重复入账；oracle 以
+  `ROW_NUMBER() OVER (PARTITION BY order_id, entry_type, source_batch_id ORDER BY id)` 识别第 2 条起的重复 entry。
+- **Guard 边界**：允许非递归 CTE，禁止 UNION/递归 CTE/多语句/DDL/DML/`SELECT *`/PII 列/系统表；
+  每张租户表必须存在“与租户字面量相等、且不在 OR 分支内”的谓词；事实表必须有期间谓词；
+  必须有 LIMIT 或聚合；成本估算失败时 fail closed。
+- **成本估算**：`base_rows / 10000 + 表数 * 2 + 谓词数 * 0.5`，P1 不跑 `EXPLAIN`（避免在治理前触库）。
+- **执行器**：`REPEATABLE READ READ ONLY` 事务 + `set_config('app.tenant_id', ..., true)` +
+  `statement_timeout`，最多取 `MAX_ROWS + 1` 行，结果规范化后计算 `result_hash`。
+- **审计**：`audit_events` 表与授权已就绪；查询审计写入在 P2 接入（执行器目前只返回 evidence）。
+
+### 20.3 验证命令
+
+```powershell
+docker compose up -d db
+$env:PYTHONPATH="backend"
+alembic upgrade head
+python -m app.scripts.seed --reset
+python -m app.scripts.build_golden
+ruff check backend
+pytest -q
+```
+
+结果：`318 passed`；`ruff` 无告警；oracle 两个租户 `residual_cents = 0`。
+
+### 20.4 已知偏差 / 后续
+
+- worker、FastAPI、LangGraph 尚未实现（P2）。
+- 前端尚未开始（P4）。
+- `eval/attacks.yaml` 的 12 个用例已在 pytest 安全套件中固化；P5 再落成 YAML 与评测报告。

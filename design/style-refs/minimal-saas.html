@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=1440, initial-scale=1">
+<title>Tally — 极简 SaaS</title>
+<style>
+  :root{
+    --bg:#f5f7fb;
+    --paper:#ffffff;
+    --ink:#0f172a;
+    --muted:#64748b;
+    --line:#e5eaf2;
+    --line-soft:#eef2f7;
+    --blue:#2563eb;
+    --blue-soft:#eff5ff;
+    --red:#dc2626;
+    --green:#059669;
+    --green-soft:#ecfdf5;
+    --shadow:0 1px 2px rgba(15,23,42,.04),0 8px 24px rgba(15,23,42,.035);
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0;background:var(--bg);color:var(--ink);}
+  body{
+    font-family:"Inter","Segoe UI","Microsoft YaHei",sans-serif;
+    font-size:13px;
+    line-height:1.5;
+    -webkit-font-smoothing:antialiased;
+  }
+  .page{width:1440px;min-height:1100px;padding:0 40px 26px;margin:0 auto;background:var(--bg);}
+  .topbar{height:66px;display:flex;align-items:center;gap:24px;}
+  .brand{display:flex;align-items:center;gap:9px;font-weight:750;letter-spacing:-.02em;font-size:18px;}
+  .mark{width:18px;height:18px;background:var(--blue);border-radius:5px;display:inline-grid;place-items:center;color:#fff;font-size:10px;font-weight:800;}
+  .product{font-size:12px;color:var(--muted);border-left:1px solid var(--line);padding-left:20px;}
+  nav{display:flex;gap:8px;margin-left:24px;font-size:12px;}
+  nav a{color:var(--muted);text-decoration:none;padding:8px 12px;border-radius:8px;}
+  nav a.active{color:var(--blue);background:var(--blue-soft);font-weight:600;}
+  .spacer{flex:1;}
+  .tenant{display:flex;align-items:center;gap:10px;font-size:12px;}
+  .tenant .who{color:var(--muted);}
+  .avatar{width:30px;height:30px;border-radius:50%;background:var(--blue-soft);color:var(--blue);display:grid;place-items:center;font-size:10px;font-weight:700;}
+  .masthead{display:flex;justify-content:space-between;align-items:flex-end;padding:22px 0 20px;}
+  .eyebrow{font-size:11px;color:var(--blue);font-weight:600;letter-spacing:.02em;margin-bottom:8px;}
+  h1{font-size:38px;line-height:1;letter-spacing:-.04em;margin:0 0 10px;font-weight:750;}
+  .masthead p{margin:0;color:var(--muted);font-size:13px;max-width:620px;}
+  .mast-right{text-align:right;}
+  .status-line{display:flex;justify-content:flex-end;align-items:center;gap:10px;}
+  .status{display:inline-flex;align-items:center;gap:7px;font-size:11px;font-weight:600;color:var(--green);background:var(--green-soft);border:1px solid #d1fae5;padding:5px 9px;border-radius:999px;}
+  .dot{width:6px;height:6px;background:var(--green);border-radius:50%;}
+  .runmeta{font-size:11px;color:var(--muted);}
+  .actions{display:flex;gap:8px;justify-content:flex-end;margin-top:12px;}
+  .btn{appearance:none;border:1px solid var(--line);background:var(--paper);color:var(--ink);font-family:inherit;font-size:12px;padding:8px 13px;border-radius:8px;cursor:pointer;box-shadow:0 1px 1px rgba(15,23,42,.03);}
+  .btn.solid{background:var(--blue);border-color:var(--blue);color:#fff;font-weight:600;}
+  .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;}
+  .kpi{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:16px 18px 14px;box-shadow:var(--shadow);}
+  .kpi .label{font-size:11px;color:var(--muted);margin-bottom:8px;}
+  .kpi .value{font-size:28px;line-height:1.05;font-weight:750;letter-spacing:-.035em;font-variant-numeric:tabular-nums;}
+  .kpi .meta{font-size:10px;color:var(--muted);margin-top:7px;}
+  .neg{color:var(--red)!important;}
+  .ok{color:var(--green)!important;}
+  .trace{display:flex;align-items:stretch;background:var(--paper);border:1px solid var(--line);border-radius:12px;margin:14px 0;box-shadow:var(--shadow);overflow:hidden;}
+  .trace-label{width:150px;flex:0 0 150px;padding:13px 15px;border-right:1px solid var(--line-soft);background:#fbfcfe;}
+  .trace-label strong{display:block;font-size:11px;font-weight:650;}
+  .trace-label span{display:block;font-size:10px;color:var(--muted);margin-top:3px;}
+  .stages{display:grid;grid-template-columns:repeat(6,1fr);flex:1;}
+  .stage{padding:12px 12px 11px;border-right:1px solid var(--line-soft);}
+  .stage:last-child{border-right:0;}
+  .stage .name{font-size:11px;color:var(--ink);display:flex;align-items:center;gap:6px;}
+  .stage .time{font-size:10px;color:var(--muted);margin-top:4px;}
+  .sdot{width:6px;height:6px;background:#cbd5e1;border-radius:50%;display:inline-block;}
+  .stage.done .sdot{background:var(--blue);}
+  .stage.verify{background:var(--blue-soft);}
+  .stage.verify .sdot{background:var(--green);}
+  .layout{display:grid;grid-template-columns:minmax(0,1fr) 390px;gap:14px;}
+  .bottom{display:grid;grid-template-columns:minmax(0,1fr) 390px;gap:14px;margin-top:14px;}
+  .panel{background:var(--paper);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);overflow:hidden;}
+  .panel-head{padding:14px 16px 12px;border-bottom:1px solid var(--line-soft);display:flex;justify-content:space-between;align-items:baseline;gap:14px;}
+  .panel-head h2{font-size:13px;letter-spacing:-.01em;margin:0;font-weight:650;}
+  .panel-head .hint{font-size:10px;color:var(--muted);white-space:nowrap;}
+  table{width:100%;border-collapse:collapse;}
+  th{font-size:10px;color:var(--muted);text-align:left;font-weight:500;padding:9px 16px;border-bottom:1px solid var(--line-soft);}
+  td{font-size:12px;padding:9px 16px;border-bottom:1px solid var(--line-soft);vertical-align:middle;}
+  tr:last-child td{border-bottom:0;}
+  .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;}
+  .row-total td{font-weight:650;background:#fbfcfe;}
+  .row-end td{font-weight:650;background:var(--blue-soft);color:#1e3a8a;}
+  .row-end .num{color:#1e3a8a;}
+  .bar-cell{width:150px;}
+  .bar{height:5px;background:#eef2f7;border-radius:999px;position:relative;width:100%;overflow:hidden;}
+  .bar span{display:block;height:100%;background:var(--blue);border-radius:999px;}
+  .bar span.red{background:#f87171;}
+  .bridge-foot{display:flex;justify-content:space-between;align-items:center;padding:10px 16px;border-top:1px solid var(--line-soft);font-size:11px;color:var(--muted);background:#fbfcfe;}
+  .bridge-foot strong{font-size:13px;font-variant-numeric:tabular-nums;}
+  .composition{padding-bottom:7px;}
+  .comp-row{padding:10px 16px 8px;border-bottom:1px solid var(--line-soft);}
+  .comp-row:last-child{border-bottom:0;}
+  .comp-top{display:flex;justify-content:space-between;gap:10px;font-size:12px;font-weight:550;}
+  .comp-top .amount{color:var(--red);font-variant-numeric:tabular-nums;white-space:nowrap;}
+  .comp-sub{display:flex;justify-content:space-between;font-size:10px;color:var(--muted);margin-top:3px;}
+  .track{height:4px;background:#eef2f7;border-radius:999px;margin-top:7px;overflow:hidden;}
+  .track span{display:block;height:100%;background:#f87171;border-radius:999px;}
+  .comp-note{margin:8px 16px 6px;padding-top:9px;border-top:1px solid var(--line-soft);font-size:10px;color:var(--muted);line-height:1.55;}
+  .comp-note strong{color:var(--ink);font-weight:600;}
+  .link{color:var(--blue);text-decoration:none;cursor:pointer;}
+  .evidence td{font-size:11px;padding-top:8px;padding-bottom:8px;}
+  .hash{font-family:"Cascadia Mono",Consolas,monospace;font-size:10px;color:var(--muted);}
+  .evidence-foot{padding:9px 16px;font-size:10px;color:var(--muted);border-top:1px solid var(--line-soft);background:#fbfcfe;}
+  .action{padding:9px 16px;border-bottom:1px solid var(--line-soft);display:grid;grid-template-columns:27px 1fr;gap:8px;}
+  .action:last-child{border-bottom:0;}
+  .action .idx{font-size:10px;color:var(--blue);font-weight:650;padding-top:1px;}
+  .action p{margin:0;font-size:11px;line-height:1.5;}
+  .action .owner{display:block;font-size:10px;color:var(--muted);margin-top:2px;}
+  .action-foot{padding:9px 16px;border-top:1px solid var(--line-soft);display:flex;justify-content:flex-end;background:#fbfcfe;}
+  .foot{display:flex;justify-content:space-between;margin-top:14px;padding-top:8px;font-size:10px;color:var(--muted);}
+  .sample{display:inline-flex;align-items:center;gap:6px;}
+  .sample:before{content:"";width:6px;height:6px;background:#94a3b8;border-radius:50%;display:inline-block;}
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="topbar">
+    <div class="brand"><span class="mark">T</span>Tally</div>
+    <div class="product">收入对账</div>
+    <nav>
+      <a class="active" href="#">分析工作台</a>
+      <a href="#">治理中心</a>
+      <a href="#">评测</a>
+    </nav>
+    <div class="spacer"></div>
+    <div class="tenant"><span>Acme Retail</span><span class="who">分析员</span><span class="avatar">AR</span></div>
+  </header>
+
+  <section class="masthead">
+    <div>
+      <div class="eyebrow">2026-10 · 月度关账</div>
+      <h1>收入对账</h1>
+      <p>财务确认收入与订单系统成交额差异分析。每个 bucket 均可追溯到 SQL、数据快照和独立复算记录。</p>
+    </div>
+    <div class="mast-right">
+      <div class="status-line">
+        <span class="status"><span class="dot"></span>已完成</span>
+        <span class="runmeta">残差 ¥0.00 · 12.4s</span>
+      </div>
+      <div class="actions">
+        <button class="btn">重新运行</button>
+        <button class="btn solid">导出报告</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="kpis">
+    <div class="kpi">
+      <div class="label">订单系统成交额</div>
+      <div class="value">8,792,000</div>
+      <div class="meta">10,482 笔订单 · 2026-10</div>
+    </div>
+    <div class="kpi">
+      <div class="label">财务确认收入</div>
+      <div class="value">8,420,000</div>
+      <div class="meta">10,117 笔入账 · 2026-10</div>
+    </div>
+    <div class="kpi">
+      <div class="label">总差额</div>
+      <div class="value neg">−372,000</div>
+      <div class="meta">占成交额 −4.23%</div>
+    </div>
+    <div class="kpi">
+      <div class="label">未解释残差</div>
+      <div class="value ok">0.00</div>
+      <div class="meta">独立复算通过 · 规则 v1.3</div>
+    </div>
+  </section>
+
+  <section class="trace" aria-label="运行轨迹">
+    <div class="trace-label">
+      <strong>运行轨迹</strong>
+      <span>12.4s · 6 个阶段</span>
+    </div>
+    <div class="stages">
+      <div class="stage done"><div class="name"><span class="sdot"></span>解析问题</div><div class="time">1.2s</div></div>
+      <div class="stage done"><div class="name"><span class="sdot"></span>匹配指标</div><div class="time">0.6s</div></div>
+      <div class="stage done"><div class="name"><span class="sdot"></span>生成查询</div><div class="time">2.1s</div></div>
+      <div class="stage done"><div class="name"><span class="sdot"></span>策略校验</div><div class="time">0.3s</div></div>
+      <div class="stage verify"><div class="name"><span class="sdot"></span>独立复算</div><div class="time">3.4s</div></div>
+      <div class="stage done"><div class="name"><span class="sdot"></span>生成报告</div><div class="time">4.8s</div></div>
+    </div>
+  </section>
+
+  <main class="layout">
+    <section class="panel bridge">
+      <div class="panel-head">
+        <h2>差异桥</h2>
+        <span class="hint">订单成交额 → 财务确认收入 · 单位：元</span>
+      </div>
+      <table>
+        <thead>
+          <tr><th>项目</th><th class="num">金额</th><th class="num">累计</th><th class="bar-cell">占差额</th></tr>
+        </thead>
+        <tbody>
+          <tr class="row-total"><td>订单系统成交额</td><td class="num">8,792,000</td><td class="num">8,792,000</td><td class="bar-cell"><div class="bar"><span style="width:100%"></span></div></td></tr>
+          <tr><td>时间性差异</td><td class="num neg">−180,000</td><td class="num">8,612,000</td><td class="bar-cell"><div class="bar"><span class="red" style="width:48.4%"></span></div></td></tr>
+          <tr><td>退款未入账</td><td class="num neg">−92,000</td><td class="num">8,520,000</td><td class="bar-cell"><div class="bar"><span class="red" style="width:24.7%"></span></div></td></tr>
+          <tr><td>重复结算</td><td class="num neg">−61,000</td><td class="num">8,459,000</td><td class="bar-cell"><div class="bar"><span class="red" style="width:16.4%"></span></div></td></tr>
+          <tr><td>手续费净额</td><td class="num neg">−34,000</td><td class="num">8,425,000</td><td class="bar-cell"><div class="bar"><span class="red" style="width:9.1%"></span></div></td></tr>
+          <tr><td>尾差</td><td class="num neg">−5,000</td><td class="num">8,420,000</td><td class="bar-cell"><div class="bar"><span class="red" style="width:1.3%"></span></div></td></tr>
+          <tr class="row-end"><td>财务确认收入</td><td class="num">8,420,000</td><td class="num">—</td><td class="bar-cell">5 类差异已解释</td></tr>
+        </tbody>
+      </table>
+      <div class="bridge-foot">
+        <span>合计差异 <strong class="neg">−372,000</strong></span>
+        <span><strong class="ok">未解释残差 0.00</strong> · Verifier 复算通过</span>
+      </div>
+    </section>
+
+    <aside class="panel composition">
+      <div class="panel-head">
+        <h2>差异构成</h2>
+        <span class="hint">按金额排序</span>
+      </div>
+      <div class="comp-row">
+        <div class="comp-top"><span>时间性差异</span><span class="amount">−180,000</span></div>
+        <div class="comp-sub"><span>财务运营 · 1,842 笔</span><span>48.4%</span></div>
+        <div class="track"><span style="width:100%"></span></div>
+      </div>
+      <div class="comp-row">
+        <div class="comp-top"><span>退款未入账</span><span class="amount">−92,000</span></div>
+        <div class="comp-sub"><span>支付运营 · 326 笔</span><span>24.7%</span></div>
+        <div class="track"><span style="width:51%"></span></div>
+      </div>
+      <div class="comp-row">
+        <div class="comp-top"><span>重复结算</span><span class="amount">−61,000</span></div>
+        <div class="comp-sub"><span>数据工程 · 18 条</span><span>16.4%</span></div>
+        <div class="track"><span style="width:34%"></span></div>
+      </div>
+      <div class="comp-row">
+        <div class="comp-top"><span>手续费净额</span><span class="amount">−34,000</span></div>
+        <div class="comp-sub"><span>财务运营 · 10,117 笔</span><span>9.1%</span></div>
+        <div class="track"><span style="width:19%"></span></div>
+      </div>
+      <div class="comp-row">
+        <div class="comp-top"><span>尾差</span><span class="amount">−5,000</span></div>
+        <div class="comp-sub"><span>财务运营 · 204 条</span><span>1.3%</span></div>
+        <div class="track"><span style="width:3%"></span></div>
+      </div>
+      <div class="comp-note">
+        最大差异集中在 <strong>10 月 31 日 23:59 后支付</strong>的订单。规则 v1.3 已将其归入下一期间。
+        <span class="link">查看 1,842 笔</span>
+      </div>
+    </aside>
+  </main>
+
+  <section class="bottom">
+    <section class="panel evidence">
+      <div class="panel-head">
+        <h2>关键证据</h2>
+        <span class="hint">每条结论绑定引用与快照</span>
+      </div>
+      <table>
+        <thead><tr><th>引用</th><th>查询</th><th>结果</th><th class="num">快照</th></tr></thead>
+        <tbody>
+          <tr><td>Q1</td><td>控制总额</td><td>8,792,000 / 8,420,000</td><td class="hash">8f3a…c21d</td></tr>
+          <tr><td>Q2</td><td>差异桥</td><td>5 类差异，残差 0.00</td><td class="hash">8f3a…c21d</td></tr>
+          <tr><td>Q3</td><td>异常明细</td><td>1,284 条，Top 3 已复核</td><td class="hash">8f3a…c21d</td></tr>
+          <tr><td>Q4</td><td>规则校验</td><td>v1.3，规则 5/5 命中</td><td class="hash">8f3a…c21d</td></tr>
+        </tbody>
+      </table>
+      <div class="evidence-foot">结论 C1–C7 均可追溯到 SQL、结果哈希和独立复算记录。</div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <h2>建议动作</h2>
+        <span class="hint">按优先级</span>
+      </div>
+      <div class="action"><div class="idx">01</div><p>冻结 10 月 cutoff，重跑 23:59 后支付订单。<span class="owner">财务运营 · 预计影响 1,842 笔</span></p></div>
+      <div class="action"><div class="idx">02</div><p>补记 326 笔退款，减少人工对账。<span class="owner">支付运营 · 预计减少差异 92,000</span></p></div>
+      <div class="action"><div class="idx">03</div><p>对结算批次 B07 去重，并增加唯一约束。<span class="owner">数据工程 · 涉及 18 条重复记录</span></p></div>
+      <div class="action-foot"><button class="btn">生成整改单</button></div>
+    </section>
+  </section>
+
+  <div class="foot">
+    <span class="sample">示例数据，用于视觉方向评估</span>
+    <span>Tally / 2026-10 / Snapshot 8f3a</span>
+  </div>
+</div>
+</body>
+</html>
