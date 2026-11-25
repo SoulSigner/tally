@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+from decimal import InvalidOperation
+
+import pytest
+
 from app.domain.analyst import Analyst
 from app.domain.numbers import NumberWhitelist, extract_number_tokens, normalize_number
 
@@ -79,3 +83,22 @@ def test_whitelist_rejects_an_unknown_percentage() -> None:
 def test_whitelist_accepts_padded_zero_values() -> None:
     whitelist = build_whitelist()
     assert whitelist.unknown("残差为 0 分，占比 0.0%。") == []
+
+
+def test_normalize_number_rejects_symbol_only_tokens() -> None:
+    with pytest.raises(InvalidOperation):
+        normalize_number("¥")
+
+
+def test_whitelist_coerces_ints_and_strings() -> None:
+    whitelist = NumberWhitelist([2, "3.5"])
+
+    assert whitelist.allows_all("2 3.5") is True
+    assert whitelist.allows_all("4") is False
+
+
+def test_allows_all_is_the_inverse_of_unknown() -> None:
+    whitelist = build_whitelist()
+
+    assert whitelist.allows_all("成交额 ¥8,792,000.00") is True
+    assert whitelist.unknown("成交额 ¥1.00") == ["¥1.00"]

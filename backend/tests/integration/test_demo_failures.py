@@ -124,6 +124,16 @@ def test_demo_runs_stay_inside_their_tenant(
     assert response.json()["error"]["code"] == "TENANT_MISMATCH"
 
 
+def test_the_cli_seeds_and_prints_the_ids(capsys: pytest.CaptureFixture[str]) -> None:
+    from app.scripts.seed_demo_failures import main
+
+    assert main([]) == 0
+
+    output = capsys.readouterr().out
+    assert "run_demo_blocked" in output
+    assert "run_demo_verification_failed" in output
+
+
 def test_demo_runs_are_never_in_the_worker_queue(admin_conn: Any) -> None:
     from app.scripts.seed_demo_failures import seed_demo_failures
     from app.services.runs import RunService

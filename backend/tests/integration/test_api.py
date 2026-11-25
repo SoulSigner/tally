@@ -304,6 +304,23 @@ def test_request_log_carries_the_trace_fields(
     assert getattr(record, "latency_ms", None) >= 0
 
 
+def test_serves_the_built_spa_and_keeps_api_404s(client: TestClient) -> None:
+    from app.main import FRONTEND_DIST
+
+    if not FRONTEND_DIST.is_dir():
+        pytest.skip("frontend/dist is not built in this checkout")
+
+    index = client.get("/")
+    assert index.status_code == 200
+    assert 'id="root"' in index.text
+
+    deep_link = client.get("/analysis/run_deep_link")
+    assert deep_link.status_code == 200
+    assert 'id="root"' in deep_link.text
+
+    assert client.get("/api/does-not-exist").status_code == 404
+
+
 def test_unsafe_request_id_is_replaced(client: TestClient) -> None:
     response = client.get("/healthz", headers={"X-Request-ID": "bad id with spaces"})
     assert response.headers["X-Request-ID"] != "bad id with spaces"

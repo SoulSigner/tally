@@ -47,8 +47,10 @@ jobs:
           python -m app.scripts.build_golden
       - name: Lint
         run: ruff check backend
-      - name: Test (unit + integration + security, no real LLM)
-        run: pytest -m "not llm" -q
+      - name: Test with coverage (unit + integration + security, no real LLM)
+        run: pytest -m "not llm" -q --cov=app --cov-report=term-missing --cov-fail-under=92
+      - name: Verify the audit hash chain
+        run: python -m app.scripts.verify_audit_chain
       - name: Evaluation smoke
         run: python -m app.scripts.run_eval --limit 3
 

@@ -354,6 +354,20 @@ pytest -q                → 540 passed
 - 子 run 详情显示父 run 链接；父 run 详情显示衍生子 run 链接；
 - 后端合同：子 run 继承 parent、从 QUEUED 起步、worker 执行后 COMPLETED，父 run 保持终态。
 
+### 2.24 迭代验证（OPT-20 测试覆盖补齐，2026-11-26）
+
+```text
+pytest --cov=app --cov-report=term-missing -q → 575 passed (3:03)；TOTAL 93%（4037 语句 / 284 缺失）
+ruff check backend                            → All checks passed
+cd frontend; npm test / npm run build         → 52 passed / 成功
+```
+
+关键断言：
+
+- worker/reaper 入口与循环异常路径、健康检查 4 个边界、SPA 托管与 `/api` 404 均有用例；
+- Guard 新增 9 条边界（含“JOIN 传递租户过滤通过/未过滤拒绝”“成本估算缺失 fail closed”）；
+- CI 增加 `--cov-fail-under=92` 与 `verify_audit_chain` 步骤。
+
 ---
 
 ## 3. Definition of Done 对照

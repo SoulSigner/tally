@@ -1725,16 +1725,17 @@ backend/tests/
 
 ### 13.4 CI
 
-GitHub Actions：
+GitHub Actions（`.github/workflows/ci.yml`）：
 
 1. 启动 Postgres service；
 2. 安装 Python/Node；
-3. 运行迁移 + seed；
-4. `ruff check`；
-5. `pytest -m "not llm"`；
-6. 前端 `npm ci && npm run build`；
-7. 3 道标准题 + 12 个攻击用例 smoke；
-8. 不使用真实 DeepSeek。
+3. 运行迁移 + seed + golden；
+4. `ruff check backend`；
+5. `pytest -m "not llm" --cov=app --cov-fail-under=92`（覆盖率门槛，当前实测 92%+）；
+6. `python -m app.scripts.verify_audit_chain`（审计链自检）；
+7. 前端 `npm ci && npm test && npm run build`；
+8. 3 道标准题 + 12 个攻击用例 smoke（`python -m app.scripts.run_eval --limit 3`）；
+9. 不使用真实 DeepSeek。
 
 > 在 `pyproject.toml` 注册 `llm` marker；CI 使用 `pytest -m "not llm"`，真实 API 测试只在本地手动执行。
 
@@ -2992,3 +2993,38 @@ GREEN cd frontend; npm run build → 成功（CSS 16.85 kB，JS 386.93 kB）
 **已知限制**：演示用父 run 是预置的 `run_demo_clarification`（mock Planner 不会自发要求澄清）；
 子 run 的 question 由“原问题 + 补充说明”拼接，未把 clarification 作为独立字段写入 LLM prompt；
 父子关系只在详情显示，未提供“全部子 run”分页（用最近 8 条历史匹配）。
+
+### 25.17 OPT-20 测试覆盖补齐（完成）
+
+**行为**：后端覆盖率 90% → **93%**（4037 条语句，缺 284）；新增测试覆盖 worker/reaper 入口、
+循环容错、健康检查边界、SPA 托管、SQL 安全辅助、prompt 加载、Guard 边界与数字白名单分支；
+CI 增加覆盖率门槛（`--cov-fail-under=92`）与审计链自检步骤。
+
+**新增测试**：
+
+| 文件 | 覆盖点 |
+|---|---|
+| `tests/unit/test_worker_entrypoints.py` | `analysis_worker.main` / `reaper.main` 信号接线与退出；循环内异常不退出、`worker draining` 日志 |
+| `tests/unit/test_sql_safety.py` | `sql_literal` 标量/时间/转义、`bind_for_parsing` 缺失参数与列表解包、`literal_matches` |
+| `tests/unit/test_prompt_loader.py` | prompt 读取/缓存/缺失报错/`render_prompt` |
+| `tests/unit/test_api_server.py` | `app.api.server.main` 安装 JSON 日志、`log_config=None`、HOST/PORT 环境 |
+| `tests/unit/test_policy_guard.py`（追加 9 条） | `SELECT *`、未知别名、CTE 外列、禁用函数、缺 tenant 参数、JOIN 传递租户过滤、成本估算缺失 fail closed |
+| `tests/unit/test_numbers.py`（追加 3 条） | 非法 token、int/str 归一化、`allows_all` |
+| `tests/integration/test_worker_health.py`（追加 4 条） | DB 不可用、标记不可读、旧标记 + 正在执行、`WORKER_HEALTH_MAX_AGE_SECONDS` |
+| `tests/integration/test_api.py`（追加 1 条） | 构建产物 SPA 托管 + `/api/*` 404 |
+| `tests/integration/test_demo_failures.py`（追加 1 条） | 演示 run CLI 输出 |
+| `tests/integration/test_clarification.py`（新增） | 子 run 合同特征测试 |
+| `frontend/src/pages/LoginPage.test.tsx`（追加 2 条） | 登录成功跳转、凭证失败留在表单 |
+
+**验证**：
+
+```text
+pytest --cov=app --cov-report=term-missing -q
+  → 575 passed in 182.85s；TOTAL 4037 语句 / 284 缺失 / 93%
+ruff check backend → All checks passed
+cd frontend; npm test → 16 files / 52 tests passed；npm run build 成功
+```
+
+**已知限制**：`run_eval.py`（43%）等评测脚本仍低覆盖（需要完整评测运行，CI 里用 `--limit 3` smoke）；
+`app/api/server.py` 只测参数接线，未在测试里真正拉起 uvicorn；
+覆盖率门槛 92% 基于本机 PostgreSQL + mock LLM，真实 Key 场景不纳入 CI。

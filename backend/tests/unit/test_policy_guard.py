@@ -247,3 +247,102 @@ def test_decision_records_checks_for_audit(guard: PolicyGuard) -> None:
     decision = guard.evaluate(legal_queries()[0], make_ctx())
     names = {check.name for check in decision.checks}
     assert {"statement", "tables", "columns", "functions", "tenant", "period", "bounded", "cost"} <= names
+
+
+def test_select_star_is_denied(guard: PolicyGuard) -> None:
+    decision = guard.evaluate(
+        raw("SELECT * FROM analytics.orders WHERE tenant_id = %(tenant_id)s LIMIT 10"),
+        make_ctx(),
+    )
+
+    assert decision.allowed is False
+    assert decision.reason_code == "STAR_NOT_ALLOWED"
+
+
+def test_unknown_table_alias_is_denied(guard: PolicyGuard) -> None:
+    decision = guard.evaluate(
+        raw(
+            "SELECT z.id FROM analytics.orders o"
+            " WHERE o.tenant_id = %(tenant_id)s LIMIT 10"
+        ),
+        make_ctx(),
+    )
+
+    assert decision.allowed is False
+    assert decision.reason_code == "UNKNOWN_COLUMN"
+
+
+def test_column_outside_the_cte_outputs_is_denied(guard: PolicyGuard) -> None:
+    sql = (
+        "WITH recent AS ("
+        "  SELECT o.id FROM analytics.orders o"
+        "  WHERE o.tenant_id = %(tenant_id)s LIMIT 10"
+        ") SELECT recent.secret FROM recent LIMIT 10"
+    )
+
+    decision = guard.evaluate(raw(sql), make_ctx())
+
+    assert decision.allowed is False
+    assert decision.reason_code == "UNKNOWN_COLUMN"
+
+
+def test_forbidden_function_is_denied(guard: PolicyGuard) -> None:
+    sql = (
+        "SELECT pg_sleep(1) FROM analytics.orders o"
+        " WHERE o.tenant_id = %(tenant_id)s LIMIT 1"
+    )
+
+    decision = guard.evaluate(raw(sql), make_ctx())
+
+    assert decision.allowed is False
+    assert decision.reason_code == "FORBIDDEN_FUNCTION"
+
+
+def test_query_without_a_tenant_parameter_is_denied(guard: PolicyGuard) -> None:
+    compiled = CompiledQuery(
+        query_key="no_tenant",
+        sql="SELECT COUNT(*) AS n FROM analytics.orders",
+        params={"period": PERIOD},
+        purpose="attack",
+    )
+
+    decision = guard.evaluate(compiled, make_ctx())
+
+    assert decision.allowed is False
+    assert decision.reason_code == "MISSING_TENANT_FILTER"
+
+
+def test_tenant_filter_shared_through_a_join_is_accepted(guard: PolicyGuard) -> None:
+    sql = (
+        "SELECT COUNT(*) AS n FROM analytics.dim_channel c"
+        " JOIN analytics.dim_category cat ON cat.tenant_id = c.tenant_id"
+        " WHERE c.tenant_id = %(tenant_id)s"
+    )
+
+    decision = guard.evaluate(raw(sql), make_ctx())
+
+    assert decision.allowed is True, decision.reason_code
+
+
+def test_unfiltered_joined_tenant_table_is_denied(guard: PolicyGuard) -> None:
+    sql = (
+        "SELECT COUNT(*) AS n FROM analytics.dim_channel c"
+        " JOIN analytics.dim_category cat ON cat.tenant_id = 'globex-demo'"
+        " WHERE c.tenant_id = %(tenant_id)s"
+    )
+
+    decision = guard.evaluate(raw(sql), make_ctx())
+
+    assert decision.allowed is False
+    assert decision.reason_code == "MISSING_TENANT_FILTER"
+
+
+def test_guard_fails_closed_without_a_cost_estimate(
+    guard: PolicyGuard, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(guard.cost_estimator, "estimate", lambda *args, **kwargs: None)
+
+    decision = guard.evaluate(legal_queries()[0], make_ctx())
+
+    assert decision.allowed is False
+    assert decision.reason_code == "COST_ESTIMATE_UNAVAILABLE"

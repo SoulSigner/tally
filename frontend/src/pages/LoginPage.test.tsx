@@ -1,18 +1,50 @@
-import { fireEvent, render, screen } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter, useLocation } from "react-router-dom";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { AuthProvider } from "../auth/AuthProvider";
 import LoginPage from "./LoginPage";
 
-function renderLogin() {
+const LOGIN_PAYLOAD = {
+  access_token: "tok-login",
+  token_type: "bearer",
+  expires_in: 1800,
+  user: {
+    id: "u-1",
+    email: "analyst@acme.test",
+    role: "analyst",
+    tenant_id: "acme-retail",
+    scopes: ["analysis:read"],
+  },
+  tenant: { id: "acme-retail" },
+};
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+function LocationProbe() {
+  const location = useLocation();
+  return <output data-testid="location">{location.pathname}</output>;
+}
+
+function renderLogin(initialPath = "/login") {
   return render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[initialPath]}>
+      <LocationProbe />
       <AuthProvider>
         <LoginPage />
       </AuthProvider>
     </MemoryRouter>,
   );
 }
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 describe("LoginPage", () => {
   it("shows required errors when submitting an empty form", () => {
@@ -44,5 +76,43 @@ describe("LoginPage", () => {
     renderLogin();
     expect(screen.getByLabelText("邮箱")).toHaveAttribute("type", "email");
     expect(screen.getByLabelText("密码")).toHaveAttribute("type", "password");
+  });
+
+  it("navigates to the analysis page after a successful login", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse(LOGIN_PAYLOAD)));
+    renderLogin();
+
+    fireEvent.change(screen.getByLabelText("邮箱"), {
+      target: { value: "analyst@acme.test" },
+    });
+    fireEvent.change(screen.getByLabelText("密码"), {
+      target: { value: "tally-demo-2026" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "登录" }));
+
+    await waitFor(() =>
+      expect(screen.getByTestId("location")).toHaveTextContent("/analysis"),
+    );
+  });
+
+  it("keeps the user on the form when the credentials are rejected", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        jsonResponse({ error: { code: "AUTH_REQUIRED", message: "bad credentials" } }, 401),
+      ),
+    );
+    renderLogin();
+
+    fireEvent.change(screen.getByLabelText("邮箱"), {
+      target: { value: "analyst@acme.test" },
+    });
+    fireEvent.change(screen.getByLabelText("密码"), {
+      target: { value: "wrong-password" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "登录" }));
+
+    expect(await screen.findByText("bad credentials")).toBeInTheDocument();
+    expect(screen.getByTestId("location")).toHaveTextContent("/login");
   });
 });

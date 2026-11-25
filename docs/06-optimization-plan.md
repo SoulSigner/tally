@@ -306,7 +306,7 @@ OPT-01 心跳续期
 | OPT-17 | uv 锁文件 + Docker 分层 | P1 | **完成**（2026-11-26，见 docs/03 §25.15） |
 | OPT-18 | Worker healthcheck/优雅停机 | P2 | **完成**（2026-11-26，见 docs/03 §25.11） |
 | OPT-19 | mypy + OpenAPI 类型生成 | P2 | 未开始 |
-| OPT-20 | 测试覆盖补齐 | P2 | 未开始 |
+| OPT-20 | 测试覆盖补齐 | P2 | **完成**（2026-11-26，见 docs/03 §25.17） |
 
 ---
 
@@ -331,3 +331,4 @@ OPT-01 心跳续期
 | 2026-11-26 | v0.15 | OPT-15 完成（打印/导出 PDF：`@media print` + 按钮，零服务端依赖），前端 43 tests + build 通过 |
 | 2026-11-26 | v0.16 | OPT-17 完成（`uv.lock` + uv 依赖分层 + `COPY --chown`，源码级重建 4.9s；容器内 api/worker healthy、JSON 日志、drain 实测） |
 | 2026-11-26 | v0.17 | OPT-12 完成（澄清表单 → 子 run + 父子关系链接；后端合同特征测试），回归 `pytest -q` 540 passed、前端 50 tests + build 通过 |
+| 2026-11-26 | v0.18 | OPT-20 完成（覆盖率 90%→93%，新增入口/健康检查/SPA/Guard/数字白名单等 33 条用例；CI 加覆盖率门槛与审计链自检），回归 575 passed、前端 52 tests + build |

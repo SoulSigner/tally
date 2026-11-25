@@ -152,6 +152,74 @@ def test_the_idle_worker_loop_keeps_the_poll_marker_fresh(admin_conn: Any) -> No
     assert health.ok is True
 
 
+def test_a_database_error_is_reported_as_unhealthy(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.workers import health as health_module
+
+    def boom() -> None:
+        raise RuntimeError("database is down")
+
+    monkeypatch.setattr(health_module, "_read_last_poll", boom)
+
+    health = health_module.check()
+
+    assert health.ok is False
+    assert "database unreachable" in health.detail
+
+
+def test_an_unreadable_marker_is_unhealthy(admin_conn: Any) -> None:
+    admin_conn.execute(
+        "INSERT INTO platform.app_meta (key, value) VALUES ('worker_last_poll', '{\"at\": \"nope\"}')"
+        " ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value"
+    )
+    clear_locks(admin_conn)
+
+    health = check()
+
+    assert health.ok is False
+    assert "unreadable" in health.detail
+
+
+def test_an_old_marker_is_healthy_while_a_run_executes(
+    runs: RunService, analyst: AuthUser, admin_conn: Any
+) -> None:
+    clear_locks(admin_conn)
+    record_worker_poll(
+        "worker_health_busy", now=datetime.now(UTC) - timedelta(minutes=5)
+    )
+    run = runs.create_run(
+        user=analyst,
+        question="健康检查长阶段",
+        period="2026-10",
+        locale="zh-CN",
+        parent_run_id=None,
+        clarification=None,
+        idempotency_key=uuid4().hex,
+    )
+    admin_conn.execute(
+        "UPDATE platform.analysis_runs SET status = 'EXECUTING', locked_by = 'worker_busy',"
+        " heartbeat_at = now() WHERE id = %s",
+        (run.id,),
+    )
+
+    health = check(max_age_seconds=60)
+
+    assert health.ok is True
+    assert "still executing" in health.detail
+    clear_locks(admin_conn)
+
+
+def test_the_cli_honours_the_max_age_environment(
+    admin_conn: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clear_locks(admin_conn)
+    record_worker_poll(
+        "worker_health_env", now=datetime.now(UTC) - timedelta(minutes=5)
+    )
+    monkeypatch.setenv("WORKER_HEALTH_MAX_AGE_SECONDS", "1")
+
+    assert main() == 1
+
+
 def test_the_worker_logs_that_it_is_draining(caplog: pytest.LogCaptureFixture) -> None:
     class FakeRuns:
         def claim_next(self, worker_id: str) -> None:
