@@ -157,6 +157,23 @@ cd frontend; npm run build                               → 成功（dist JS 38
 - `GET /api/v1/analyses` 返回 `is_demo=true`；BLOCKED 详情含 `govern/stage_failed` 事件与公开错误码；
 - globex 租户列表不含演示 run，直接访问 403；前端列表出现“演示样例”标签。
 
+### 2.12 迭代验证（OPT-08 PII 输出扫描，2026-11-26）
+
+```text
+pytest backend/tests/unit/test_pii.py -q              → 10 passed
+pytest backend/tests/integration/test_report_pii.py -q → 2 passed
+ruff check backend                                     → All checks passed
+pytest -q                                              → 486 passed (2:25)
+```
+
+关键断言：
+
+- 泄漏邮箱的报告不再 COMPLETED，而是 `VERIFICATION_FAILED`，`platform.reports` 0 行，
+  审计写入 `analysis.verification_failed`（decision=VERIFICATION_FAILED）；
+- claims 文本含手机号同样被拒；
+- 错误信息与审计详情只含 PII 类型（如 `email`），不含原值；
+- 金额 / 期间 / 规则版本 / 订单号等金融文本 0 误杀。
+
 ---
 
 ## 3. Definition of Done 对照

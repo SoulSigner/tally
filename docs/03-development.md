@@ -2559,3 +2559,39 @@ python -m app.scripts.seed_demo_failures    # 幂等；建议在 seed 之后执�
 
 **已知限制**：演示 run 固定属于 `acme-retail`；未在 Docker `seed` profile 中自动执行（需显式一条命令）；
 演示事件里的 `duration_ms` 与 payload 是构造值，只用于展示，不代表真实执行。
+
+### 25.5 OPT-08 PII 输出扫描（完成）
+
+**行为**：报告 Markdown 或 claims 文本命中邮箱 / 中国大陆手机号 / 18 位身份证号时，
+该 run 进入 `VERIFICATION_FAILED`，不落库报告；错误信息与审计只记录 PII 类型，不记录原值。
+
+**实现**：
+
+| 位置 | 变更 |
+|---|---|
+| `app/domain/pii.py` | 新增 `scan_pii()` / `contains_pii()` / `pii_kinds()`；三类正则；`PIIMatch.masked` 固定为“首字符+***+末字符” |
+| `app/graph/nodes.py` `_report_body` | 在数字白名单校验**之前**扫描最终 markdown 与所有 claim 文本，命中即抛 `VerificationFailed` |
+
+**TDD 证据**：
+
+```text
+RED   pytest backend/tests/unit/test_pii.py -q
+      6 failed：扫描器返回空列表、contains_pii 恒 false、masked 不可用
+GREEN pytest backend/tests/unit/test_pii.py -q
+      10 passed
+RED   pytest backend/tests/integration/test_report_pii.py -q
+      2 failed：泄漏 PII 的报告仍以 COMPLETED 落库
+GREEN pytest backend/tests/integration/test_report_pii.py -q
+      2 passed
+回归  ruff check backend → All checks passed（修正 1 处 import 排序）；pytest -q → 486 passed in 144.83s
+```
+
+**测试覆盖**：
+
+- 邮箱 / 手机号 / 身份证号分别命中，多个类型按出现顺序返回；
+- 金额、期间、规则版本、订单号、批次号等金融文本不误杀（参数化 4 条）；
+- 报告命中 → `VERIFICATION_FAILED`、`platform.reports` 0 行、审计 `analysis.verification_failed`；
+- claims 命中 → 同样拒绝；错误信息与审计详情都不含原值。
+
+**已知限制**：只扫描文本输出，不扫描 LLM prompt/响应日志（日志层见 OPT-10）；
+正则覆盖常见格式，变形（全角字符、分隔符插入）可能漏检；拒绝而非脱敏，因此误杀会阻断报告（可按需改为脱敏）。

@@ -812,7 +812,8 @@ USING (tenant_id = current_setting('app.tenant_id', true))
 - 提供 `dim_customer_masked` 视图给必要场景；
 - Guard 拒绝 PII 列；
 - Report Writer 的 prompt 不包含原始 PII；
-- 输出扫描邮箱/手机号正则；
+- 输出扫描：`app/domain/pii.py` 用正则扫邮箱/手机号/身份证，报告或 claims 命中即
+  `VERIFICATION_FAILED`（拒绝而不是脱敏），错误信息只写类型、不写原值（OPT-08）；
 - 审计日志不记录原始 PII。
 
 ### 9.7 审计

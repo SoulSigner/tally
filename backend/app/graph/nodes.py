@@ -27,6 +27,7 @@ from app.domain.compiler import CompiledQuery, SqlCompiler
 from app.domain.context import ExecutionContext
 from app.domain.executor import QueryEvidence, ReaderExecutor
 from app.domain.numbers import NumberWhitelist
+from app.domain.pii import pii_kinds
 from app.domain.plan import AnalysisPlan, ResolvedPlan
 from app.domain.planner import Planner
 from app.domain.policy import PolicyGuard
@@ -387,6 +388,19 @@ def _report_body(state: AnalysisState, deps: StageDependencies) -> dict[str, Any
         snapshot_id=state.get("snapshot_id"),
     )
     markdown = outcome.markdown
+    leaked_kinds = pii_kinds(markdown)
+    if leaked_kinds:
+        # A rejected report is recoverable; a published email/phone/id is not.
+        raise VerificationFailed(
+            f"report contains PII ({', '.join(leaked_kinds)}); refusing to publish"
+        )
+    leaked_claim_kinds = pii_kinds(
+        "\n".join(str(claim.get("text", "")) for claim in claims)
+    )
+    if leaked_claim_kinds:
+        raise VerificationFailed(
+            f"claims contain PII ({', '.join(leaked_claim_kinds)}); refusing to publish"
+        )
     whitelist = NumberWhitelist.from_bridge(
         result.bridge, period=state["period"], rule_version=rule_version
     )
