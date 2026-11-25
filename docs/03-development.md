@@ -2427,3 +2427,36 @@ GREEN pytest backend/tests/integration/test_heartbeat_keepalive.py backend/tests
 - 每次心跳一个短事务，未做批量合并；亚秒级间隔只用于测试；
 - keeper 处理“异常”和“失锁”，进程被 SIGKILL 时仍由 reaper 兜底回收；
 - 续期只写 `heartbeat_at/updated_at`，不写 `run_events`，避免事件表膨胀。
+
+### 25.2 OPT-04 前端全局 401 处理（完成）
+
+**行为**：任意 API 返回 401 → 清空内存 token / user → `AppShell` 重定向 `/login` →
+登录页显示“登录已过期，请重新登录”；登录接口自身的 401 不触发该逻辑（失败仍显示表单错误）。
+
+**实现**：
+
+| 位置 | 变更 |
+|---|---|
+| `src/api/client.ts` | 新增 `setUnauthorizedHandler()`；`request()` 在 401 且有 token 语义时回调；`api.login()` 传 `notifyUnauthorized: false` |
+| `src/auth/AuthProvider.tsx` | 注册 handler（清 token/user、设置 `notice`）；`login()`/`logout()` 清空 notice；上下文新增 `notice`/`clearNotice` |
+| `src/pages/LoginPage.tsx` | 渲染 `notice`（`role="alert"`） |
+
+**TDD 证据**：
+
+```text
+RED   cd frontend; npm test
+      4 failed / 24：setUnauthorizedHandler 未定义；401 后 token 未清空、无 notice
+GREEN cd frontend; npm test
+      Test Files 8 passed；Tests 24 passed（新增 src/api/client.test.ts 3 条、src/auth/AuthProvider.test.tsx 2 条）
+GREEN cd frontend; npm run build
+      tsc --noEmit + vite build 成功（dist 377.00 kB JS）
+```
+
+**关键断言**：
+
+- `api.getRun()` 收到 401 → handler 恰好被调用 1 次，且请求带 `Authorization: Bearer <token>`；
+- `api.login()` 收到 401 → handler 不被调用（避免登录页自我循环）；
+- 成功请求不触发 handler；
+- 401 后 token 变为 `null`、登录页出现过期提示；登录失败时提示为空。
+
+**已知限制**：token 仍只存内存（刷新即丢失），与 Q2 的默认决策一致；深链恢复见 OPT-06。

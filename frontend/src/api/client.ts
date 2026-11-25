@@ -13,9 +13,21 @@ import type {
 const API_BASE = import.meta.env.VITE_API_BASE ?? "/api/v1";
 
 let tokenProvider: () => string | null = () => null;
+let unauthorizedHandler: (() => void) | null = null;
 
 export function setTokenProvider(provider: () => string | null): void {
   tokenProvider = provider;
+}
+
+/**
+ * Register the callback used when an API call returns 401.
+ *
+ * `AuthProvider` uses it to drop the in-memory token so the shell redirects to
+ * `/login`. The login request itself opts out, otherwise a wrong password would
+ * look like an expired session.
+ */
+export function setUnauthorizedHandler(handler: (() => void) | null): void {
+  unauthorizedHandler = handler;
 }
 
 export class ApiError extends Error {
@@ -36,7 +48,16 @@ interface ErrorEnvelope {
   error?: { code?: string; message?: string; request_id?: string };
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+interface RequestOptions {
+  /** Set to false for requests whose 401 must not be treated as an expired session. */
+  notifyUnauthorized?: boolean;
+}
+
+async function request<T>(
+  path: string,
+  init: RequestInit = {},
+  options: RequestOptions = {},
+): Promise<T> {
   const headers = new Headers(init.headers);
   if (init.body && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
@@ -53,12 +74,16 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     } catch {
       envelope = {};
     }
-    throw new ApiError(
+    const error = new ApiError(
       envelope.error?.code ?? "REQUEST_FAILED",
       envelope.error?.message ?? `请求失败（HTTP ${response.status}）`,
       response.status,
       envelope.error?.request_id,
     );
+    if (error.status === 401 && options.notifyUnauthorized !== false) {
+      unauthorizedHandler?.();
+    }
+    throw error;
   }
   if (response.status === 204) {
     return undefined as T;
@@ -76,10 +101,14 @@ export interface CreateRunBody {
 
 export const api = {
   login(email: string, password: string): Promise<LoginResponse> {
-    return request<LoginResponse>("/auth/login", {
-      method: "POST",
-      body: JSON.stringify({ email, password }),
-    });
+    return request<LoginResponse>(
+      "/auth/login",
+      {
+        method: "POST",
+        body: JSON.stringify({ email, password }),
+      },
+      { notifyUnauthorized: false },
+    );
   },
   logout(): Promise<{ status: string }> {
     return request<{ status: string }>("/auth/logout", { method: "POST" });

@@ -111,6 +111,19 @@ pytest -q                                                                       
 - run 结束后 0.4s 内不再新增 heartbeat 调用，无残留 UPDATE；
 - `HEARTBEAT_INTERVAL_SECONDS >= STALE_HEARTBEAT_SECONDS` 时 `Settings` 启动即 `ValidationError`。
 
+### 2.9 迭代验证（OPT-04 前端全局 401，2026-11-26）
+
+```text
+cd frontend; npm test    → Test Files 8 passed, Tests 24 passed
+cd frontend; npm run build → tsc --noEmit + vite build 成功（dist/assets/index-*.js 377.00 kB）
+```
+
+关键断言：
+
+- 任意 API 401 → `setUnauthorizedHandler` 回调 1 次、token 清空、登录页显示“登录已过期，请重新登录”；
+- `api.login()` 自身 401 不触发过期逻辑（错误仍留在表单内）；
+- 成功请求不触发回调。
+
 ---
 
 ## 3. Definition of Done 对照

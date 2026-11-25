@@ -12,7 +12,7 @@ interface FormErrors {
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export default function LoginPage() {
-  const { token, login } = useAuth();
+  const { token, login, notice } = useAuth();
   const navigate = useNavigate();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -72,6 +72,11 @@ export default function LoginPage() {
         <p className="muted">
           使用预置演示账号登录。租户与角色只来自 JWT，请求体不能指定租户。
         </p>
+        {notice && (
+          <p className="form-error" role="alert">
+            {notice}
+          </p>
+        )}
         <form className="form" onSubmit={handleSubmit} noValidate>
           <label className="field">
             <span>邮箱</span>
