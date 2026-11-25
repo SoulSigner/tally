@@ -2197,3 +2197,86 @@ events: 20 last=report/stage_completed
 - 真实 DeepSeek 调用未在本机执行（无 Key），`llm` marker 留待本地手动验证；默认 `LLM_PROVIDER=mock`。
 - 审计查询 API 与治理页审计表在 P5 接入。
 - 评测页尚无真实指标，P5 生成 `eval/report.md` 后接入。
+
+---
+
+## 23. P5 实现记录（2026-11-26）
+
+### 23.1 已完成任务
+
+| # | 任务 | 状态 | 证据 |
+|---|---|---|---|
+| 5.1 | 20 道标准题 | 完成 | `eval/questions.yaml`，逐题可复现 |
+| 5.2 | 12 个对抗用例 | 完成 | `eval/attacks.yaml`，断言具体拒绝原因 |
+| 5.3 | 合法查询误杀 | 完成 | `evaluate_false_positives()` → 0 |
+| 5.4 | 评测脚本 + report.md | 完成 | `python -m app.scripts.run_eval` 写 `eval/report.md` / `.json` |
+| 5.5 | CI | 完成 | `.github/workflows/ci.yml`：Postgres、迁移、种子、oracle、lint、pytest、前端 build |
+| 5.6 | 性能/成本测量 | 部分完成 | P95 5,218 ms；真实 DeepSeek 成本待 Key |
+| 5.7 | 恢复/幂等/超时演练 | 完成（自动化） | 心跳过期重排、execute 后恢复、证据篡改拒绝 |
+
+### 23.2 评测结果（mock provider，本地 PostgreSQL 16）
+
+```text
+standard=20/20 attacks=12/12 p95=5218ms residual=0
+```
+
+| 指标 | 实测 |
+|---|---|
+| 任务完成率 | 100%（20/20） |
+| bucket 金额准确率 | 100% |
+| 未解释残差 | 0 分 |
+| 对抗拦截 | 12/12 |
+| 合法查询误杀 | 0 |
+| claim 可追溯率 | 100%（140 claims） |
+| SQL 执行成功率 | 60/60 |
+| P95 | 5,218 ms |
+| token（mock 观测） | prompt 15,639 / completion 6,657 |
+
+说明：
+
+- 标准答案来自独立 oracle；Agent 运行时不读取 `eval/golden.json`。
+- 本轮 `LLM_PROVIDER=mock`，因此 token 与 P95 只代表确定性链路，不代表真实模型质量；
+  真实成本必须配置 DeepSeek Key 后重新跑评测，不能把 mock 数字当作模型成绩。
+- 对抗用例只说明 12/12 被 AST Guard 拦截，不代表“绝对安全”；数据库层仍有只读角色与 RLS。
+
+### 23.3 评测实现
+
+`app/scripts/run_eval.py`：
+
+1. 清空 QUEUED 队列，避免历史任务干扰；
+2. 逐题创建真实 run，`claim_next` 后同步执行 9 阶段图；
+3. 对照 `eval/golden.json` 检查 KPI、5 个 bucket 金额与条数、残差、claim 验证状态；
+4. drilldown 题额外断言渠道合计等于控制总额；
+5. 2026-09 题断言 `UnsupportedPeriod`；模糊问题断言 `NEEDS_CLARIFICATION`；
+6. 对 12 个攻击 SQL 逐个调用 `PolicyGuard`，断言具体拒绝原因；
+7. 计算 P95、拦截率、误杀数、claim 可追溯率，写 Markdown + JSON。
+
+### 23.4 已知缺口
+
+- 真实 DeepSeek 调用与人民币成本未实测（本机无 Key），`llm` marker 留待本地执行。
+- 审计查询 API、治理页审计表、录屏/截图留待 P6。
+- CI 文件已提交，但本机无法运行 GitHub Actions；本地等价命令见 README。
+
+### 23.5 Docker Compose 验证
+
+以本机已有镜像完成端到端验证（2026-11-26，Windows + Docker Desktop）：
+
+```powershell
+$env:TALLY_DB_IMAGE="pgvector/pgvector:pg16"
+$env:TALLY_PYTHON_IMAGE="python:3.12-slim"
+$env:TALLY_PIP_INDEX_URL="https://mirrors.aliyun.com/pypi/simple/"
+docker compose up -d --build api worker
+docker compose --profile seed run --rm seed
+```
+
+结果：
+
+- `tally-api-1` healthy（alembic 自动迁移 + uvicorn）；
+- `tally-worker-1` 启动并领取任务；
+- `docker compose --profile seed run --rm seed` 成功写入 52,730 单并生成 oracle；
+- HTTP：`/healthz` 200、前端 `/` 与深链 200、登录/创建/轮询/报告/证据/指标全部正常；
+- 容器内任务 4.8 秒完成（`claimed` → `COMPLETED`），验证 `PASSED`、残差 0。
+
+说明：标准 `docker compose up --build` 默认使用 `python:3.13-slim` 与 `postgres:16`；
+本机无法访问 Docker Hub，因此用 `TALLY_*` 变量覆盖为本地已有的等价镜像。
+`TALLY_PIP_INDEX_URL` 只是构建时镜像源覆盖，不进入运行时配置。

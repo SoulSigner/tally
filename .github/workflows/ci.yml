@@ -1,0 +1,69 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: tally
+          POSTGRES_USER: tally_admin
+          POSTGRES_PASSWORD: dev_admin_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U tally_admin -d tally"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      PYTHONPATH: backend
+      DATABASE_URL: postgresql+psycopg://tally_app:dev_app_password@localhost:5432/tally
+      READER_DATABASE_URL: postgresql+psycopg://tally_reader:dev_reader_password@localhost:5432/tally
+      ADMIN_DATABASE_URL: postgresql+psycopg://tally_admin:dev_admin_password@localhost:5432/tally
+      JWT_SECRET: ci-only-jwt-secret-that-is-long-enough-0123456789
+      LLM_PROVIDER: mock
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install dependencies
+        run: pip install -e ".[dev]"
+      - name: Create runtime roles
+        env:
+          PGPASSWORD: dev_admin_password
+        run: psql -h localhost -U tally_admin -d tally -f docker/postgres/init/01-roles.sql
+      - name: Migrate, seed and build the oracle
+        run: |
+          alembic upgrade head
+          python -m app.scripts.seed --reset
+          python -m app.scripts.build_golden
+      - name: Lint
+        run: ruff check backend
+      - name: Test (unit + integration + security, no real LLM)
+        run: pytest -m "not llm" -q
+      - name: Evaluation smoke
+        run: python -m app.scripts.run_eval --limit 3
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run build

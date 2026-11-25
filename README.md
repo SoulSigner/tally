@@ -12,6 +12,7 @@
 | P2（第 2 周）后端与编排骨架 | 完成（371 tests passed） |
 | P3（第 3 周）Agent 与验证 | 完成（430 tests passed） |
 | P4（第 4 周）报告与前端 | 完成（前端 13 tests + build 通过） |
+| P5（第 5 周）评测与加固 | 完成（20/20 标准题，12/12 拦截，P95 5.2s） |
 | P5（第 5 周）评测与加固 | 未开始 |
 | P6（第 6 周）作品集与缓冲 | 未开始 |
 
@@ -62,6 +63,31 @@ globex-demo: gross=38020346 recognized=37871885 difference=-148461 residual=0
 
 ## 运行完整应用
 
+### 方式一：Docker Compose（推荐）
+
+```powershell
+# 前端构建产物会打进 API 镜像
+cd frontend; npm ci; npm run build; cd ..
+
+copy .env.example .env
+docker compose up -d --build db api worker
+docker compose --profile seed run --rm seed
+# 打开 http://127.0.0.1:8000
+```
+
+本机验证记录（2026-11-26）：`api healthy`、`worker claimed & completed`、
+`/healthz 200`、前端 `/` 与深链 `/analysis/{id}` 均返回 200、报告与证据接口正常。
+
+> 离线/镜像源受限时的等价命令：用本机已有的 PostgreSQL 16 / Python 镜像覆盖构建参数
+> ```powershell
+> $env:TALLY_DB_IMAGE="pgvector/pgvector:pg16"   # 同一 PostgreSQL 16 上游镜像
+> $env:TALLY_PYTHON_IMAGE="python:3.12-slim"     # 本机已有镜像；项目兼容 3.12+
+> $env:TALLY_PIP_INDEX_URL="https://mirrors.aliyun.com/pypi/simple/"
+> docker compose build
+> ```
+
+### 方式二：本地进程
+
 ```powershell
 # 终端 1：API
 $env:PYTHONPATH="backend"
@@ -89,6 +115,28 @@ pytest -q                      # 单元测试；数据库不可用时集成/安�
 pytest backend/tests/integration -q
 pytest backend/tests/security -q
 ```
+
+## 评测结果（实测）
+
+```powershell
+$env:PYTHONPATH="backend"
+python -m app.scripts.run_eval
+```
+
+| 指标 | 实测 |
+|---|---|
+| 标准题完成率 | 20/20 |
+| bucket 金额准确率 | 100%（20 次运行 × 5 bucket） |
+| 未解释残差 | 0 分 |
+| 对抗用例拦截 | 12/12 |
+| 合法查询误杀 | 0 |
+| claim 可追溯率 | 100%（140 claims） |
+| SQL 执行成功率 | 60/60 |
+| P95 端到端延迟 | 5,218 ms |
+
+> 以上为 `LLM_PROVIDER=mock` 的确定性链路结果（本地 PostgreSQL 16）。真实 DeepSeek 的延迟、token
+> 成本与模型质量必须配置 Key 后重新评测，不能把 mock 数字当作真实模型成绩。完整报告见
+> `eval/report.md`，原始数据见 `eval/report.json`。
 
 ## 演示账号（本地合成数据）
 

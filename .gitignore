@@ -25,3 +25,6 @@ frontend/dist/
 
 # Data volumes / generated bulk data
 *.log
+
+pytest-of-*/
+.pytest_tmp/

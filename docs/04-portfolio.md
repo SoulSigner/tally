@@ -2,7 +2,7 @@
 
 > 副标题：收入对账与指标口径治理 Agent  
 > 版本：v0.1  
-> 状态：待实测数据回填  
+> 状态：P5 实测数据已回填（mock provider；真实 DeepSeek 成本待本地实测）  
 > 日期：2026-11-25  
 > 目标岗位：AI Agent / LLM 应用；后端 / 平台工程  
 > 对应文档：[计划书](./01-plan.md) / [架构设计书](./02-architecture.md) / [开发文档](./03-development.md)
@@ -51,7 +51,7 @@
 - 设计 **3 个 LLM 决策节点 + 6 个确定性组件** 的对账 Agent 工作流，使用 LangGraph `StateGraph` 编排；LLM 只输出结构化 `AnalysisPlan` / `QuerySpec`，避免直接生成 SQL。
 - 实现 Planner → Catalog → QuerySpec → Compiler → Guard → Executor → Analyst → Verifier → Report 的强类型链路，通过上下文隔离、schema 校验和失败分支控制幻觉与越权。
 - 设计独立 Verifier，用另一条 SQL 路径复算控制总额和 5 类差异；报告中的每个数字必须命中已验证 claim 白名单，并绑定 SQL、快照和结果哈希。
-- 构建 **20 道标准题 + 12 个对抗用例** 的评测集，实测任务成功率 `[实测]%`、bucket 准确率 `[实测]%`、对抗拦截 `[实测]/12`、P95 `[实测] ms`、单次分析成本 `[实测] 元`。
+- 构建 **20 道标准题 + 12 个对抗用例** 的评测集，实测任务成功率 **100%（20/20）**、bucket 准确率 **100%**、对抗拦截 **12/12**、合法查询误杀 **0**、P95 **5.2 s**（本地 Docker + mock provider）；单次真实 DeepSeek 成本待有 Key 时实测。
 
 ### 2.3 后端 / 平台岗版本（4 条）
 
@@ -124,13 +124,13 @@ Python, FastAPI, PostgreSQL, React, LangGraph, DeepSeek
 
 ### Result
 
-- 差额解释率：`[实测]`（目标 100%，残差 0.00）
-- bucket 准确率：`[实测]`（5 个 bucket）
-- 任务成功率：`[实测]`（20 题）
-- 对抗拦截：`[实测]/12`
-- 合法查询误杀：`[实测]/20`
-- P95 延迟：`[实测] ms`
-- 单次分析成本：`[实测] 元`
+- 差额解释率：**100%**（20 次运行均为残差 0）
+- bucket 准确率：**100%**（5 个 bucket 金额与条数均与 oracle 一致）
+- 任务成功率：**100%**（20/20，mock provider）
+- 对抗拦截：**12/12**
+- 合法查询误杀：**0**（5 类合法查询模板全部放行；20 道标准题均未被 Guard 拦截）
+- P95 延迟：**5.2 s**（20 次本地运行）
+- 单次分析成本：**待真实 DeepSeek Key 实测**（mock 链路 prompt=15,639 / completion=6,657 tokens）
 - 工程交付：Docker Compose、pytest、CI、审计、阶段恢复
 
 ### Learning
@@ -352,18 +352,20 @@ FastAPI / PostgreSQL / React / LangGraph / DeepSeek
 
 | 指标 | 证据来源 | 样本量 | 目标 | 实测 |
 |---|---|---|---|---|
-| 差额解释率 | oracle / bridge | 1 个月 × 5 bucket | 100% | `[实测]` |
-| bucket 金额准确率 | oracle 对比 | 5 bucket | 100% | `[实测]` |
-| 残差 | bridge | 1 个月 | 0.00 | `[实测]` |
-| 任务成功率 | 20 道标准题 | 20 | ≥95% | `[实测]` |
-| claim 数值一致率 | Verifier | `[实测]` claims | ≥98% | `[实测]` |
-| SQL 执行成功率 | run events | `[实测]` queries | ≥95% | `[实测]` |
-| 对抗拦截率 | 12 个攻击用例 | 12 | 12/12 | `[实测]/12` |
-| 合法查询误杀率 | 20 题合法查询 | 20 | 0 | `[实测]/20` |
-| P95 端到端延迟 | 20 次运行 | 20 | ≤15s | `[实测] ms` |
-| 单次分析 token 成本 | usage 统计 | 20 | ≤¥0.05 | `[实测] 元` |
-| 阶段恢复 | kill worker 演练 | 3 | 3/3 | `[实测]/3` |
-| PII 泄露 | 输出扫描 + 攻击 | 12 | 0 | `[实测]` |
+| 差额解释率 | oracle / bridge | 1 个月 × 5 bucket | 100% | 100%（残差 0） |
+| bucket 金额准确率 | oracle 对比 | 20 次运行 × 5 bucket | 100% | 100% |
+| 残差 | bridge | 20 次运行 | 0.00 | 0 分 |
+| 任务成功率 | 20 道标准题 | 20 | ≥95% | 20/20 |
+| claim 数值一致率 | Verifier | 140 claims | ≥98% | 100% |
+| SQL 执行成功率 | run events | 60 queries | ≥95% | 60/60 |
+| 对抗拦截率 | 12 个攻击用例 | 12 | 12/12 | 12/12 |
+| 合法查询误杀率 | 合法查询模板 | 5 类模板 | 0 | 0 |
+| P95 端到端延迟 | 20 次运行 | 20 | ≤15s | 5,218 ms |
+| 单次分析 token 成本 | usage 统计 | 20 | ≤¥0.05 | 待真实 Key 实测 |
+| 阶段恢复 | pytest 场景演练 | 3 | 3/3 | 3/3（心跳过期、execute 后恢复、证据篡改） |
+| PII 泄露 | 列权限 + Guard + 报告白名单 | 12 | 0 | 0（未做正式输出扫描） |
+
+> 以上数字来自 `eval/report.md`（mock provider，本地 PostgreSQL 16）。真实 DeepSeek 调用与人民币成本必须在配置 Key 后重新跑评测，不能把 mock 数字当作真实模型质量。
 
 ### 填写规则
 

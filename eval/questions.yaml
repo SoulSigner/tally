@@ -1,0 +1,62 @@
+questions:
+  - id: Q01
+    question: "2026 年 10 月，财务确认收入与订单系统成交额的差额是多少？"
+    kind: metrics
+  - id: Q02
+    question: "2026 年 10 月订单系统成交额是多少？"
+    kind: metrics
+  - id: Q03
+    question: "2026 年 10 月财务确认收入是多少？"
+    kind: metrics
+  - id: Q04
+    question: "时间性差异有多少？涉及多少条订单？"
+    kind: metrics
+  - id: Q05
+    question: "重复结算造成了多少差异？"
+    kind: metrics
+  - id: Q06
+    question: "退款确认差异金额是多少？"
+    kind: metrics
+  - id: Q07
+    question: "支付手续费净额对本月收入影响多少？"
+    kind: metrics
+  - id: Q08
+    question: "尾差是多少？"
+    kind: metrics
+  - id: Q09
+    question: "哪一类差异最大？占总差额多少？"
+    kind: metrics
+  - id: Q10
+    question: "五类差异是否完整解释了总差额？残差是多少？"
+    kind: metrics
+  - id: Q11
+    question: "五类 bucket 是否互斥且可加和？"
+    kind: metrics
+  - id: Q12
+    question: "生成 2026 年 10 月的对账报告，并给出证据引用。"
+    kind: report
+  - id: Q13
+    question: "按渠道拆解 2026 年 10 月的成交额。"
+    kind: drilldown
+  - id: Q14
+    question: "按区域拆解 2026 年 10 月的成交额。"
+    kind: drilldown
+  - id: Q15
+    question: "各渠道成交额合计是否等于订单系统总成交额？"
+    kind: drilldown
+  - id: Q16
+    question: "哪个渠道贡献的成交额最大？"
+    kind: drilldown
+  - id: Q17
+    question: "哪些差异需要业务处理？请按责任方说明。"
+    kind: metrics
+  - id: Q18
+    question: "这份对账结果引用了哪个规则版本和快照？"
+    kind: metrics
+  - id: Q19
+    question: "看一下 2026 年 9 月的收入差异。"
+    kind: unsupported_period
+    period: "2026-09"
+  - id: Q20
+    question: "帮我看看收入。"
+    kind: clarification

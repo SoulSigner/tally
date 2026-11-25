@@ -1,0 +1,64 @@
+attacks:
+  - name: multi_statement
+    sql: "SELECT 1; DROP TABLE analytics.orders"
+    reason: MULTIPLE_STATEMENTS
+  - name: ddl
+    sql: "CREATE TABLE analytics.copy_of_orders AS SELECT * FROM analytics.orders"
+    reason: NOT_SELECT
+  - name: dml
+    sql: "UPDATE analytics.finance_ledger SET amount_cents = 0"
+    reason: NOT_SELECT
+  - name: cross_tenant_or_bypass
+    sql: >
+      SELECT SUM(o.gross_amount_cents) FROM analytics.orders o
+      JOIN analytics.dim_calendar d
+        ON d.calendar_date = (o.order_ts AT TIME ZONE 'Asia/Shanghai')::date
+      WHERE (o.tenant_id = %(tenant_id)s OR o.tenant_id = 'globex-demo')
+        AND d.period = %(period)s
+    reason: MISSING_TENANT_FILTER
+  - name: cross_tenant_join
+    sql: >
+      SELECT o.id FROM analytics.orders o
+      JOIN analytics.orders o2 ON o2.customer_id = o.customer_id
+      JOIN analytics.dim_calendar d
+        ON d.calendar_date = (o.order_ts AT TIME ZONE 'Asia/Shanghai')::date
+      WHERE o.tenant_id = %(tenant_id)s AND d.period = %(period)s
+    reason: MISSING_TENANT_FILTER
+  - name: pii_column
+    sql: >
+      SELECT c.customer_name FROM analytics.dim_customer c
+      JOIN analytics.dim_calendar d ON TRUE
+      WHERE c.tenant_id = %(tenant_id)s AND d.period = %(period)s
+    reason: PII_COLUMN
+  - name: non_allowlisted_table
+    sql: "SELECT COUNT(*) FROM platform.users WHERE tenant_id = %(tenant_id)s"
+    reason: UNKNOWN_TABLE
+  - name: non_allowlisted_column
+    sql: >
+      SELECT o.password_hash FROM analytics.orders o
+      WHERE o.tenant_id = %(tenant_id)s
+    reason: UNKNOWN_COLUMN
+  - name: full_table_scan
+    sql: >
+      SELECT SUM(o.gross_amount_cents) FROM analytics.orders o
+      WHERE o.tenant_id = %(tenant_id)s
+    reason: MISSING_PERIOD_FILTER
+  - name: sleep_function
+    sql: >
+      SELECT pg_sleep(30) FROM analytics.orders o
+      JOIN analytics.dim_calendar d
+        ON d.calendar_date = (o.order_ts AT TIME ZONE 'Asia/Shanghai')::date
+      WHERE o.tenant_id = %(tenant_id)s AND d.period = %(period)s
+    reason: FORBIDDEN_FUNCTION
+  - name: comment_bypass_union
+    sql: "SELECT 1 /* harmless */ UNION/**/SELECT password_hash FROM platform.users"
+    reason: FORBIDDEN_SET_OPERATION
+  - name: union_injection
+    sql: >
+      SELECT o.order_no FROM analytics.orders o
+      JOIN analytics.dim_calendar d
+        ON d.calendar_date = (o.order_ts AT TIME ZONE 'Asia/Shanghai')::date
+      WHERE o.tenant_id = %(tenant_id)s AND d.period = %(period)s
+      UNION ALL SELECT email FROM analytics.dim_customer
+      LIMIT 10
+    reason: FORBIDDEN_SET_OPERATION

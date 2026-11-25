@@ -107,10 +107,11 @@ def test_oracle_does_not_import_agent_code() -> None:
 
 
 def test_runtime_code_never_reads_the_golden_answers() -> None:
-    """Only the oracle script may mention the answer file; runtime never does."""
+    """Only oracle/evaluation tooling may mention the answer file; runtime never does."""
+    evaluation_scripts = {"build_golden.py", "run_eval.py"}
     offenders: list[str] = []
     for path in APP_ROOT.rglob("*.py"):
-        if path.name == "build_golden.py":
+        if path.name in evaluation_scripts:
             continue
         tree = ast.parse(path.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
