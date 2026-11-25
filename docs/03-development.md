@@ -2268,6 +2268,9 @@ events: 20 last=report/stage_completed
 
 ### 23.2 评测结果（mock provider，本地 PostgreSQL 16）
 
+> 本节是 P5 当轮实测（历史记录）。2026-11-26 迭代结束后重跑为 20/20、12/12、
+> **P95 4,640 ms**（见 `eval/report.md` 与 docs/06 §9.1）。
+
 ```text
 standard=20/20 attacks=12/12 p95=5218ms residual=0
 ```
@@ -2545,7 +2548,7 @@ NEEDS_CLARIFICATION），点击可看到失败原因与阶段；它们**只读�
 | 位置 | 变更 |
 |---|---|
 | `alembic/versions/0007_demo_runs.py` | `platform.analysis_runs` 新增 `is_demo boolean NOT NULL DEFAULT false` + `(tenant_id, is_demo)` 索引 |
-| `app/scripts/seed_demo_failures.py` | 幂等写入 3 条终态 run（固定 id `run_demo_*`）+ `run_events` + `audit_events`；先删后插，只连 `tally_admin`；不写 evidence/claims/reports |
+| `app/scripts/seed_demo_failures.py` | 幂等写入 3 条终态 run（固定 id `run_demo_*`）+ `run_events` + `audit_events`；业务行先删后插，**审计行只追加**（删链上行会破坏哈希链）并取 `pg_advisory_xact_lock` 防并发分叉；只连 `tally_admin`；不写 evidence/claims/reports |
 | `app/services/runs.py` / `api/schemas.py` / `api/routes/analyses.py` | `RunRecord.is_demo`、`RunSummary.is_demo` 透出到 API |
 | `frontend/src/components/RunHistory.tsx` | 列表条目显示“演示样例”标签 |
 | `frontend/src/pages/AnalysisPage.tsx` | 详情显示“演示样例 · 只读”说明 + 治理中心审计链接；失败原因沿用 `TerminalState` |
@@ -2580,7 +2583,9 @@ python -m app.scripts.seed_demo_failures    # 幂等；建议在 seed 之后执�
 ```
 
 **已知限制**：演示 run 固定属于 `acme-retail`；未在 Docker `seed` profile 中自动执行（需显式一条命令）；
-演示事件里的 `duration_ms` 与 payload 是构造值，只用于展示，不代表真实执行。
+演示事件里的 `duration_ms` 与 payload 是构造值，只用于展示，不代表真实执行；
+seed 时把演示 run 的创建时间设为最近 45/30/15 秒，使它们出现在“最近运行”最前面（便于现场演示）；
+重复执行会追加新的演示审计行（每次 6 条），审计链因此保持完整——这是“审计不可删”的代价。
 
 ### 25.5 OPT-08 PII 输出扫描（完成）
 

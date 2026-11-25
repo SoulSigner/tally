@@ -65,6 +65,11 @@ def test_seeding_is_idempotent_and_creates_terminal_runs(admin_conn: Any) -> Non
     assert statuses_by_id["run_demo_verification_failed"] == "VERIFICATION_FAILED"
     assert statuses_by_id["run_demo_clarification"] == "NEEDS_CLARIFICATION"
 
+    from app.services.audit import AuditService
+
+    chain = AuditService().verify_chain()
+    assert chain.ok is True, chain.reason
+
 
 def test_demo_runs_never_ran_a_query(admin_conn: Any) -> None:
     from app.scripts.seed_demo_failures import seed_demo_failures

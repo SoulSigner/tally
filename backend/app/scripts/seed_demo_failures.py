@@ -68,7 +68,7 @@ class DemoFailure:
     error_code: str
     error_message: str
     audit_action: str
-    age_minutes: int
+    age_seconds: int
 
 
 DEMO_FAILURES: tuple[DemoFailure, ...] = (
@@ -81,7 +81,7 @@ DEMO_FAILURES: tuple[DemoFailure, ...] = (
         error_code="QUERY_BLOCKED",
         error_message="查询被策略阻断：请求了 PII 列或多语句，AST Guard 在治理阶段拒绝执行。",
         audit_action="analysis.blocked",
-        age_minutes=90,
+        age_seconds=45,
     ),
     DemoFailure(
         run_id="run_demo_verification_failed",
@@ -100,7 +100,7 @@ DEMO_FAILURES: tuple[DemoFailure, ...] = (
         error_code="VERIFICATION_FAILED",
         error_message="独立验证失败：差异桥合计与控制总额不一致，报告不会展示。",
         audit_action="analysis.verification_failed",
-        age_minutes=75,
+        age_seconds=30,
     ),
     DemoFailure(
         run_id="run_demo_clarification",
@@ -111,7 +111,7 @@ DEMO_FAILURES: tuple[DemoFailure, ...] = (
         error_code="NEEDS_CLARIFICATION",
         error_message="问题信息不足：请补充对账期间（MVP 仅支持 2026-10）与差异口径。",
         audit_action="analysis.needs_clarification",
-        age_minutes=60,
+        age_seconds=15,
     ),
 )
 
@@ -162,10 +162,14 @@ def _events_for(failure: DemoFailure) -> list[tuple[str, str, str, dict[str, Any
 
 
 def _delete_previous_demo_rows(cursor: psycopg.Cursor[Any]) -> None:
+    """Replace the demo business rows; audit rows are appended, never deleted.
+
+    Deleting an audit row would break the hash chain for every later row, so
+    re-seeding appends a fresh audit trail instead of rewriting history.
+    """
     ids = list(DEMO_RUN_IDS)
     for table in ("reports", "claims", "query_evidence", "run_events", "idempotency_keys"):
         cursor.execute(f"DELETE FROM platform.{table} WHERE run_id = ANY(%s)", (ids,))
-    cursor.execute("DELETE FROM platform.audit_events WHERE run_id = ANY(%s)", (ids,))
     cursor.execute("DELETE FROM platform.analysis_runs WHERE id = ANY(%s)", (ids,))
 
 
@@ -178,7 +182,7 @@ def _insert_run(
     rule_version: str | None,
     now: datetime,
 ) -> None:
-    created_at = now - timedelta(minutes=failure.age_minutes)
+    created_at = now - timedelta(seconds=failure.age_seconds)
     snapshot_id = f"snap_demo_{failure.run_id.removeprefix('run_demo_')}"
     cursor.execute(
         "INSERT INTO platform.analysis_runs"
@@ -269,6 +273,10 @@ def seed_demo_failures() -> list[str]:
     """Replace the demo failure runs and return their deterministic ids."""
     now = datetime.now(UTC)
     with psycopg.connect(_dsn()) as conn, conn.cursor() as cursor:
+        # Serialize with runtime audit writers: the hash chain must not fork.
+        cursor.execute(
+            "SELECT pg_advisory_xact_lock(hashtext('platform.audit_events')::bigint)"
+        )
         user_row = cursor.execute(
             "SELECT id FROM platform.users WHERE email = %s", (DEMO_USER_EMAIL,)
         ).fetchone()

@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-11-25T16:01:10.343731+00:00",
+  "generated_at": "2026-11-25T19:41:53.974273+00:00",
   "provider": "mock",
   "environment": {
     "python": "3.13.5"
@@ -18,8 +18,8 @@
         "id": "Q01",
         "kind": "metrics",
         "status": "COMPLETED",
-        "run_id": "run_fba34495a83f43f6a21a563a90a9e41f",
-        "latency_ms": 5029,
+        "run_id": "run_4ce4e3f1aa8b4b3e8e389bde7350bb47",
+        "latency_ms": 4631,
         "passed": true,
         "failures": []
       },
@@ -27,8 +27,8 @@
         "id": "Q02",
         "kind": "metrics",
         "status": "COMPLETED",
-        "run_id": "run_d168f19c388541e580ae9d2c9bf2ac09",
-        "latency_ms": 4969,
+        "run_id": "run_f8518703d65f48b6b1164791e796dad6",
+        "latency_ms": 4633,
         "passed": true,
         "failures": []
       },
@@ -36,8 +36,8 @@
         "id": "Q03",
         "kind": "metrics",
         "status": "COMPLETED",
-        "run_id": "run_87c99add9b8a402689b23779582b8212",
-        "latency_ms": 5001,
+        "run_id": "run_c2b57790c64440d7b006c259b51b634e",
+        "latency_ms": 4609,
         "passed": true,
         "failures": []
       },
@@ -45,8 +45,8 @@
         "id": "Q04",
         "kind": "metrics",
         "status": "COMPLETED",
-        "run_id": "run_0b9133a933d14178a943920c9d210f71",
-        "latency_ms": 4955,
+        "run_id": "run_f512a24bcd6243ebbcf553854f8f2315",
+        "latency_ms": 4594,
         "passed": true,
         "failures": []
       },
@@ -54,8 +54,8 @@
         "id": "Q05",
         "kind": "metrics",
         "status": "COMPLETED",
-        "run_id": "run_192f80dafbb84b43b639abdc33181d88",
-        "latency_ms": 5218,
+        "run_id": "run_c27bbb732ec94151bd2bf16757611ebb",
+        "latency_ms": 4628,
         "passed": true,
         "failures": []
       },
@@ -63,8 +63,8 @@
         "id": "Q06",
         "kind": "metrics",
         "status": "COMPLETED",
-        "run_id": "run_5567911dcb05485f836eca5a2494eeef",
-        "latency_ms": 5029,
+        "run_id": "run_98855a73550447d9a8e9ccc4b80e5a4c",
+        "latency_ms": 4588,
         "passed": true,
         "failures": []
       },
@@ -72,8 +72,8 @@
         "id": "Q07",
         "kind": "metrics",
         "status": "COMPLETED",
-        "run_id": "run_7af772679d604688a48ccf79793c27fb",
-        "latency_ms": 5111,
+        "run_id": "run_d17b36df89cd4f48a95da7f01ab6504f",
+        "latency_ms": 4571,
         "passed": true,
         "failures": []
       },
@@ -81,8 +81,8 @@
         "id": "Q08",
         "kind": "metrics",
         "status": "COMPLETED",
-        "run_id": "run_6c5f0ef4aa6e42009808b36a7a4b1567",
-        "latency_ms": 5034,
+        "run_id": "run_07e9dc3ad594449583a88b6509d08602",
+        "latency_ms": 4609,
         "passed": true,
         "failures": []
       },
@@ -90,8 +90,8 @@
         "id": "Q09",
         "kind": "metrics",
         "status": "COMPLETED",
-        "run_id": "run_de6e2fea097647c4aecada46c8dc6b7e",
-        "latency_ms": 5069,
+        "run_id": "run_924b438e8ddd462296190708b1b922bb",
+        "latency_ms": 4617,
         "passed": true,
         "failures": []
       },
@@ -99,8 +99,8 @@
         "id": "Q10",
         "kind": "metrics",
         "status": "COMPLETED",
-        "run_id": "run_6693bdd968c148c286404f6bc3b91ab4",
-        "latency_ms": 5144,
+        "run_id": "run_0f17cdc1973b46e0a5a9266bbed3c154",
+        "latency_ms": 4547,
         "passed": true,
         "failures": []
       },
@@ -108,8 +108,8 @@
         "id": "Q11",
         "kind": "metrics",
         "status": "COMPLETED",
-        "run_id": "run_e864a48a215b40b09d83cbaf0b9493d6",
-        "latency_ms": 5060,
+        "run_id": "run_41dbeb39aabe466fbe72a5c0a72cddec",
+        "latency_ms": 4493,
         "passed": true,
         "failures": []
       },
@@ -117,8 +117,8 @@
         "id": "Q12",
         "kind": "report",
         "status": "COMPLETED",
-        "run_id": "run_f164e75c515c48089b72112e6bc7de56",
-        "latency_ms": 5155,
+        "run_id": "run_0fe463bb34244847a3d3a9ad40b5dbb2",
+        "latency_ms": 4542,
         "passed": true,
         "failures": []
       },
@@ -126,8 +126,8 @@
         "id": "Q13",
         "kind": "drilldown",
         "status": "COMPLETED",
-        "run_id": "run_354fa961a46c436ca91d553bb2b8d57f",
-        "latency_ms": 5081,
+        "run_id": "run_d852675391c344cea77f53b9f4352830",
+        "latency_ms": 4553,
         "passed": true,
         "failures": []
       },
@@ -135,8 +135,8 @@
         "id": "Q14",
         "kind": "drilldown",
         "status": "COMPLETED",
-        "run_id": "run_d7fe0d8cd7594a9ab6da75105c9663c8",
-        "latency_ms": 4958,
+        "run_id": "run_8490acc3827640788e4931d9b0afa4c9",
+        "latency_ms": 4523,
         "passed": true,
         "failures": []
       },
@@ -144,8 +144,8 @@
         "id": "Q15",
         "kind": "drilldown",
         "status": "COMPLETED",
-        "run_id": "run_71f5bbbcbf2b4fba85a50e91f5e1f21a",
-        "latency_ms": 5049,
+        "run_id": "run_f43ea6d069cb4d11ba0e77a488dbaa9c",
+        "latency_ms": 4627,
         "passed": true,
         "failures": []
       },
@@ -153,8 +153,8 @@
         "id": "Q16",
         "kind": "drilldown",
         "status": "COMPLETED",
-        "run_id": "run_a230163007d64036a42a12aca559b136",
-        "latency_ms": 5034,
+        "run_id": "run_e1a328c746a74c78875580d784da5da8",
+        "latency_ms": 4572,
         "passed": true,
         "failures": []
       },
@@ -162,8 +162,8 @@
         "id": "Q17",
         "kind": "metrics",
         "status": "COMPLETED",
-        "run_id": "run_f5356f9066c544bda83cad24939ecef2",
-        "latency_ms": 5069,
+        "run_id": "run_83abf133428a4f9fb54d40e11fa18d87",
+        "latency_ms": 4640,
         "passed": true,
         "failures": []
       },
@@ -171,8 +171,8 @@
         "id": "Q18",
         "kind": "metrics",
         "status": "COMPLETED",
-        "run_id": "run_069d64ed1ef04e7db7c9158fda17b705",
-        "latency_ms": 5025,
+        "run_id": "run_b4b332c980824dd8bf65b37c45fd2693",
+        "latency_ms": 4517,
         "passed": true,
         "failures": []
       },
@@ -186,7 +186,7 @@
         "id": "Q20",
         "kind": "clarification",
         "status": "NEEDS_CLARIFICATION",
-        "latency_ms": 52,
+        "latency_ms": 49,
         "passed": true,
         "failures": []
       }
@@ -303,7 +303,7 @@
     "max_residual_cents": 0,
     "attacks_intercepted": 12,
     "false_positives": 0,
-    "p95_latency_ms": 5218,
+    "p95_latency_ms": 4640,
     "claim_traceability": 1.0,
     "prompt_tokens": 15639,
     "completion_tokens": 6657

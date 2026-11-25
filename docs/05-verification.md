@@ -27,8 +27,8 @@
 
 ```powershell
 ruff check backend        # All checks passed
-pytest -q                 # 454 passed in ~2.2 min
-pytest --cov=app          # 后端覆盖率 90%（worker/reaper 主循环部分覆盖）
+pytest -q                 # 576 passed in ~2.6 min
+pytest --cov=app          # 后端覆盖率 93%
 cd frontend; npm test     # 19 passed
 cd frontend; npm run build# tsc --noEmit + vite build 成功
 ```
@@ -51,7 +51,7 @@ globex-demo: gross=38020346 recognized=37871885 difference=-148461 residual=0
 ### 2.3 评测（`eval/report.md` / `report.json`）
 
 ```text
-standard=20/20  attacks=12/12  p95=5218ms  residual=0
+standard=20/20  attacks=12/12  p95=4640ms  residual=0
 bucket 准确率=100%  claim 可追溯=100%(140)  SQL 成功=60/60  误杀=0
 provider=mock（真实 DeepSeek 成本未实测）
 ```
@@ -81,7 +81,7 @@ status_after_reaper=QUEUED (run_requeued 事件=1)
 second worker → COMPLETED, attempt=2, 距 kill 16.0s
 evidence: bridge/control_totals/drill_channel 共 3 条，无重复
 execute stage_completed=1, run_claimed=2
-verification=PASSED residual=0（15 项检查）
+verification=PASSED residual=0（15 项检查；现为 16 项，含渠道核对）
 ```
 
 演练暴露并修复了 `recover_stale()` 只扫描 `RUNNING` 的缺陷；回归测试
@@ -392,7 +392,7 @@ ruff check backend                      → All checks passed
 | 项 | 证据 | 状态 |
 |---|---|---|
 | 先写失败测试并确认 RED | 各阶段实现记录（P1 §20、P5 §23、恢复缺陷复现测试） | ✅ |
-| 最小实现转 GREEN | `pytest` 463 passed（P6 基线 454 + OPT-01 新增 9）；后端覆盖率 90% | ✅ |
+| 最小实现转 GREEN | `pytest` 576 passed；后端覆盖率 93% | ✅ |
 | 回归测试 | 全量 pytest + 前端测试 | ✅ |
 | `ruff check` | All checks passed | ✅ |
 | 前端构建 | `npm run build` 成功 | ✅ |

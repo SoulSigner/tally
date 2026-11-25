@@ -51,7 +51,7 @@
 - 设计 **3 个 LLM 决策节点 + 6 个确定性组件** 的对账 Agent 工作流，使用 LangGraph `StateGraph` 编排；LLM 只输出结构化 `AnalysisPlan` / `QuerySpec`，避免直接生成 SQL。
 - 实现 Planner → Catalog → QuerySpec → Compiler → Guard → Executor → Analyst → Verifier → Report 的强类型链路，通过上下文隔离、schema 校验和失败分支控制幻觉与越权。
 - 设计独立 Verifier，用另一条 SQL 路径复算控制总额和 5 类差异；报告中的每个数字必须命中已验证 claim 白名单，并绑定 SQL、快照和结果哈希。
-- 构建 **20 道标准题 + 12 个对抗用例** 的评测集，实测任务成功率 **100%（20/20）**、bucket 准确率 **100%**、对抗拦截 **12/12**、合法查询误杀 **0**、P95 **5.2 s**（本地 Docker + mock provider）；单次真实 DeepSeek 成本待有 Key 时实测。
+- 构建 **20 道标准题 + 12 个对抗用例** 的评测集，实测任务成功率 **100%（20/20）**、bucket 准确率 **100%**、对抗拦截 **12/12**、合法查询误杀 **0**、P95 **4.6 s**（本地 Docker + mock provider）；单次真实 DeepSeek 成本待有 Key 时实测。
 
 ### 2.3 后端 / 平台岗版本（4 条）
 
@@ -94,7 +94,7 @@ Python, FastAPI, PostgreSQL, React, LangGraph, DeepSeek
 >
 > 最关键的是 Verifier：它不读 Analyst 的叙述，只拿 claims、证据和指标定义，用另一条 SQL 路径复算控制总额和每个 bucket。如果数字对不上，系统拒绝出报告。
 >
-> 我用 20 道标准题和 12 个对抗 SQL 做评测，记录任务成功率、bucket 准确率、拦截率、P95 和 token 成本。最终数字是 **20/20 标准题、100% bucket 准确率、12/12 拦截、P95 5.2 s**（mock provider；真实模型成本待配置 Key 后实测）。
+> 我用 20 道标准题和 12 个对抗 SQL 做评测，记录任务成功率、bucket 准确率、拦截率、P95 和 token 成本。最终数字是 **20/20 标准题、100% bucket 准确率、12/12 拦截、P95 4.6 s**（mock provider；真实模型成本待配置 Key 后实测）。
 
 ---
 
@@ -129,7 +129,7 @@ Python, FastAPI, PostgreSQL, React, LangGraph, DeepSeek
 - 任务成功率：**100%**（20/20，mock provider）
 - 对抗拦截：**12/12**
 - 合法查询误杀：**0**（5 类合法查询模板全部放行；20 道标准题均未被 Guard 拦截）
-- P95 延迟：**5.2 s**（20 次本地运行）
+- P95 延迟：**4.6 s**（20 次本地运行）
 - 单次分析成本：**待真实 DeepSeek Key 实测**（mock 链路 prompt=15,639 / completion=6,657 tokens）
 - 工程交付：Docker Compose、pytest、CI、审计、阶段恢复
 
@@ -164,7 +164,7 @@ Python, FastAPI, PostgreSQL, React, LangGraph, DeepSeek
 | 2:10–2:45 | 打开一条证据 | “SQL、参数、快照、结果哈希都在这里。” |
 | 2:45–3:15 | 展示 Verifier 结果与报告引用 | “Verifier 用另一条 SQL 复算；报告数字必须命中 claim 白名单。” |
 | 3:15–3:55 | 治理中心：回放一个越权/PII 攻击 | “AST + 只读角色 + RLS，三层拦截。” |
-| 3:55–4:30 | 评测面板：20 + 12 | “不是 100% 安全，是 12/12 对抗用例、0 误杀、P95 5.2 s。” |
+| 3:55–4:30 | 评测面板：20 + 12 | “不是 100% 安全，是 12/12 对抗用例、0 误杀、P95 4.6 s。” |
 | 4:30–5:00 | 失败演示或收尾 | “Verifier 抓错 / worker 恢复；下一步是 checkpointer 和人工审批。” |
 
 ### 5.3 最值得演示的失败
@@ -239,7 +239,7 @@ FastAPI / PostgreSQL / React / LangGraph / DeepSeek
 - bucket 准确率 **100%**（20 × 5 bucket 与 oracle 一致）
 - 任务成功率 **20/20**
 - 对抗拦截 **12/12**
-- P95 **5,218 ms**（本地 Docker Compose，mock provider）
+- P95 **4,640 ms**（本地 Docker Compose，mock provider）
 - 单次成本 **待真实 DeepSeek Key 实测**（mock 链路 15,639 prompt / 6,657 completion tokens）
 
 ### 6.5 截图
@@ -360,7 +360,7 @@ FastAPI / PostgreSQL / React / LangGraph / DeepSeek
 | SQL 执行成功率 | run events | 60 queries | ≥95% | 60/60 |
 | 对抗拦截率 | 12 个攻击用例 | 12 | 12/12 | 12/12 |
 | 合法查询误杀率 | 合法查询模板 | 5 类模板 | 0 | 0 |
-| P95 端到端延迟 | 20 次运行 | 20 | ≤15s | 5,218 ms |
+| P95 端到端延迟 | 20 次运行 | 20 | ≤15s | 4,640 ms |
 | 单次分析 token 成本 | usage 统计 | 20 | ≤¥0.05 | 待真实 Key 实测 |
 | 阶段恢复 | pytest 场景演练 | 3 | 3/3 | 3/3（心跳过期、execute 后恢复、证据篡改） |
 | PII 泄露 | 列权限 + Guard + 报告白名单 | 12 | 0 | 0（未做正式输出扫描） |
@@ -458,7 +458,7 @@ FastAPI / PostgreSQL / React / LangGraph / DeepSeek / Docker Compose
 bucket 准确率 100%
 任务成功率 20/20
 对抗拦截 12/12
-P95 5,218 ms（本地 mock provider）
+P95 4,640 ms（本地 mock provider）
 
 限制
 单月、人民币、合成数据、本地运行。
