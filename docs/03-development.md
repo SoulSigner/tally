@@ -1744,26 +1744,39 @@ GitHub Actions：
 
 ### 14.1 Dockerfile
 
-多阶段：
+当前实现（单阶段 + `uv` 依赖分层，前端在宿主机 `npm run build` 后复制 `frontend/dist`）：
 
 ```dockerfile
-FROM node:20-slim AS frontend
-WORKDIR /frontend
-COPY frontend/package*.json ./
-RUN npm ci
-COPY frontend/ ./
-RUN npm run build
-
-FROM python:3.13-slim
+ARG PYTHON_IMAGE=python:3.13-slim
+FROM ${PYTHON_IMAGE}
+ARG PIP_INDEX_URL=https://pypi.org/simple
+ARG UV_VERSION=0.13.7
+ENV PYTHONPATH=/app/backend UV_PROJECT_ENVIRONMENT=/app/.venv PATH=/app/.venv/bin:$PATH \
+    UV_INDEX_URL=${PIP_INDEX_URL}
 WORKDIR /app
-COPY pyproject.toml README.md ./
-COPY backend/app ./app
-RUN pip install --no-cache-dir .
-COPY alembic ./alembic
-COPY alembic.ini ./
-COPY --from=frontend /frontend/dist ./frontend/dist
-ENV PYTHONPATH=/app
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+
+RUN pip install --index-url "${PIP_INDEX_URL}" "uv==${UV_VERSION}" && useradd ... tally
+
+COPY pyproject.toml uv.lock README.md ./        # 依赖层：只有元数据/锁文件变化才失效
+RUN uv sync --frozen --no-install-project
+
+COPY --chown=tally:tally backend/app ./backend/app   # 源码层
+COPY --chown=tally:tally alembic ./alembic
+COPY --chown=tally:tally alembic.ini ./
+COPY --chown=tally:tally eval ./eval
+RUN uv sync --frozen
+
+COPY --chown=tally:tally frontend/dist ./frontend/dist
+USER tally
+CMD ["python", "-m", "app.api.server"]
+```
+
+构建参数（本地无 Docker Hub 时可覆盖）：
+
+```powershell
+$env:TALLY_PYTHON_IMAGE="python:3.12-slim"          # 本机已有镜像
+$env:TALLY_PIP_INDEX_URL="https://mirrors.aliyun.com/pypi/simple/"
+docker compose build api
 ```
 
 Worker：
@@ -2914,3 +2927,36 @@ GREEN cd frontend; npm run build → 成功（CSS 16.58 kB，JS 385.00 kB）
 **已知限制**：PDF 由浏览器打印对话框生成，分页/页眉页脚取决于浏览器设置，未做服务端渲染；
 打印整页内容（含 KPI、差异桥、下钻、报告），未提供“只打印报告”的开关；
 无 PDF 自动快照测试（无浏览器容器），只断言样式结构与打印调用。
+
+### 25.15 OPT-17 uv 锁文件 + Docker 分层（完成）
+
+**行为**：提交 `uv.lock`；Dockerfile 先装依赖（`uv sync --frozen --no-install-project`）再复制源码，
+只改代码的二次构建 **4.9s**（要求 < 60s）；镜像内 `uv pip check` 全部兼容，API/Worker 容器健康。
+
+**实现**：
+
+| 位置 | 变更 |
+|---|---|
+| `uv.lock` | 新增，`uv lock` 解析 75 个包（Python 3.12/3.13 均可同步） |
+| `Dockerfile` | 单阶段 + uv 依赖层/源码层分离；`RUN pip install uv==0.13.7`；`COPY --chown` 替代 `chown -R /app`（后者每次构建耗时 23s）；CMD 走 `python -m app.api.server`（JSON 日志） |
+| `docker-compose.yml` | build args 显式映射 `PYTHON_IMAGE: ${TALLY_PYTHON_IMAGE:-python:3.13-slim}`（此前文档提到但未接线） |
+| `.dockerignore` | 已排除 `.venv`/`.uv-cache`/`.tmp` 等 |
+
+**验证（真实 Docker，本机仅有 python:3.12-slim 与 pgvector/pg16）**：
+
+```text
+docker compose build api（首次，deps 层新建）        → 47.6s
+只改源码（README 也改过，依赖层失效）                → 39.2s
+只改源码（依赖层命中 CACHED）                        → 33.2s（chown -R 占 23s）
+改为 COPY --chown 后再只改源码                        → 4.9s
+docker compose up -d --build api worker              → api healthy / worker healthy
+docker compose exec api uv pip check                 → All installed packages are compatible（66 包）
+docker compose exec api python -m app.scripts.seed_demo_failures → 3 条演示 run
+GET /api/v1/analyses（容器内）                        → runs=5 demo=3；run_demo_blocked=BLOCKED/12 events
+docker compose logs api                              → 每行 JSON（api.request 含 latency/status）
+docker compose stop worker                           → worker draining → stopped；start 后 healthy
+```
+
+**已知限制**：镜像默认 `python:3.13-slim`，本机无外网镜像源时需 `TALLY_PYTHON_IMAGE` 覆盖（Python 3.12 兼容）；
+`uv` 版本固定在 Dockerfile（0.13.7）；前端仍由宿主机构建，镜像不含 Node；
+`uv.lock` 由单一平台生成，跨平台 wheel 解析未逐一验证。

@@ -1,4 +1,4 @@
-name: tally
+﻿name: tally
 
 x-app-environment: &app-environment
   APP_ENV: local
@@ -42,7 +42,7 @@ services:
     build:
       context: .
       args:
-        
+        PYTHON_IMAGE: ${TALLY_PYTHON_IMAGE:-python:3.13-slim}
         PIP_INDEX_URL: ${TALLY_PIP_INDEX_URL:-https://pypi.org/simple}
     environment: *app-environment
     depends_on:
@@ -71,7 +71,7 @@ services:
     build:
       context: .
       args:
-        
+        PYTHON_IMAGE: ${TALLY_PYTHON_IMAGE:-python:3.13-slim}
         PIP_INDEX_URL: ${TALLY_PIP_INDEX_URL:-https://pypi.org/simple}
     environment: *app-environment
     depends_on:
@@ -96,7 +96,7 @@ services:
     build:
       context: .
       args:
-        
+        PYTHON_IMAGE: ${TALLY_PYTHON_IMAGE:-python:3.13-slim}
         PIP_INDEX_URL: ${TALLY_PIP_INDEX_URL:-https://pypi.org/simple}
     profiles: ["seed"]
     environment: *app-environment

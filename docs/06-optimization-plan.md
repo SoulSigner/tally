@@ -303,7 +303,7 @@ OPT-01 心跳续期
 | OPT-14 | 幂等键/运行 TTL | P2 | **完成**（2026-11-26，见 docs/03 §25.9） |
 | OPT-15 | 报告 PDF 导出 | P2 | **完成**（2026-11-26，见 docs/03 §25.14） |
 | OPT-16 | 可访问性与错误边界 | P2 | **完成**（2026-11-26，见 docs/03 §25.12） |
-| OPT-17 | uv 锁文件 + Docker 分层 | P1 | 未开始 |
+| OPT-17 | uv 锁文件 + Docker 分层 | P1 | **完成**（2026-11-26，见 docs/03 §25.15） |
 | OPT-18 | Worker healthcheck/优雅停机 | P2 | **完成**（2026-11-26，见 docs/03 §25.11） |
 | OPT-19 | mypy + OpenAPI 类型生成 | P2 | 未开始 |
 | OPT-20 | 测试覆盖补齐 | P2 | 未开始 |
@@ -329,3 +329,4 @@ OPT-01 心跳续期
 | 2026-11-26 | v0.13 | OPT-16 完成（ErrorBoundary + Skip link + 抽屉焦点陷阱/还原），前端 36 tests + build 通过 |
 | 2026-11-26 | v0.14 | OPT-13 完成（详情 drilldown + 渠道构成面板 + Verifier `channel_breakdown` 独立复算），回归 `pytest -q` 539 passed、前端 39 tests + build 通过 |
 | 2026-11-26 | v0.15 | OPT-15 完成（打印/导出 PDF：`@media print` + 按钮，零服务端依赖），前端 43 tests + build 通过 |
+| 2026-11-26 | v0.16 | OPT-17 完成（`uv.lock` + uv 依赖分层 + `COPY --chown`，源码级重建 4.9s；容器内 api/worker healthy、JSON 日志、drain 实测） |

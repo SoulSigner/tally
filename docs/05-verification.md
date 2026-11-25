@@ -319,6 +319,24 @@ cd frontend; npm run build → 成功（CSS 16.58 kB，JS 385.00 kB）
 - `@media print` 区块存在：`@page` 边距、隐藏 `.topbar`/`.page-footer`/`.button-row`、
   保留 `.report` 与 `break-inside`（样式结构断言）。
 
+### 2.22 迭代验证（OPT-17 uv 锁文件 + Docker 分层，2026-11-26）
+
+```text
+docker compose build api（首次）      → 47.6s
+只改源码（依赖层 CACHED）             → 4.9s（要求 < 60s）
+docker compose up -d --build api worker → api healthy / worker healthy
+docker compose exec api uv pip check  → All installed packages are compatible（66 包）
+容器内登录 + GET /api/v1/analyses     → runs=5 demo=3；run_demo_blocked=BLOCKED
+docker compose logs api               → 每行 JSON（api.request 含 status/latency）
+docker compose stop worker            → worker draining → stopped；start 后 healthy
+```
+
+关键断言：
+
+- `uv.lock` 已提交，`uv sync --frozen` 可复现安装；
+- 只改源码的二次构建 4.9s，依赖层未重装（`CACHED`）；
+- 镜像内依赖互相兼容，API 以 JSON 日志运行，worker 健康检查与优雅停机在容器内生效。
+
 ---
 
 ## 3. Definition of Done 对照
