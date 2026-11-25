@@ -27,9 +27,9 @@
 
 ```powershell
 ruff check backend        # All checks passed
-pytest -q                 # 449 passed in ~2 min
-pytest --cov=app          # 后端覆盖率 89%（workers 主循环未覆盖）
-cd frontend; npm test     # 13 passed
+pytest -q                 # 454 passed in ~2.2 min
+pytest --cov=app          # 后端覆盖率 90%（worker/reaper 主循环部分覆盖）
+cd frontend; npm test     # 19 passed
 cd frontend; npm run build# tsc --noEmit + vite build 成功
 ```
 
@@ -101,7 +101,7 @@ verification=PASSED residual=0（15 项检查）
 | 项 | 证据 | 状态 |
 |---|---|---|
 | 先写失败测试并确认 RED | 各阶段实现记录（P1 §20、P5 §23、恢复缺陷复现测试） | ✅ |
-| 最小实现转 GREEN | `pytest` 449 passed；后端覆盖率 89% | ✅ |
+| 最小实现转 GREEN | `pytest` 454 passed；后端覆盖率 90% | ✅ |
 | 回归测试 | 全量 pytest + 前端测试 | ✅ |
 | `ruff check` | All checks passed | ✅ |
 | 前端构建 | `npm run build` 成功 | ✅ |
