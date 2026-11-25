@@ -1,0 +1,147 @@
+# Tally 验收与验证报告
+
+> 版本：v1.0  
+> 日期：2026-11-26  
+> 范围：本地 Docker Compose / 合成数据 / mock LLM 的 MVP  
+> 说明：本报告只记录**实际执行过**的命令与输出；未执行项明确列为限制，不写“应该通过”。
+
+---
+
+## 1. 环境
+
+| 组件 | 实测 |
+|---|---|
+| OS | Windows（本地） |
+| Python | 3.13.5（容器内 3.12 兼容验证） |
+| Node / npm | 20.20.2 / 10.8.2 |
+| PostgreSQL | 16.15（`pgvector/pgvector:pg16`，同一上游镜像） |
+| Docker Desktop | 29.8.0 |
+| LLM | `LLM_PROVIDER=mock`（无 DeepSeek Key） |
+| 数据 | `seed-20261125-r1`，2 租户，52,730 订单 |
+
+---
+
+## 2. 命令与结果
+
+### 2.1 静态检查与测试
+
+```powershell
+ruff check backend        # All checks passed
+pytest -q                 # 446 passed in ~2 min
+cd frontend; npm test     # 13 passed
+cd frontend; npm run build# tsc --noEmit + vite build 成功
+```
+
+### 2.2 数据与 oracle
+
+```powershell
+alembic upgrade head
+python -m app.scripts.seed --reset
+python -m app.scripts.build_golden
+```
+
+```text
+acme-retail: gross=879200000 recognized=842000000 difference=-37200000 residual=0
+  timing -18000000(25) duplicate -6100000(20) refund -9200000(120)
+  fee -3400000(4325) rounding -500000(204)
+globex-demo: gross=38020346 recognized=37871885 difference=-148461 residual=0
+```
+
+### 2.3 评测（`eval/report.md` / `report.json`）
+
+```text
+standard=20/20  attacks=12/12  p95=5218ms  residual=0
+bucket 准确率=100%  claim 可追溯=100%(140)  SQL 成功=60/60  误杀=0
+provider=mock（真实 DeepSeek 成本未实测）
+```
+
+### 2.4 端到端 HTTP（本地进程 + Worker）
+
+```text
+login OK → created run → COMPLETED → verification PASSED residual=0
+claims=7 verified=7 → bridge buckets=5 → report/evidence/catalog 200
+frontend / 与 /analysis/{id} 均 200
+```
+
+### 2.5 Docker Compose 全栈
+
+```text
+docker compose up -d db api worker           → api healthy, worker running
+docker compose --profile seed run --rm seed  → 52,730 单 + oracle 写入成功
+HTTP 冒烟：/healthz、/login、/assets/*.js (text/javascript)、
+          /api/v1/analyses、/report、/evidence、/catalog、/audit、/eval/summary 均正常
+```
+
+### 2.6 真实 SIGKILL 阶段恢复演练
+
+```text
+killed_at_stage=analyze → heartbeat_stale=True → reaper recovered=1
+status_after_reaper=QUEUED (run_requeued 事件=1)
+second worker → COMPLETED, attempt=2, 距 kill 16.0s
+evidence: bridge/control_totals/drill_channel 共 3 条，无重复
+execute stage_completed=1, run_claimed=2
+verification=PASSED residual=0（15 项检查）
+```
+
+演练暴露并修复了 `recover_stale()` 只扫描 `RUNNING` 的缺陷；回归测试
+`test_stale_run_inside_a_stage_is_requeued` 固化。
+
+### 2.7 界面与录屏
+
+- 7 张真实截图：`docs/screenshots/01-login.png` … `07-evaluation.png`
+- 26 秒真实录屏：`docs/screenshots/demo.gif`（1.83 MiB）/ `demo.mp4`（0.63 MiB）
+- 生成脚本：`frontend/scripts/screenshots.mjs`、`frontend/scripts/demo-gif.mjs`、
+  `scripts/demo_media.py`
+
+---
+
+## 3. Definition of Done 对照
+
+| 项 | 证据 | 状态 |
+|---|---|---|
+| 先写失败测试并确认 RED | 各阶段实现记录（P1 §20、P5 §23、恢复缺陷复现测试） | ✅ |
+| 最小实现转 GREEN | `pytest` 446 passed | ✅ |
+| 回归测试 | 全量 pytest + 前端测试 | ✅ |
+| `ruff check` | All checks passed | ✅ |
+| 前端构建 | `npm run build` 成功 | ✅ |
+| PostgreSQL 集成测试 | 真实 PG 16：RLS、队列、恢复、API | ✅ |
+| 安全测试 | 12/12 拦截、0 误杀、PII 列拒绝 | ✅ |
+| 无 PII/密钥进入日志/快照 | 审计与日志字段检查、列权限、报告白名单 | ✅（未做正式输出扫描） |
+| 文档与实现一致 | §20–§24 实现记录 + 本报告 | ✅ |
+| 最终回复包含 TDD 证据 | 历次 TDD Evidence 段落 | ✅ |
+
+---
+
+## 4. 已知限制（不夸大）
+
+1. **真实 DeepSeek 未实测**：本机无 Key；评测与 P95 来自 mock provider，不代表真实模型质量与人民币成本。
+2. **CI 远端未跑**：`.github/workflows/ci.yml` 已提交，本机无法访问 GitHub Actions；本地等价命令已固化。
+3. **安全表述**：只声称“12/12 对抗用例被 AST Guard 拦截 + 数据库层 RLS/只读角色”，不声称绝对安全；未做正式渗透测试。
+4. **审计 PII 扫描**：报告数字走白名单、PII 列无数据库权限，但未实现输出级 PII 正则扫描（Should-have）。
+5. **Docker 镜像源**：本机无法访问 Docker Hub，使用本地已有 `python:3.12-slim` 与 `pgvector/pgvector:pg16` 验证；标准 `docker compose build` 默认 `python:3.13-slim`、`postgres:16`。
+
+---
+
+## 5. 复现入口
+
+```powershell
+# 1. 数据库 + 种子 + oracle
+docker compose up -d db
+$env:PYTHONPATH="backend"
+alembic upgrade head
+python -m app.scripts.seed --reset
+python -m app.scripts.build_golden
+
+# 2. 测试
+ruff check backend
+pytest -q
+cd frontend; npm ci; npm test; npm run build; cd ..
+
+# 3. 评测
+python -m app.scripts.run_eval
+
+# 4. 全栈演示
+docker compose up -d --build db api worker
+docker compose --profile seed run --rm seed
+# http://127.0.0.1:8000  analyst@acme.test / tally-demo-2026
+```
