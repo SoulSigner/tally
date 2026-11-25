@@ -2644,3 +2644,40 @@ GREEN cd frontend; npm test → 11 files / 31 tests passed；npm run build 成�
 **已知限制**：链只防“行级篡改/删除”，整表重建（同一作者重算全链）或尾部截断无法检测，
 生产环境需把最新 hash 锚定到外部存储（本轮未做）；`created_at` 使用应用时钟；
 每条审计一次 advisory lock，极端高并发写审计时是串行点（演示规模可接受）。
+
+### 25.7 OPT-10 结构化 JSON 日志（完成）
+
+**行为**：API 与 worker 的每条日志都是一行 JSON，含
+`ts/level/logger/message/request_id` 与白名单追踪字段（`event/method/path/status_code/
+run_id/tenant_id/actor_id/stage/latency_ms/error_code/worker_id/attempt`）；消息中的
+Bearer token、`sk-` key、JWT、`password=...` 与 PII 先脱敏；任意 `extra`（如 `sql`、
+`result_json`）不会进入日志；异常只写类型 + 脱敏消息，不写 traceback。
+
+**实现**：
+
+| 位置 | 变更 |
+|---|---|
+| `app/core/logging.py` | 新增 `JsonFormatter`、`redact_text()`、`configure_logging()`；白名单追踪字段；uvicorn/fastapi logger 清空自有 handler 并 propagate 到 JSON root |
+| `app/core/request_context.py` | `RequestIdMiddleware` 每次请求写一条 `api.request`（method/path/status_code/latency_ms/request_id），5xx 用 WARNING |
+| `app/workers/analysis_worker.py` | claim/crash/finish 三条结构化日志（run_id/worker_id/stage/latency_ms/error_code），`main()` 改用 `configure_logging()` |
+| `app/workers/reaper.py` | 回收日志结构化 + `main()` 改用 `configure_logging()` |
+| `app/api/server.py`（新增） | ASGI 入口：先 `configure_logging()`，再 `uvicorn.run(..., log_config=None)`，避免 uvicorn 覆盖 JSON handler |
+| `Dockerfile` / `docker-compose.yml` | 容器启动改为 `python -m app.api.server` |
+| `app/domain/pii.py` | 新增 `mask_pii()` 供日志脱敏复用 |
+
+**TDD 证据**：
+
+```text
+RED   pytest backend/tests/unit/test_json_logging.py -q
+      5 failed：formatter 输出空 JSON、不脱敏、unknown extra 未过滤、configure 未安装 handler
+GREEN pytest backend/tests/unit/test_json_logging.py backend/tests/unit/test_pii.py -q → 18 passed
+RED   请求日志用例：caplog 中无 api.request 记录；worker 记录无 run_id
+GREEN pytest backend/tests/integration/test_api.py::test_request_log_carries_the_trace_fields + test_worker.py → 19 passed
+冒烟  PORT=8011 python -m app.api.server → /healthz 200，stdout 全部为 JSON 行；
+      api.request 含 request_id=req-smoke-json、path=/healthz、status_code=200、latency_ms=2
+回归  ruff check backend → All checks passed；pytest -q → 508 passed in 144.48s
+```
+
+**已知限制**：`uvicorn.access` 自身的访问行仍是 uvicorn 格式（作为第二行 coexist），且其
+`request_id` 为 `req_local`（contextvar 已复位）；如需单一访问日志可在 uvicorn 层关闭 access log；
+日志落 stdout 未接入采集/轮转；`latency_ms` 为墙钟毫秒。

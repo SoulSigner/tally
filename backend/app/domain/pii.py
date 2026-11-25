@@ -71,3 +71,11 @@ def pii_kinds(text: str) -> list[str]:
         if match.kind not in kinds:
             kinds.append(match.kind)
     return kinds
+
+
+def mask_pii(text: str) -> str:
+    """Replace every PII value in `text` with its masked sample."""
+    masked = text
+    for match in reversed(scan_pii(text)):
+        masked = f"{masked[: match.start]}{match.masked}{masked[match.end :]}"
+    return masked

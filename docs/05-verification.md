@@ -193,6 +193,29 @@ cd frontend; npm test / npm run build                             → 31 passed 
 - 4 线程并发 12 条追加后整链仍可验证（advisory lock 串行化，无分叉）；
 - 预算拒绝的 run 状态 `BLOCKED`，审计出现 `query.denied` / `decision=DENY` 且带 hash。
 
+### 2.14 迭代验证（OPT-10 结构化 JSON 日志，2026-11-26）
+
+```text
+pytest backend/tests/unit/test_json_logging.py -q              → 7 passed
+pytest backend/tests/unit/test_pii.py -q                       → 12 passed
+pytest backend/tests/integration/test_api.py -q                → 30 passed（含 api.request 日志用例）
+ruff check backend                                             → All checks passed
+pytest -q                                                      → 508 passed (2:24)
+```
+
+真实进程冒烟（`PORT=8011 python -m app.api.server`）：
+
+```json
+{"ts":"...","level":"INFO","logger":"tally.api","message":"api.request","request_id":"req-smoke-json","event":"api.request","method":"GET","path":"/healthz","status_code":200,"latency_ms":2}
+```
+
+关键断言：
+
+- 每条日志为单行 JSON，含 `request_id` 与白名单追踪字段；
+- 消息里的 `Bearer`/`sk-`/JWT/`password=` 与 PII 被替换为掩码，原始值不出现；
+- `extra={"sql": ..., "result_json": ...}` 不会进入日志；
+- 异常只记录 `error.type` 与脱敏消息，无 traceback；5xx 请求日志为 WARNING。
+
 ---
 
 ## 3. Definition of Done 对照

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 
-from app.domain.pii import contains_pii, scan_pii
+from app.domain.pii import contains_pii, mask_pii, scan_pii
 
 
 def test_detects_an_email_address() -> None:
@@ -66,3 +66,18 @@ def test_masked_sample_keeps_ends_only() -> None:
     assert match.masked.startswith("a")
     assert match.masked.endswith("o")
     assert len(match.masked) < len("a@b.co")
+
+
+def test_mask_pii_rewrites_values_in_place() -> None:
+    masked = mask_pii("联系 analyst@acme.test，电话 13800138000。")
+
+    assert "analyst@acme.test" not in masked
+    assert "13800138000" not in masked
+    assert "a***t" in masked
+    assert "1***0" in masked
+
+
+def test_mask_pii_leaves_financial_text_untouched() -> None:
+    text = "成交额 ¥8,792,000.00，期间 2026-10。"
+
+    assert mask_pii(text) == text

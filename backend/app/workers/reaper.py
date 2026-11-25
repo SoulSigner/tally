@@ -9,6 +9,7 @@ import threading
 from typing import Any
 
 from app.config import Settings, get_settings
+from app.core.logging import configure_logging
 from app.services.runs import RunService
 
 logger = logging.getLogger("tally.reaper")
@@ -29,7 +30,10 @@ class Reaper:
     def run_once(self) -> int:
         recovered = self.runs.recover_stale()
         if recovered:
-            logger.warning("requeued %s stale run(s)", recovered)
+            logger.warning(
+                "requeued stale runs",
+                extra={"event": "runs.requeued", "recovered": recovered},
+            )
         return recovered
 
     def run_forever(self, stop_event: threading.Event | None = None) -> None:
@@ -43,10 +47,7 @@ class Reaper:
 
 
 def main() -> int:
-    logging.basicConfig(
-        level=os.environ.get("LOG_LEVEL", "INFO"),
-        format="%(asctime)s %(levelname)s %(name)s %(message)s",
-    )
+    configure_logging(level=os.environ.get("LOG_LEVEL", "INFO"))
     reaper = Reaper()
     stop = threading.Event()
 

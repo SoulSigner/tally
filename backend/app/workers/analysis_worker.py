@@ -6,10 +6,12 @@ import logging
 import os
 import signal
 import threading
+from time import perf_counter
 from typing import Any
 from uuid import uuid4
 
 from app.config import Settings, get_settings
+from app.core.logging import configure_logging
 from app.graph.nodes import StageDependencies
 from app.graph.workflow import build_dependencies, execute_run
 from app.services.runs import RunService
@@ -36,7 +38,16 @@ class AnalysisWorker:
         run = self.runs.claim_next(self.worker_id)
         if run is None:
             return False
-        logger.info("claimed run %s attempt=%s", run.id, run.attempt)
+        started = perf_counter()
+        logger.info(
+            "claimed run",
+            extra={
+                "event": "run.claimed",
+                "run_id": run.id,
+                "worker_id": self.worker_id,
+                "attempt": run.attempt,
+            },
+        )
         keeper = HeartbeatKeeper(
             lambda: self.runs.heartbeat(run.id, self.worker_id),
             self.settings.heartbeat_interval_seconds,
@@ -46,7 +57,17 @@ class AnalysisWorker:
             with keeper:
                 final = execute_run(run, self.deps)
         except Exception:
-            logger.exception("run %s crashed", run.id)
+            logger.exception(
+                "run crashed",
+                extra={
+                    "event": "run.crashed",
+                    "run_id": run.id,
+                    "worker_id": self.worker_id,
+                    "stage": run.current_stage,
+                    "latency_ms": int((perf_counter() - started) * 1000),
+                    "error_code": "WORKER_ERROR",
+                },
+            )
             self.runs.mark_stage_failed(
                 run.id,
                 run.current_stage or "RUNNING",
@@ -56,7 +77,15 @@ class AnalysisWorker:
             )
             return True
         logger.info(
-            "run %s finished with status=%s", run.id, final.get("status", "UNKNOWN")
+            "run finished",
+            extra={
+                "event": "run.finished",
+                "run_id": run.id,
+                "worker_id": self.worker_id,
+                "stage": final.get("last_completed_stage"),
+                "latency_ms": int((perf_counter() - started) * 1000),
+                "error_code": final.get("error_code"),
+            },
         )
         return True
 
@@ -73,10 +102,7 @@ class AnalysisWorker:
 
 
 def main() -> int:
-    logging.basicConfig(
-        level=os.environ.get("LOG_LEVEL", "INFO"),
-        format="%(asctime)s %(levelname)s %(name)s %(message)s",
-    )
+    configure_logging(level=os.environ.get("LOG_LEVEL", "INFO"))
     worker = AnalysisWorker()
     stop = threading.Event()
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import uuid4
@@ -284,6 +285,23 @@ def test_logout_writes_an_audit_event(
 def test_request_id_header_is_echoed(client: TestClient) -> None:
     response = client.get("/healthz", headers={"X-Request-ID": "req-test-123"})
     assert response.headers["X-Request-ID"] == "req-test-123"
+
+
+def test_request_log_carries_the_trace_fields(
+    client: TestClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level(logging.INFO, logger="tally.api"):
+        response = client.get("/healthz", headers={"X-Request-ID": "req-log-1"})
+
+    assert response.status_code == 200
+    records = [record for record in caplog.records if record.getMessage() == "api.request"]
+    assert records, "the API must emit one structured log per request"
+    record = records[-1]
+    assert getattr(record, "request_id", None) == "req-log-1"
+    assert getattr(record, "method", None) == "GET"
+    assert getattr(record, "path", None) == "/healthz"
+    assert getattr(record, "status_code", None) == 200
+    assert getattr(record, "latency_ms", None) >= 0
 
 
 def test_unsafe_request_id_is_replaced(client: TestClient) -> None:
