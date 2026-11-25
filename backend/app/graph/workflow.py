@@ -17,12 +17,14 @@ def build_dependencies(
     evidence: EvidenceService | None = None,
     claims: ClaimService | None = None,
     reports: ReportService | None = None,
+    settings: Any | None = None,
 ) -> StageDependencies:
     return StageDependencies(
         runs=runs,
         evidence=evidence or EvidenceService(),
         claims=claims or ClaimService(),
         reports=reports or ReportService(),
+        settings=settings,
     )
 
 

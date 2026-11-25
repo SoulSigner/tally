@@ -63,6 +63,7 @@ class StageDependencies:
     evidence: EvidenceService = field(default_factory=EvidenceService)
     claims: ClaimService = field(default_factory=ClaimService)
     reports: ReportService = field(default_factory=ReportService)
+    settings: Any | None = None
     catalog: SemanticCatalog | None = None
     llm: LLMProvider | None = None
     compiler: SqlCompiler | None = None
@@ -76,16 +77,35 @@ class StageDependencies:
     report_writer: ReportWriter | None = None
 
     def __post_init__(self) -> None:
+        from app.config import get_settings
+
+        settings = self.settings or get_settings()
+        self.settings = settings
         self.catalog = self.catalog or get_catalog()
-        self.llm = self.llm or build_llm_provider()
+        self.llm = self.llm or build_llm_provider(settings)
         self.compiler = self.compiler or SqlCompiler(self.catalog)
-        self.guard = self.guard or PolicyGuard(self.catalog)
-        self.executor = self.executor or ReaderExecutor()
+        self.guard = self.guard or PolicyGuard(
+            self.catalog,
+            max_cost_units=settings.max_cost_units,
+            max_queries_per_run=settings.max_queries_per_run,
+        )
+        self.executor = self.executor or ReaderExecutor(
+            timeout_ms=settings.query_timeout_ms, max_rows=settings.max_rows
+        )
         self.planner = self.planner or Planner(self.llm, self.catalog)
         self.resolver = self.resolver or CatalogResolver(self.catalog)
-        self.queryspec_agent = self.queryspec_agent or QuerySpecAgent(self.llm)
+        self.queryspec_agent = self.queryspec_agent or QuerySpecAgent(
+            self.llm, max_queries=settings.max_queries_per_run
+        )
         self.analyst = self.analyst or Analyst()
-        self.verifier = self.verifier or Verifier(self.executor, PolicyGuard(self.catalog))
+        self.verifier = self.verifier or Verifier(
+            self.executor,
+            PolicyGuard(
+                self.catalog,
+                max_cost_units=settings.max_cost_units,
+                max_queries_per_run=settings.max_queries_per_run,
+            ),
+        )
         self.report_writer = self.report_writer or ReportWriter(self.llm)
 
 
