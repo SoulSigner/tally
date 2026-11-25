@@ -2306,9 +2306,19 @@ report.read      读取已通过验证的报告
 
 `audit_events` 对 app 角色 append-only（无 UPDATE/DELETE 权限），detail 不写 SQL、密码或 PII。
 
-### 24.3 剩余（P6）
+### 24.3 截图与演示
 
-- 录屏/截图与 5 分钟演示逐条演练；
-- README 截图区、`docs/04` 剩余 `[实测]` 占位符（录屏时长等）；
+- `frontend/scripts/screenshots.mjs`：用本机 Chrome（`playwright-core`，不下载浏览器）
+  自动登录 → 发起对账 → 等待“独立验证通过” → 截取 7 张真实界面图；
+- 产物：`docs/screenshots/01-login.png` … `07-evaluation.png`，README 已嵌入；
+- 截图过程同时暴露并修复了一个真实缺陷：Windows 注册表把 `.js` 映射为 `text/plain`，
+  导致 Starlette `StaticFiles` 返回的 ES module 被浏览器拒绝执行。
+  现在 `app/main.py` 显式注册 `.js/.css/.json/.svg` 等 MIME 类型，并有集成测试断言
+  `/assets/*.js` 的 `Content-Type` 包含 `javascript`。
+
+### 24.4 剩余（P6）
+
+- 5 分钟演示录屏与逐条演练；
+- `docs/04` 剩余 `[实测]` 占位符（录屏时长等）；
 - 真实 DeepSeek Key 下的评测与成本回填；
 - GitHub Actions 远端首跑（本机无法验证远端）。

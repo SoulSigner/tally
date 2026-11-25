@@ -1,4 +1,4 @@
-﻿# Tally
+# Tally
 
 收入对账与指标口径治理 Agent。财务确认收入与订单系统成交额对不上时，Tally 用**结构化 QuerySpec + 确定性 SQL 编译 + AST 策略门 + 只读角色/RLS + 独立 Verifier**，把差异拆成 5 类可复算的 bucket，并给出每个数字都能追溯到 SQL、快照和结果哈希的报告。
 
@@ -138,6 +138,22 @@ python -m app.scripts.run_eval
 > 以上为 `LLM_PROVIDER=mock` 的确定性链路结果（本地 PostgreSQL 16）。真实 DeepSeek 的延迟、token
 > 成本与模型质量必须配置 Key 后重新评测，不能把 mock 数字当作真实模型成绩。完整报告见
 > `eval/report.md`，原始数据见 `eval/report.json`。
+
+## 界面截图（真实运行）
+
+截图由 `frontend/scripts/screenshots.mjs` 自动登录、发起对账并等待 `独立验证通过` 后截取。
+
+| 登录 | 分析工作台 |
+|---|---|
+| ![登录页](docs/screenshots/01-login.png) | ![分析工作台](docs/screenshots/03-analysis.png) |
+
+| 对账报告 | 查询证据 |
+|---|---|
+| ![对账报告](docs/screenshots/04-report.png) | ![查询证据](docs/screenshots/05-evidence.png) |
+
+| 治理中心（含审计） | 评测面板 |
+|---|---|
+| ![治理中心](docs/screenshots/06-governance.png) | ![评测面板](docs/screenshots/07-evaluation.png) |
 
 ## 演示账号（本地合成数据）
 

@@ -16,11 +16,14 @@ COPY backend/app ./backend/app
 COPY alembic ./alembic
 COPY alembic.ini ./
 COPY eval ./eval
-COPY frontend/dist ./frontend/dist
 
 RUN pip install --index-url "${PIP_INDEX_URL}" . \
     && useradd --create-home --shell /usr/sbin/nologin tally \
     && chown -R tally:tally /app
+
+# Frontend assets are copied after the dependency layer so UI-only rebuilds are
+# fast and do not reinstall Python packages.
+COPY frontend/dist ./frontend/dist
 USER tally
 
 EXPOSE 8000

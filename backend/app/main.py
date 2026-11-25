@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import mimetypes
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
@@ -14,6 +15,20 @@ from app.core.request_context import RequestIdMiddleware
 
 FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 RESERVED_PREFIXES = ("api/", "healthz", "readyz", "docs", "openapi.json", "redoc")
+
+# Windows maps .js to text/plain in the registry, which makes browsers reject
+# ES module scripts served by Starlette's StaticFiles. Pin the asset MIME types.
+for _suffix, _mime in (
+    (".js", "text/javascript"),
+    (".mjs", "text/javascript"),
+    (".css", "text/css"),
+    (".json", "application/json"),
+    (".svg", "image/svg+xml"),
+    (".png", "image/png"),
+    (".webp", "image/webp"),
+    (".woff2", "font/woff2"),
+):
+    mimetypes.add_type(_mime, _suffix)
 
 
 def _mount_frontend(app: FastAPI) -> None:

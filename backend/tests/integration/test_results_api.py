@@ -159,6 +159,20 @@ def test_cross_tenant_results_are_forbidden(
     )
 
 
+def test_frontend_assets_are_served_with_javascript_mime(
+    client: TestClient,
+) -> None:
+    from pathlib import Path
+
+    assets = Path(__file__).resolve().parents[3] / "frontend" / "dist" / "assets"
+    javascript = sorted(assets.glob("*.js")) if assets.is_dir() else []
+    if not javascript:
+        pytest.skip("frontend/dist is not built")
+    response = client.get(f"/assets/{javascript[0].name}")
+    assert response.status_code == 200
+    assert "javascript" in response.headers["content-type"]
+
+
 def test_catalog_metrics_are_available_to_authenticated_users(
     client: TestClient, analyst_headers: dict[str, str]
 ) -> None:
