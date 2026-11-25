@@ -7,7 +7,7 @@ stage-level recovery possible without a LangGraph checkpointer.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from hashlib import sha256
@@ -107,6 +107,17 @@ class RunEventRecord:
     duration_ms: int | None
     payload: dict[str, Any]
     created_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class PurgeReport:
+    idempotency_keys: int = 0
+    runs: int = 0
+    events: int = 0
+    evidence: int = 0
+    claims: int = 0
+    reports: int = 0
+    dry_run: bool = False
 
 
 def _to_run(row: Mapping[str, Any]) -> RunRecord:
@@ -592,6 +603,90 @@ class RunService:
                 ),
                 {"plan": canonical_json(dict(plan)), "run_id": run_id},
             )
+
+    # -------------------------------------------------------------- retention
+    DEPENDENT_TABLES: tuple[str, ...] = ("reports", "claims", "query_evidence", "run_events")
+
+    def _dependent_counts(
+        self, session: Session, run_ids: Sequence[str]
+    ) -> dict[str, int]:
+        if not run_ids:
+            return dict.fromkeys(self.DEPENDENT_TABLES, 0)
+        counts: dict[str, int] = {}
+        for table in self.DEPENDENT_TABLES:
+            counts[table] = int(
+                session.execute(
+                    text(f"SELECT COUNT(*) FROM platform.{table} WHERE run_id = ANY(:run_ids)"),
+                    {"run_ids": list(run_ids)},
+                ).scalar_one()
+            )
+        return counts
+
+    def _expired_run_ids(self, session: Session, retention_days: int) -> list[str]:
+        rows = session.execute(
+            text(
+                "SELECT id FROM platform.analysis_runs"
+                " WHERE status = ANY(:terminal_statuses)"
+                "   AND updated_at < now() - make_interval(days => :days)"
+                "   AND id NOT IN ("
+                "     SELECT parent_run_id FROM platform.analysis_runs"
+                "     WHERE parent_run_id IS NOT NULL"
+                "   )"
+                " FOR UPDATE SKIP LOCKED"
+            ),
+            {"terminal_statuses": sorted(TERMINAL_STATUSES), "days": retention_days},
+        ).scalars().all()
+        return [str(run_id) for run_id in rows]
+
+    def purge_expired(self, *, retention_days: int = 30, dry_run: bool = False) -> PurgeReport:
+        """Delete terminal runs and idempotency keys older than `retention_days`.
+
+        In-progress runs, runs with a child run and audit rows are never removed.
+        """
+        if retention_days < 1:
+            raise ValueError("retention_days must be at least 1")
+        with session_scope() as session:
+            run_ids = self._expired_run_ids(session, retention_days)
+            key_clause = "created_at < now() - make_interval(days => :days)"
+            key_params: dict[str, Any] = {"days": retention_days}
+            if run_ids:
+                key_clause += " OR run_id = ANY(:run_ids)"
+                key_params["run_ids"] = run_ids
+            key_count = int(
+                session.execute(
+                    text(f"SELECT COUNT(*) FROM platform.idempotency_keys WHERE {key_clause}"),
+                    key_params,
+                ).scalar_one()
+            )
+            dependent = self._dependent_counts(session, run_ids)
+            report = PurgeReport(
+                idempotency_keys=key_count,
+                runs=len(run_ids),
+                events=dependent.get("run_events", 0),
+                evidence=dependent.get("query_evidence", 0),
+                claims=dependent.get("claims", 0),
+                reports=dependent.get("reports", 0),
+                dry_run=dry_run,
+            )
+            if dry_run or not run_ids and key_count == 0:
+                return report
+
+            for table in self.DEPENDENT_TABLES:
+                if run_ids:
+                    session.execute(
+                        text(f"DELETE FROM platform.{table} WHERE run_id = ANY(:run_ids)"),
+                        {"run_ids": run_ids},
+                    )
+            session.execute(
+                text(f"DELETE FROM platform.idempotency_keys WHERE {key_clause}"),
+                key_params,
+            )
+            if run_ids:
+                session.execute(
+                    text("DELETE FROM platform.analysis_runs WHERE id = ANY(:run_ids)"),
+                    {"run_ids": run_ids},
+                )
+        return report
 
     # -------------------------------------------------------------- recovery
     def recover_stale(

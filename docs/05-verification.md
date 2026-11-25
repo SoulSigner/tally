@@ -233,6 +233,21 @@ pytest -q                                                     → 518 passed (2:
 - 创建 run 第 3 次（limit=2 测试配置）429，并写 `security.rate_limited` / `DENY` 审计；
 - 限流器状态在测试间重置（autouse fixture），避免限流污染无关用例。
 
+### 2.16 迭代验证（OPT-14 幂等键 / 运行记录 TTL，2026-11-26）
+
+```text
+pytest backend/tests/integration/test_purge.py -q   → 6 passed
+ruff check backend                                  → All checks passed
+pytest -q                                           → 524 passed (2:25)
+```
+
+关键断言：
+
+- `--dry-run` 计数正确且不删除；真实清理只删除“终态且 `updated_at` 超过窗口”的 run；
+- 进行中的 run、近期 run、有子 run 的父 run 均保留；
+- 被删 run 的 `audit_events` 仍在（审计不随业务数据删除）；
+- 过期幂等键被清理；CLI 只打印计数摘要，不打印 run id。
+
 ---
 
 ## 3. Definition of Done 对照

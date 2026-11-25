@@ -738,6 +738,11 @@ GRANT SELECT ON analytics.reconciliation_rules TO tally_app;
 REVOKE UPDATE, DELETE ON platform.audit_events FROM tally_app;
 GRANT INSERT, SELECT ON platform.audit_events TO tally_app;
 
+-- 0006 / 0009：派生表允许删除（保留策略）；审计仍不可删
+GRANT DELETE ON platform.claims TO tally_app;
+GRANT DELETE ON platform.reports, platform.query_evidence, platform.run_events,
+  platform.idempotency_keys, platform.analysis_runs TO tally_app;
+
 REVOKE ALL ON SCHEMA platform FROM tally_reader;
 ```
 
@@ -2713,3 +2718,38 @@ GREEN pytest backend/tests/integration/test_rate_limit_integration.py -q → 4 p
 
 **已知限制**：进程内计数（单实例演示；多实例需共享存储，见 Q3）；重启即清零；
 `X-Forwarded-For` 未解析（本地演示无反向代理）；限流事件审计只记录 scope，不记录 email/问题内容。
+
+### 25.9 OPT-14 幂等键 / 运行记录 TTL（完成）
+
+**行为**：`python -m app.scripts.purge_old_runs --days N [--dry-run]` 删除超过 N 天的
+**终态** run 及其派生数据（events/evidence/claims/reports）与过期幂等键；进行中的 run、
+仍有子 run 的父 run、`audit_events` 一律保留。
+
+**实现**：
+
+| 位置 | 变更 |
+|---|---|
+| `app/services/runs.py` | 新增 `PurgeReport` 与 `purge_expired(retention_days, dry_run)`：`FOR UPDATE SKIP LOCKED` 选出过期终态 run，排除有子 run 的父 run；先删派生表再删 run；幂等键按 `created_at` 或指向待删 run 清理 |
+| `app/scripts/purge_old_runs.py` | CLI：`--days`（默认 30）、`--dry-run`，打印计数摘要（不打印 run id） |
+| `alembic/versions/0009_retention_delete.py` | 给 `tally_app` 补 `DELETE` 授权（reports/query_evidence/run_events/idempotency_keys/analysis_runs），审计表仍无删除权限 |
+
+**TDD 证据**：
+
+```text
+RED   pytest backend/tests/integration/test_purge.py -q
+      4 failed：dry-run 计数为 0、真删删除 0 行、审计/幂等键未按预期清理
+      （首次运行还暴露权限缺口：permission denied for table reports）
+GREEN pytest backend/tests/integration/test_purge.py -q → 6 passed
+回归  ruff check backend → All checks passed；pytest -q → 524 passed in 145.43s
+```
+
+**测试覆盖**：
+
+- dry-run 只报告不删除；真实清理只删“终态 + 超过窗口”；
+- 进行中的 run、近期终态 run 保留；
+- 有子 run 的父 run 保留（self-FK 不被破坏）；
+- 被删 run 的审计仍存在（合规数据不随业务数据删除）；
+- 只清过期幂等键；CLI 输出为计数摘要。
+
+**已知限制**：按 `updated_at` 判断年龄（长期排队但从未更新的 run 不会被删——它是非终态，本就不删）；
+清理是单事务，极端大表会长时间持锁，生产应分批；没有定时调度（由运维 cron/手动执行）。
