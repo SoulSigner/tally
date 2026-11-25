@@ -2785,3 +2785,36 @@ GREEN pytest backend/tests/integration/test_worker.py -q → 12 passed
 
 **已知限制**：退避只作用于“心跳过期回收”，节点内异常仍是立即终态；
 退避表是 2 的幂而非 5/30/120 的固定档位（等价的指数曲线，文档已说明）。
+
+### 25.11 OPT-18 Worker 健康检查与优雅停机（完成）
+
+**行为**：worker 每轮循环刷新 `platform.app_meta.worker_last_poll`；
+`python -m app.workers.healthcheck` 在“DB 可连 +（轮询标记新鲜 或 有正在执行的持锁 run）”时退出 0，
+否则退出 1；收到 SIGTERM 时停止领取新 run，日志打印 `worker draining`，当前 run 跑完后退出；
+Docker `stop_grace_period: 65s` 到点强杀后由 reaper 按阶段恢复。
+
+**实现**：
+
+| 位置 | 变更 |
+|---|---|
+| `app/workers/health.py` | `record_worker_poll()`（app_meta upsert）、`check()`（DB + 标记年龄 + 活跃 run 心跳）、`main()` |
+| `app/workers/healthcheck.py` | Docker healthcheck 入口（`python -m app.workers.healthcheck`） |
+| `app/workers/analysis_worker.py` | 每轮写 poll 标记（DB 抖动只告警不退出）；退出前 `worker draining` 日志 |
+| `docker-compose.yml` | worker 增加 healthcheck（30s/10s/3 次）与 `stop_grace_period: 65s` |
+
+**TDD 证据**：
+
+```text
+RED   pytest backend/tests/integration/test_worker_health.py -q（health 为 stub、worker 未写标记）
+      6 failed：缺标记仍 healthy、旧标记仍 healthy、CLI 不返回 1、无 draining 日志
+GREEN pytest backend/tests/integration/test_worker_health.py -q → 8 passed
+回归  ruff check backend → All checks passed；pytest -q → 537 passed
+```
+
+**测试覆盖**：新鲜标记 healthy；无标记且无活跃 run unhealthy；5 分钟前标记 + 上限 60s unhealthy；
+执行中的 run（心跳新鲜）在无标记时也算 healthy；CLI 0/1 退出码；空闲循环持续刷新标记；
+收到 stop 后打印 `worker draining`。
+
+**已知限制**：健康检查以“进程在轮询或有活跃 run”为准，不检测线程死锁；
+停机没有进程内硬超时（交给 Docker 的 `stop_grace_period`）；poll 标记是全局单键，
+多 worker 时只保留最后一个写入者（演示单 worker 足够）。

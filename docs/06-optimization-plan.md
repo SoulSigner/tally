@@ -304,7 +304,7 @@ OPT-01 心跳续期
 | OPT-15 | 报告 PDF 导出 | P2 | 未开始 |
 | OPT-16 | 可访问性与错误边界 | P2 | 未开始 |
 | OPT-17 | uv 锁文件 + Docker 分层 | P1 | 未开始 |
-| OPT-18 | Worker healthcheck/优雅停机 | P2 | 未开始 |
+| OPT-18 | Worker healthcheck/优雅停机 | P2 | **完成**（2026-11-26，见 docs/03 §25.11） |
 | OPT-19 | mypy + OpenAPI 类型生成 | P2 | 未开始 |
 | OPT-20 | 测试覆盖补齐 | P2 | 未开始 |
 
@@ -325,3 +325,4 @@ OPT-01 心跳续期
 | 2026-11-26 | v0.9 | OPT-07 完成（进程内滑动窗口限流 + `Retry-After` + 限流审计；分页游标改复合键防跳行），回归 `pytest -q` 518 passed、`ruff` 通过 |
 | 2026-11-26 | v0.10 | OPT-14 完成（`purge_old_runs` 保留策略 + 0009 删除授权，审计与进行中 run 不动），回归 `pytest -q` 524 passed、`ruff` 通过 |
 | 2026-11-26 | v0.11 | OPT-11 完成（回收退避 5→10→20…封顶 120s + 退避事件/审计），回归 `pytest -q` 529 passed、`ruff` 通过 |
+| 2026-11-26 | v0.12 | OPT-18 完成（poll 标记 + healthcheck CLI + draining 日志 + compose 健康检查/停机宽限），回归 `pytest -q` 537 passed、`ruff` 通过 |

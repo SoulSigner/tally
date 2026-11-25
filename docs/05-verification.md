@@ -264,6 +264,20 @@ pytest -q                                                     → 529 passed (2:
 - 到 `MAX_ATTEMPTS` 仍转 `FAILED/MAX_ATTEMPTS`；
 - 退避封顶 120s，`RETRY_BACKOFF_MAX_SECONDS < RETRY_BACKOFF_SECONDS` 启动即校验失败。
 
+### 2.18 迭代验证（OPT-18 Worker 健康检查与优雅停机，2026-11-26）
+
+```text
+pytest backend/tests/integration/test_worker_health.py -q   → 8 passed
+ruff check backend                                          → All checks passed
+pytest -q                                                   → 537 passed (2:25)
+```
+
+关键断言：
+
+- 每轮循环写 `worker_last_poll`，`python -m app.workers.healthcheck` 健康时退出 0、不健康退出 1；
+- 无标记但存在“持锁且心跳新鲜”的 run 时仍判健康（长阶段不会被误杀）；
+- 停止事件后打印 `worker draining`；compose 的 `stop_grace_period` 覆盖超时强杀路径。
+
 ---
 
 ## 3. Definition of Done 对照

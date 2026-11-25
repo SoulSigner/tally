@@ -15,6 +15,7 @@ from app.core.logging import configure_logging
 from app.graph.nodes import StageDependencies
 from app.graph.workflow import build_dependencies, execute_run
 from app.services.runs import RunService
+from app.workers.health import record_worker_poll
 from app.workers.heartbeat import HeartbeatKeeper
 
 logger = logging.getLogger("tally.worker")
@@ -96,9 +97,21 @@ class AnalysisWorker:
             try:
                 worked = self.run_once()
             except Exception:
-                logger.exception("worker loop error")
+                logger.exception("worker loop error", extra={"worker_id": self.worker_id})
+            self._record_poll()
             if not worked:
                 stop.wait(self.settings.worker_poll_seconds)
+        logger.info("worker draining", extra={"event": "worker.draining", "worker_id": self.worker_id})
+
+    def _record_poll(self) -> None:
+        """Refresh the liveness marker; a DB hiccup must not kill the loop."""
+        try:
+            record_worker_poll(self.worker_id)
+        except Exception:
+            logger.warning(
+                "could not record the worker poll marker",
+                extra={"event": "worker.poll_failed", "worker_id": self.worker_id},
+            )
 
 
 def main() -> int:
