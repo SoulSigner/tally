@@ -278,6 +278,19 @@ pytest -q                                                   → 537 passed (2:25
 - 无标记但存在“持锁且心跳新鲜”的 run 时仍判健康（长阶段不会被误杀）；
 - 停止事件后打印 `worker draining`；compose 的 `stop_grace_period` 覆盖超时强杀路径。
 
+### 2.19 迭代验证（OPT-16 可访问性与错误边界，2026-11-26）
+
+```text
+cd frontend; npm test    → Test Files 12 passed, Tests 36 passed
+cd frontend; npm run build → 成功（dist JS 382.79 kB）
+```
+
+关键断言：
+
+- 页面渲染抛错时出现 `role="alert"` 的恢复面板（不是白屏），`重试` 可恢复子组件，`返回分析页` 指向 `/analysis`；
+- 证据抽屉打开后焦点在 dialog 内；Tab 不逃出 dialog；Esc 关闭后焦点回到触发按钮；
+- 登录后 shell 渲染 `跳到主要内容` 链接且 `<main id="main-content">` 存在。
+
 ---
 
 ## 3. Definition of Done 对照

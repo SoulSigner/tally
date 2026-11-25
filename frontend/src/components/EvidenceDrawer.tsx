@@ -1,8 +1,9 @@
 import { X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { api } from "../api/client";
 import type { EvidencePayload } from "../api/types";
+import { useFocusTrap } from "../hooks/useFocusTrap";
 import StateView from "./StateView";
 
 interface EvidenceDrawerProps {
@@ -15,6 +16,8 @@ export default function EvidenceDrawer({ runId, queryKey, onClose }: EvidenceDra
   const [evidence, setEvidence] = useState<EvidencePayload | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const drawerRef = useRef<HTMLElement | null>(null);
+  useFocusTrap(drawerRef, Boolean(queryKey));
 
   useEffect(() => {
     if (!queryKey) {
@@ -60,7 +63,14 @@ export default function EvidenceDrawer({ runId, queryKey, onClose }: EvidenceDra
   }
 
   return (
-    <aside className="drawer" role="dialog" aria-modal="true" aria-label={`查询证据 ${queryKey}`}>
+    <aside
+      ref={drawerRef}
+      tabIndex={-1}
+      className="drawer"
+      role="dialog"
+      aria-modal="true"
+      aria-label={`查询证据 ${queryKey}`}
+    >
       <header className="drawer__header">
         <div>
           <h2>查询证据</h2>

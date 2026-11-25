@@ -1242,3 +1242,28 @@ button {
 .run-summary__demo a {
   color: var(--blue);
 }
+
+/* ------------------------------------------------------- keyboard access */
+
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  z-index: 100;
+  padding: 10px 16px;
+  background: var(--surface);
+  border: 1px solid var(--blue);
+  border-radius: 0 0 8px 0;
+  color: var(--blue);
+  font-weight: 600;
+}
+
+.skip-link:focus-visible {
+  left: 0;
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+
+.page:focus {
+  outline: none;
+}

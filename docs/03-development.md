@@ -2818,3 +2818,33 @@ GREEN pytest backend/tests/integration/test_worker_health.py -q → 8 passed
 **已知限制**：健康检查以“进程在轮询或有活跃 run”为准，不检测线程死锁；
 停机没有进程内硬超时（交给 Docker 的 `stop_grace_period`）；poll 标记是全局单键，
 多 worker 时只保留最后一个写入者（演示单 worker 足够）。
+
+### 25.12 OPT-16 可访问性与错误边界（完成）
+
+**行为**：键盘可完成主流程——`Skip link` 跳到主内容、证据抽屉打开后焦点进入并限制 Tab、
+Esc 关闭后焦点归还触发按钮；任意页面渲染异常由 `ErrorBoundary` 兜住（不白屏），
+提供“重试 / 返回分析页”。
+
+**实现**：
+
+| 位置 | 变更 |
+|---|---|
+| `frontend/src/components/ErrorBoundary.tsx` | class 组件：`getDerivedStateFromError` + 重试按钮 + 返回分析页链接；`role="alert"`，不渲染 stack/payload |
+| `frontend/src/App.tsx` | `Routes` 外包 `ErrorBoundary` |
+| `frontend/src/hooks/useFocusTrap.ts` | 打开时聚焦首个可聚焦元素、Tab/Shift+Tab 循环、卸载时还原触发元素焦点 |
+| `frontend/src/components/EvidenceDrawer.tsx` | `ref` + `tabIndex=-1` + `useFocusTrap`（Esc 关闭保留） |
+| `frontend/src/components/AppShell.tsx` | `Skip link`（`#main-content`）+ `<main id="main-content" tabIndex={-1}>` |
+| `frontend/src/styles/global.css` | `.skip-link` 仅聚焦时可见 |
+
+**TDD 证据**：
+
+```text
+RED   cd frontend; npm test
+      5 failed（ErrorBoundary 无兜底、抽屉不聚焦/不还原、页面无 skip link）
+GREEN cd frontend; npm test → 12 files / 36 tests passed
+GREEN cd frontend; npm run build → tsc --noEmit + vite build 成功（JS 382.79 kB）
+```
+
+**已知限制**：未做 Lighthouse 全量审计（无浏览器容器），只覆盖键盘/焦点断言；
+抽屉焦点陷阱不处理 iframe/Shadow DOM；`ErrorBoundary` 只捕获渲染期异常，
+事件处理器与异步错误仍走各自错误态。

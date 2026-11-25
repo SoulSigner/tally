@@ -109,5 +109,8 @@ describe("deep link restoration", () => {
       expect(screen.getByTestId("location")).toHaveTextContent("/analysis/run_7"),
     );
     expect(screen.getByText(/深链恢复的对账/)).toBeInTheDocument();
+    const skipLink = screen.getByRole("link", { name: "跳到主要内容" });
+    expect(skipLink).toHaveAttribute("href", "#main-content");
+    expect(screen.getByRole("main")).toHaveAttribute("id", "main-content");
   });
 });

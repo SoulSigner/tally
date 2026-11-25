@@ -31,6 +31,9 @@ export default function AppShell() {
 
   return (
     <div className="app-shell">
+      <a className="skip-link" href="#main-content">
+        跳到主要内容
+      </a>
       <header className="topbar">
         <div className="topbar__brand">
           <span className="brand-mark" aria-hidden="true">
@@ -63,7 +66,7 @@ export default function AppShell() {
           </button>
         </div>
       </header>
-      <main className="page">
+      <main id="main-content" className="page" tabIndex={-1}>
         <Outlet />
       </main>
       <footer className="page-footer">

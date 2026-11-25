@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { api } from "../api/client";
@@ -21,6 +22,22 @@ const EVIDENCE = {
   latency_ms: 42,
   row_count: 1,
 };
+
+function Harness() {
+  const [queryKey, setQueryKey] = useState<string | null>(null);
+  return (
+    <div>
+      <button type="button" onClick={() => setQueryKey("control_totals")}>
+        打开证据
+      </button>
+      <EvidenceDrawer
+        runId="run_1"
+        queryKey={queryKey}
+        onClose={() => setQueryKey(null)}
+      />
+    </div>
+  );
+}
 
 describe("EvidenceDrawer", () => {
   it("renders nothing without a selected query", () => {
@@ -46,5 +63,34 @@ describe("EvidenceDrawer", () => {
     await screen.findByRole("dialog");
     fireEvent.click(screen.getByRole("button", { name: "关闭证据" }));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("moves focus into the dialog when it opens", async () => {
+    vi.spyOn(api, "getEvidence").mockResolvedValue(EVIDENCE);
+    render(<Harness />);
+
+    fireEvent.click(screen.getByRole("button", { name: "打开证据" }));
+    const dialog = await screen.findByRole("dialog");
+
+    expect(dialog).toContainElement(document.activeElement as HTMLElement);
+  });
+
+  it("keeps Tab inside the dialog and restores focus on close", async () => {
+    vi.spyOn(api, "getEvidence").mockResolvedValue(EVIDENCE);
+    render(<Harness />);
+    const trigger = screen.getByRole("button", { name: "打开证据" });
+    trigger.focus();
+
+    fireEvent.click(trigger);
+    const dialog = await screen.findByRole("dialog");
+    const closeButton = screen.getByRole("button", { name: "关闭证据" });
+    closeButton.focus();
+
+    fireEvent.keyDown(document, { key: "Tab" });
+    expect(dialog).toContainElement(document.activeElement as HTMLElement);
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(document.activeElement).toBe(trigger);
   });
 });
