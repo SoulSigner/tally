@@ -2356,3 +2356,7 @@ verification=PASSED, residual=0, 15 项检查
 
 > 这是阶段级恢复：不是节点内部任意位置恢复。节点通过 `query_evidence(run_id, query_key)`
 > 幂等复用产物，因此重跑不会重复写入 evidence。
+
+- **演示录屏**：`frontend/scripts/demo-gif.mjs` 用 CDP `Page.startScreencast` 抓帧（带时间戳），
+  `scripts/demo_media.py` 用 ffmpeg 编码为 `docs/screenshots/demo.mp4`（0.63 MiB）与
+  `docs/screenshots/demo.gif`（1.83 MiB，26 秒）；README 已嵌入 GIF。
