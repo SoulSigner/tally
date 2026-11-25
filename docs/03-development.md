@@ -2310,6 +2310,9 @@ report.read      读取已通过验证的报告
 
 - `frontend/scripts/screenshots.mjs`：用本机 Chrome（`playwright-core`，不下载浏览器）
   自动登录 → 发起对账 → 等待“独立验证通过” → 截取 7 张真实界面图；
+- **评测面板接入真实数据**：`GET /api/v1/eval/summary`（admin / `platform:eval`）
+  读取 `eval/report.json`，面板展示完成率、bucket 准确率、拦截 12/12、P95、逐条对抗结果与失败案例；
+  无报告时回退空状态与验收目标，不填示例数字。
 - 产物：`docs/screenshots/01-login.png` … `07-evaluation.png`，README 已嵌入；
 - 截图过程同时暴露并修复了一个真实缺陷：Windows 注册表把 `.js` 映射为 `text/plain`，
   导致 Starlette `StaticFiles` 返回的 ES module 被浏览器拒绝执行。

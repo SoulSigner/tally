@@ -183,3 +183,31 @@ export interface AuditListResponse {
   events: AuditEvent[];
   next_before_id: number | null;
 }
+
+export interface EvalCase {
+  id: string;
+  kind: string;
+  status?: string;
+  latency_ms?: number;
+  passed: boolean;
+  failures: string[];
+}
+
+export interface EvalAttackCase {
+  name: string;
+  expected: string;
+  actual: string | null;
+  intercepted: boolean;
+}
+
+export interface EvalSummary {
+  available: boolean;
+  generated_at: string | null;
+  provider: string | null;
+  dataset: { rule_version?: string; data_version?: string } | null;
+  metrics: Record<string, number> | null;
+  standard: { total: number | null; passed: number | null } | null;
+  attacks: { total: number | null; intercepted: number | null; cases: EvalAttackCase[] } | null;
+  false_positives: { query_key: string; allowed: boolean; reason: string | null }[];
+  failures: EvalCase[];
+}

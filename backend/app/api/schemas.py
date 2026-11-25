@@ -186,3 +186,25 @@ class AuditEventPayload(BaseModel):
 class AuditListResponse(BaseModel):
     events: list[AuditEventPayload]
     next_before_id: int | None = None
+
+class EvalStandardSummary(BaseModel):
+    total: int | None = None
+    passed: int | None = None
+
+
+class EvalAttackSummary(BaseModel):
+    total: int | None = None
+    intercepted: int | None = None
+    cases: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class EvalSummaryResponse(BaseModel):
+    available: bool
+    generated_at: str | None = None
+    provider: str | None = None
+    dataset: dict[str, Any] | None = None
+    metrics: dict[str, float | int] | None = None
+    standard: EvalStandardSummary | None = None
+    attacks: EvalAttackSummary | None = None
+    false_positives: list[dict[str, Any]] = Field(default_factory=list)
+    failures: list[dict[str, Any]] = Field(default_factory=list)

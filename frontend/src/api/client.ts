@@ -1,6 +1,7 @@
 import type {
   AuditListResponse,
   CatalogPayload,
+  EvalSummary,
   EvidencePayload,
   LoginResponse,
   ReportPayload,
@@ -110,5 +111,8 @@ export const api = {
   },
   getAudit(limit = 20): Promise<AuditListResponse> {
     return request<AuditListResponse>(`/audit?limit=${limit}`);
+  },
+  getEvalSummary(): Promise<EvalSummary> {
+    return request<EvalSummary>("/eval/summary");
   },
 };

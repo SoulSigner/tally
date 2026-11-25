@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Capture real screenshots of the running console for README / portfolio.
  *
  * Usage (from frontend/):
@@ -118,7 +118,7 @@ async function main() {
 
   await step("evaluation", async () => {
     await page.getByRole("link", { name: "评测面板" }).click();
-    await page.getByText("评测结果尚未生成").waitFor({ state: "visible" });
+    await page.getByText("指标对照").waitFor({ state: "visible" });
     await page.screenshot({ path: path.join(OUT, "07-evaluation.png"), fullPage: true });
   });
 }

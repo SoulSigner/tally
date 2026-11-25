@@ -138,6 +138,7 @@ python -m app.scripts.run_eval
 > 以上为 `LLM_PROVIDER=mock` 的确定性链路结果（本地 PostgreSQL 16）。真实 DeepSeek 的延迟、token
 > 成本与模型质量必须配置 Key 后重新评测，不能把 mock 数字当作真实模型成绩。完整报告见
 > `eval/report.md`，原始数据见 `eval/report.json`。
+> 评测面板通过 `GET /api/v1/eval/summary`（admin / `platform:eval`）读取该 JSON，页面不使用示例数字。
 
 ## 界面截图（真实运行）
 
