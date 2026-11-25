@@ -5,12 +5,14 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../api/client";
 import { TERMINAL_STATUSES, type Claim, type RunDetail } from "../api/types";
 import BridgeTable from "../components/BridgeTable";
+import ClarificationPanel from "../components/ClarificationPanel";
 import CompositionPanel from "../components/CompositionPanel";
 import DrilldownPanel from "../components/DrilldownPanel";
 import EvidenceDrawer from "../components/EvidenceDrawer";
 import KpiStrip from "../components/KpiStrip";
 import ReportPanel from "../components/ReportPanel";
 import RunHistory from "../components/RunHistory";
+import RunRelations from "../components/RunRelations";
 import RunTimeline from "../components/RunTimeline";
 import StateView from "../components/StateView";
 import VerificationBadge from "../components/VerificationBadge";
@@ -269,6 +271,15 @@ export default function AnalysisPage() {
           </section>
 
           <TerminalState detail={detail} />
+          {detail.run.status === "NEEDS_CLARIFICATION" && (
+            <ClarificationPanel run={detail.run} />
+          )}
+          <RunRelations
+            run={detail.run}
+            childRuns={history.runs.filter(
+              (candidate) => candidate.parent_run_id === detail.run.id,
+            )}
+          />
           <RunTimeline run={detail.run} events={detail.events} />
           <KpiStrip
             kpis={detail.kpis}

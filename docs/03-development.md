@@ -2960,3 +2960,35 @@ docker compose stop worker                           → worker draining → sto
 **已知限制**：镜像默认 `python:3.13-slim`，本机无外网镜像源时需 `TALLY_PYTHON_IMAGE` 覆盖（Python 3.12 兼容）；
 `uv` 版本固定在 Dockerfile（0.13.7）；前端仍由宿主机构建，镜像不含 Node；
 `uv.lock` 由单一平台生成，跨平台 wheel 解析未逐一验证。
+
+### 25.16 OPT-12 澄清流程 UI 闭环（完成）
+
+**行为**：`NEEDS_CLARIFICATION` 的 run 详情出现“需要补充信息”表单，展示后端给出的澄清问题；
+提交后创建**子 run**（`parent_run_id` + `clarification`），跳转到子 run 并从头执行；
+详情展示父子关系链接。演示数据用 OPT-05 的 `run_demo_clarification`，不执行任何攻击/脏数据。
+
+**实现**：
+
+| 位置 | 变更 |
+|---|---|
+| `frontend/src/components/ClarificationPanel.tsx` | 澄清问题 + 补充说明 textarea + 提交 → `api.createRun({question, period, parent_run_id, clarification})` → 跳转子 run；空输入前端校验 |
+| `frontend/src/components/RunRelations.tsx` | 父 run 链接 + 衍生（子）run 链接（来自历史列表匹配 `parent_run_id`） |
+| `frontend/src/pages/AnalysisPage.tsx` | 状态为 `NEEDS_CLARIFICATION` 时渲染表单；摘要区渲染关系 |
+| `backend`（合同已存在） | `parent_run_id`/`clarification` 字段、父子租户校验、子 run 从 QUEUED→PLANNING 正常执行 |
+
+**TDD 证据**：
+
+```text
+RED   cd frontend; npm test（两个组件先以 stub 落地）
+      6 failed：无标题/无校验/未调用 createRun/未导航/无父链接
+GREEN cd frontend; npm test → 16 files / 50 tests passed
+GREEN cd frontend; npm run build → 成功（CSS 16.85 kB，JS 386.93 kB）
+合同  pytest backend/tests/integration/test_clarification.py -q → 1 passed
+      （该合同自 P2 已实现，本次补特征测试锁定：子 run 继承 parent、QUEUED 起步、
+       worker 执行后 COMPLETED，父 run 保持 NEEDS_CLARIFICATION，子 run 有 analysis.create 审计）
+回归  ruff check backend → All checks passed；pytest -q → 540 passed
+```
+
+**已知限制**：演示用父 run 是预置的 `run_demo_clarification`（mock Planner 不会自发要求澄清）；
+子 run 的 question 由“原问题 + 补充说明”拼接，未把 clarification 作为独立字段写入 LLM prompt；
+父子关系只在详情显示，未提供“全部子 run”分页（用最近 8 条历史匹配）。

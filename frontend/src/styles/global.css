@@ -1374,3 +1374,25 @@ button {
     content: "";
   }
 }
+
+/* --------------------------------------------------------- clarification */
+
+.clarification__question {
+  margin: 12px 0 16px;
+  padding: 12px 14px;
+  border-left: 3px solid var(--amber);
+  background: var(--amber-soft);
+  border-radius: 0 8px 8px 0;
+}
+
+.run-relations {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin: 4px 0 8px;
+  font-size: 13px;
+}
+
+.run-relations a {
+  color: var(--blue);
+}

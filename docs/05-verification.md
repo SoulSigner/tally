@@ -337,6 +337,23 @@ docker compose stop worker            → worker draining → stopped；start �
 - 只改源码的二次构建 4.9s，依赖层未重装（`CACHED`）；
 - 镜像内依赖互相兼容，API 以 JSON 日志运行，worker 健康检查与优雅停机在容器内生效。
 
+### 2.23 迭代验证（OPT-12 澄清流程 UI，2026-11-26）
+
+```text
+cd frontend; npm test    → Test Files 16 passed, Tests 50 passed
+cd frontend; npm run build → 成功（CSS 16.85 kB，JS 386.93 kB）
+pytest backend/tests/integration/test_clarification.py -q → 1 passed
+ruff check backend       → All checks passed
+pytest -q                → 540 passed
+```
+
+关键断言：
+
+- `NEEDS_CLARIFICATION` 详情展示后端澄清问题；空输入提交被前端拦截且不调用 API；
+- 提交后 `createRun` 携带 `parent_run_id`/`clarification`，并跳转 `/analysis/{child}`；
+- 子 run 详情显示父 run 链接；父 run 详情显示衍生子 run 链接；
+- 后端合同：子 run 继承 parent、从 QUEUED 起步、worker 执行后 COMPLETED，父 run 保持终态。
+
 ---
 
 ## 3. Definition of Done 对照
