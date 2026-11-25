@@ -359,7 +359,7 @@ pytest -q                → 540 passed
 ```text
 pytest --cov=app --cov-report=term-missing -q → 575 passed (3:03)；TOTAL 93%（4037 语句 / 284 缺失）
 ruff check backend                            → All checks passed
-cd frontend; npm test / npm run build         → 52 passed / 成功
+cd frontend; npm test / npm run build         → 53 passed / 成功
 ```
 
 关键断言：
