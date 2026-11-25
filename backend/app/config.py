@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEFAULT_DATABASE_URL = (
@@ -54,6 +54,7 @@ class Settings(BaseSettings):
     max_rows: int = Field(default=1000, ge=1, le=10000)
     max_attempts: int = Field(default=3, ge=1, le=10)
     worker_poll_seconds: float = Field(default=1.0, gt=0, le=30)
+    heartbeat_interval_seconds: float = Field(default=15.0, gt=0, le=3600)
     stale_heartbeat_seconds: int = Field(default=60, ge=5, le=3600)
 
     @field_validator("reader_database_url")
@@ -62,6 +63,15 @@ class Settings(BaseSettings):
         if "tally_admin" in value:
             raise ValueError("READER_DATABASE_URL must not use the tally_admin role")
         return value
+
+    @model_validator(mode="after")
+    def _heartbeat_must_beat_before_the_reaper(self) -> Settings:
+        if self.heartbeat_interval_seconds >= self.stale_heartbeat_seconds:
+            raise ValueError(
+                "heartbeat_interval_seconds must be smaller than stale_heartbeat_seconds"
+                f" ({self.heartbeat_interval_seconds} >= {self.stale_heartbeat_seconds})"
+            )
+        return self
 
 
 @lru_cache(maxsize=1)

@@ -79,6 +79,22 @@ def test_heartbeat_only_accepts_the_owner(
     assert runs.heartbeat(run.id, "worker_other") is False
 
 
+def test_heartbeat_accepts_a_run_while_a_stage_executes(
+    runs: RunService, analyst: AuthUser, admin_conn: Any
+) -> None:
+    """Keepalive beats during PLANNING/EXECUTING ..., not only in RUNNING."""
+    run = create_run(runs, analyst)
+    isolate_queue(admin_conn, [run.id])
+    assert runs.claim_next("worker_stage_hb") is not None
+    runs.mark_stage_started(run.id, "plan")
+    assert runs.get_run_internal(run.id).status == "PLANNING"
+
+    assert runs.heartbeat(run.id, "worker_stage_hb") is True
+
+    runs.mark_stage_complete(run.id, "report", duration_ms=1)
+    assert runs.heartbeat(run.id, "worker_stage_hb") is False
+
+
 def test_stage_transitions_write_events(
     runs: RunService, analyst: AuthUser, admin_conn: Any
 ) -> None:

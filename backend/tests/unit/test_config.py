@@ -54,6 +54,15 @@ def test_env_variables_override_defaults(monkeypatch: pytest.MonkeyPatch) -> Non
     assert settings.max_rows == 50
 
 
+def test_heartbeat_interval_defaults_to_fifteen_seconds() -> None:
+    assert make_settings().heartbeat_interval_seconds == 15.0
+
+
+def test_heartbeat_interval_must_be_shorter_than_the_stale_timeout() -> None:
+    with pytest.raises(ValidationError, match="heartbeat_interval_seconds"):
+        make_settings(heartbeat_interval_seconds=60, stale_heartbeat_seconds=60)
+
+
 @pytest.mark.parametrize(
     ("field", "value"),
     [

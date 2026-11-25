@@ -337,6 +337,12 @@ MAX_QUERIES_PER_RUN=10
 MAX_COST_UNITS=100
 MAX_ROWS=1000
 
+# Worker 队列：轮询间隔、领取重试上限、心跳间隔与过期阈值
+WORKER_POLL_SECONDS=1
+MAX_ATTEMPTS=3
+HEARTBEAT_INTERVAL_SECONDS=15
+STALE_HEARTBEAT_SECONDS=60
+
 VITE_API_BASE=/api/v1
 ```
 
@@ -358,6 +364,10 @@ class Settings(BaseSettings):
     query_timeout_ms: int = 5000
     max_queries_per_run: int = 10
     max_rows: int = 1000
+    max_attempts: int = 3
+    worker_poll_seconds: float = 1.0
+    heartbeat_interval_seconds: float = 15.0     # 必须 < stale_heartbeat_seconds
+    stale_heartbeat_seconds: int = 60
 ```
 
 约束：
@@ -365,6 +375,7 @@ class Settings(BaseSettings):
 - `SecretStr` 不进入日志；
 - 生产/本地使用不同 JWT secret；
 - `READER_DATABASE_URL` 不能使用 `tally_admin`；
+- `HEARTBEAT_INTERVAL_SECONDS` 必须小于 `STALE_HEARTBEAT_SECONDS`（模型级校验，否则启动即失败）；
 - 前端只拿到 `VITE_API_BASE`，不拿任何服务端 secret。
 
 ---
@@ -835,7 +846,7 @@ class RunService:
     def get_run(self, user: CurrentUser, run_id: str) -> RunDetail: ...
     def list_events(self, user: CurrentUser, run_id: str, after_seq: int = 0) -> list[RunEvent]: ...
     def claim_next(self, worker_id: str) -> Run | None: ...
-    def heartbeat(self, run_id: str, worker_id: str) -> None: ...
+    def heartbeat(self, run_id: str, worker_id: str) -> bool: ...
     def mark_stage_complete(self, run_id: str, stage: Stage, artifact: dict) -> None: ...
     def fail(self, run_id: str, code: str, message: str, retryable: bool) -> None: ...
     def recover_stale(self, older_than_seconds: int = 60) -> int: ...
@@ -875,10 +886,16 @@ while not stop:
 3. 节点内部写阶段产物和事件；
 4. 成功更新 `COMPLETED`；失败按错误码进入终态或重试。
 
+执行期间由 `app/workers/heartbeat.py` 的 `HeartbeatKeeper` 在 daemon 线程里每
+`HEARTBEAT_INTERVAL_SECONDS` 调一次 `RunService.heartbeat()`，让长阶段（慢 LLM 调用、
+大批量 execute）不会因心跳过期被 reaper 回收；run 结束（含异常）后 keeper 立即停止，
+不会写残留 UPDATE。`heartbeat()` 的准入条件是“仍由该 worker 持有且 run 非终态”，
+因此阶段状态 `PLANNING/EXECUTING/...` 下也能续期。
+
 `app/workers/reaper.py`：
 
-- 每 30 秒扫描 stale `RUNNING`；
-- 心跳超过 60 秒 → `QUEUED`，`attempt += 1`；
+- 每 30 秒扫描心跳过期的**非终态**持锁 run（不只看 `RUNNING`）；
+- 心跳超过 `STALE_HEARTBEAT_SECONDS`（默认 60）→ `QUEUED`，`attempt += 1`；
 - 超过 `MAX_ATTEMPTS` → `FAILED`。
 
 ### 6.5 队列 SQL
@@ -2360,3 +2377,53 @@ verification=PASSED, residual=0, 15 项检查
 - **演示录屏**：`frontend/scripts/demo-gif.mjs` 用 CDP `Page.startScreencast` 抓帧（带时间戳），
   `scripts/demo_media.py` 用 ffmpeg 编码为 `docs/screenshots/demo.mp4`（0.63 MiB）与
   `docs/screenshots/demo.gif`（1.83 MiB，26 秒）；README 已嵌入 GIF。
+
+---
+
+## 25. 优化迭代实现记录（2026-11-26）
+
+> 任务卡来源：[优化与迭代计划](06-optimization-plan.md)。每项先写失败测试、看到断言失败，
+> 再写最小实现，最后跑回归；未运行过的命令不会写成“通过”。
+
+### 25.1 OPT-01 长阶段心跳续期（完成）
+
+**行为**：worker 执行 run 期间，每 `HEARTBEAT_INTERVAL_SECONDS` 续一次 `heartbeat_at`；
+run 结束或异常后立即停止续期；reaper 不会回收仍在执行的 run。
+
+**实现**：
+
+| 位置 | 变更 |
+|---|---|
+| `app/workers/heartbeat.py` | 新增 `HeartbeatKeeper`：daemon 线程 + `Event.wait(interval)` 可中断休眠；单次心跳异常只记 warning 并继续；`beat()` 返回 `False`（已失去持锁）即停止 |
+| `app/workers/analysis_worker.py` | `run_once()` 用 `with keeper:` 包住 `execute_run`，异常路径同样停止 |
+| `app/services/runs.py` | `heartbeat()` 的准入条件由 `status = 'RUNNING'` 改为“持锁 + 非终态”，并返回 `bool` |
+| `app/config.py` | 新增 `heartbeat_interval_seconds=15`，`model_validator` 强制 `< stale_heartbeat_seconds` |
+| `.env.example` | 增加 `HEARTBEAT_INTERVAL_SECONDS=15` |
+
+**TDD 证据**：
+
+```text
+RED   pytest backend/tests/unit/test_heartbeat.py backend/tests/unit/test_config.py -q
+      6 failed：keeper 不心跳/不重试/未接线；Settings 无 heartbeat_interval_seconds
+RED   pytest backend/tests/integration/test_heartbeat_keepalive.py -q   # 临时关闭 keeper
+      AssertionError: assert 2.648584 < 1.5    # 长阶段心跳已过期
+RED   pytest backend/tests/integration/test_worker.py::test_heartbeat_accepts_a_run_while_a_stage_executes -q
+      AssertionError: assert False is True      # PLANNING 状态下 heartbeat 被拒绝
+GREEN pytest backend/tests/unit/test_heartbeat.py backend/tests/unit/test_config.py -q
+      16 passed
+GREEN pytest backend/tests/integration/test_heartbeat_keepalive.py backend/tests/integration/test_worker.py -q
+      13 passed
+回归  ruff check backend → All checks passed
+回归  pytest -q → 463 passed in 133.05s
+```
+
+**新增/修改测试**：`backend/tests/unit/test_heartbeat.py`、
+`backend/tests/integration/test_heartbeat_keepalive.py`、
+`backend/tests/unit/test_config.py`、
+`backend/tests/integration/test_worker.py::test_heartbeat_accepts_a_run_while_a_stage_executes`。
+
+**已知限制**：
+
+- 每次心跳一个短事务，未做批量合并；亚秒级间隔只用于测试；
+- keeper 处理“异常”和“失锁”，进程被 SIGKILL 时仍由 reaper 兜底回收；
+- 续期只写 `heartbeat_at/updated_at`，不写 `run_events`，避免事件表膨胀。

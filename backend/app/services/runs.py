@@ -394,14 +394,25 @@ class RunService:
         return run
 
     def heartbeat(self, run_id: str, worker_id: str) -> bool:
+        """Refresh `heartbeat_at` while this worker still owns a non-terminal run.
+
+        A run spends most of its life inside a stage status (PLANNING,
+        EXECUTING, ...), so ownership - not `status = 'RUNNING'` - is the
+        contract the keepalive relies on.
+        """
         with session_scope() as session:
             result = session.execute(
                 text(
                     "UPDATE platform.analysis_runs"
                     " SET heartbeat_at = now(), updated_at = now()"
-                    " WHERE id = :run_id AND locked_by = :worker_id AND status = 'RUNNING'"
+                    " WHERE id = :run_id AND locked_by = :worker_id"
+                    "   AND status <> ALL(:terminal_statuses)"
                 ),
-                {"run_id": run_id, "worker_id": worker_id},
+                {
+                    "run_id": run_id,
+                    "worker_id": worker_id,
+                    "terminal_statuses": sorted(TERMINAL_STATUSES),
+                },
             )
             return bool(result.rowcount)
 

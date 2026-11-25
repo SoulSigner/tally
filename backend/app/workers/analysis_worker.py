@@ -13,6 +13,7 @@ from app.config import Settings, get_settings
 from app.graph.nodes import StageDependencies
 from app.graph.workflow import build_dependencies, execute_run
 from app.services.runs import RunService
+from app.workers.heartbeat import HeartbeatKeeper
 
 logger = logging.getLogger("tally.worker")
 
@@ -36,8 +37,14 @@ class AnalysisWorker:
         if run is None:
             return False
         logger.info("claimed run %s attempt=%s", run.id, run.attempt)
+        keeper = HeartbeatKeeper(
+            lambda: self.runs.heartbeat(run.id, self.worker_id),
+            self.settings.heartbeat_interval_seconds,
+            name=f"heartbeat-{run.id}",
+        )
         try:
-            final = execute_run(run, self.deps)
+            with keeper:
+                final = execute_run(run, self.deps)
         except Exception:
             logger.exception("run %s crashed", run.id)
             self.runs.mark_stage_failed(

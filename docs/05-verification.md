@@ -94,6 +94,23 @@ verification=PASSED residual=0（15 项检查）
 - 生成脚本：`frontend/scripts/screenshots.mjs`、`frontend/scripts/demo-gif.mjs`、
   `scripts/demo_media.py`
 
+### 2.8 迭代验证（OPT-01 长阶段心跳续期，2026-11-26）
+
+```text
+pytest backend/tests/unit/test_heartbeat.py backend/tests/unit/test_config.py -q  → 16 passed
+pytest backend/tests/integration/test_heartbeat_keepalive.py -q                   → 2 passed
+pytest backend/tests/integration/test_worker.py -q                                → 11 passed
+ruff check backend                                                                → All checks passed
+pytest -q                                                                         → 463 passed (2:13)
+```
+
+关键断言（真实 PostgreSQL）：
+
+- execute 阶段 sleep 4s 期间 `heartbeat_at` 年龄 < 1.5s；调用
+  `recover_stale(older_than_seconds=2)` 后 run 仍为 `EXECUTING`、持锁者不变、无 `run_requeued` 事件；
+- run 结束后 0.4s 内不再新增 heartbeat 调用，无残留 UPDATE；
+- `HEARTBEAT_INTERVAL_SECONDS >= STALE_HEARTBEAT_SECONDS` 时 `Settings` 启动即 `ValidationError`。
+
 ---
 
 ## 3. Definition of Done 对照
@@ -101,7 +118,7 @@ verification=PASSED residual=0（15 项检查）
 | 项 | 证据 | 状态 |
 |---|---|---|
 | 先写失败测试并确认 RED | 各阶段实现记录（P1 §20、P5 §23、恢复缺陷复现测试） | ✅ |
-| 最小实现转 GREEN | `pytest` 454 passed；后端覆盖率 90% | ✅ |
+| 最小实现转 GREEN | `pytest` 463 passed（P6 基线 454 + OPT-01 新增 9）；后端覆盖率 90% | ✅ |
 | 回归测试 | 全量 pytest + 前端测试 | ✅ |
 | `ruff check` | All checks passed | ✅ |
 | 前端构建 | `npm run build` 成功 | ✅ |
