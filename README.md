@@ -26,6 +26,7 @@
 - [开发文档](docs/03-development.md)
 - [作品集与面试手册](docs/04-portfolio.md)
 - [验收与验证报告](docs/05-verification.md)
+- [优化与迭代计划](docs/06-optimization-plan.md)
 - [开发规则](agent.md)
 
 ## 环境要求
