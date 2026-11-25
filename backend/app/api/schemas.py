@@ -170,3 +170,19 @@ class CatalogResponse(BaseModel):
     supported_periods: list[str]
     metrics: list[MetricPayload]
     buckets: list[BucketPayload]
+
+class AuditEventPayload(BaseModel):
+    id: int
+    tenant_id: str
+    actor_id: str | None = None
+    run_id: str | None = None
+    action: str
+    resource: str | None = None
+    decision: str
+    detail: dict[str, Any] = Field(default_factory=dict)
+    created_at: datetime
+
+
+class AuditListResponse(BaseModel):
+    events: list[AuditEventPayload]
+    next_before_id: int | None = None

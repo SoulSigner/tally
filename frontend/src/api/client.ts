@@ -1,4 +1,5 @@
 import type {
+  AuditListResponse,
   CatalogPayload,
   EvidencePayload,
   LoginResponse,
@@ -106,5 +107,8 @@ export const api = {
   },
   getCatalog(): Promise<CatalogPayload> {
     return request<CatalogPayload>("/catalog/metrics");
+  },
+  getAudit(limit = 20): Promise<AuditListResponse> {
+    return request<AuditListResponse>(`/audit?limit=${limit}`);
   },
 };

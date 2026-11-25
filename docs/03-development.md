@@ -2280,3 +2280,35 @@ docker compose --profile seed run --rm seed
 说明：标准 `docker compose up --build` 默认使用 `python:3.13-slim` 与 `postgres:16`；
 本机无法访问 Docker Hub，因此用 `TALLY_*` 变量覆盖为本地已有的等价镜像。
 `TALLY_PIP_INDEX_URL` 只是构建时镜像源覆盖，不进入运行时配置。
+
+---
+
+## 24. P6 进展（2026-11-26）
+
+### 24.1 已完成
+
+| 项 | 状态 | 证据 |
+|---|---|---|
+| 审计查询 API | 完成 | `GET /api/v1/audit`，仅 `platform:audit` scope；支持 tenant/run/action/decision/from/to/before_id |
+| 审计写入 | 完成 | 登录、创建任务、完成、阻断/失败、读取报告均写 `audit_events` |
+| 治理页审计表 | 完成 | 最近 20 条：时间、租户、动作、决定、run；非 admin 显示权限提示 |
+| 审计测试 | 完成 | `test_audit_api.py`：权限、过滤、分页游标、跨租户审计 |
+
+### 24.2 审计覆盖点
+
+```text
+auth.login       登录成功
+analysis.create  创建任务
+analysis.complete 报告阶段完成
+analysis.blocked / analysis.failed / analysis.verification_failed
+report.read      读取已通过验证的报告
+```
+
+`audit_events` 对 app 角色 append-only（无 UPDATE/DELETE 权限），detail 不写 SQL、密码或 PII。
+
+### 24.3 剩余（P6）
+
+- 录屏/截图与 5 分钟演示逐条演练；
+- README 截图区、`docs/04` 剩余 `[实测]` 占位符（录屏时长等）；
+- 真实 DeepSeek Key 下的评测与成本回填；
+- GitHub Actions 远端首跑（本机无法验证远端）。

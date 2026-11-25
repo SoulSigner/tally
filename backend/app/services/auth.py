@@ -16,6 +16,7 @@ from app.config import Settings, get_settings
 from app.core.errors import AuthError
 from app.core.security import create_access_token, hash_password, scopes_for_role, verify_password
 from app.db.session import get_session_factory
+from app.services.audit import record_audit
 
 _DUMMY_HASH = hash_password("tally-dummy-password-for-timing")
 
@@ -78,6 +79,15 @@ class AuthService:
                 email=str(row["email"]),
                 role=str(row["role"]),
             )
+            record_audit(
+                session,
+                tenant_id=user.tenant_id,
+                actor_id=user.id,
+                action="auth.login",
+                resource="auth",
+                decision="ALLOW",
+            )
+            session.commit()
         token, _claims = create_access_token(
             user_id=user.id,
             tenant_id=user.tenant_id,

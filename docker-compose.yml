@@ -1,4 +1,4 @@
-﻿name: tally
+name: tally
 
 x-app-environment: &app-environment
   APP_ENV: local

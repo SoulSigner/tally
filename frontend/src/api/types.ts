@@ -166,3 +166,20 @@ export interface CatalogPayload {
   metrics: MetricDefinition[];
   buckets: BucketDefinition[];
 }
+
+export interface AuditEvent {
+  id: number;
+  tenant_id: string;
+  actor_id: string | null;
+  run_id: string | null;
+  action: string;
+  resource: string | null;
+  decision: string;
+  detail: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface AuditListResponse {
+  events: AuditEvent[];
+  next_before_id: number | null;
+}

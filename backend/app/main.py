@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.api.errors import register_error_handlers
-from app.api.routes import analyses, auth, catalog, health
+from app.api.routes import analyses, audit, auth, catalog, health
 from app.core.request_context import RequestIdMiddleware
 
 FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
@@ -45,6 +45,7 @@ def create_app() -> FastAPI:
     app.include_router(auth.router, prefix="/api/v1")
     app.include_router(analyses.router, prefix="/api/v1")
     app.include_router(catalog.router, prefix="/api/v1")
+    app.include_router(audit.router, prefix="/api/v1")
     _mount_frontend(app)
     return app
 

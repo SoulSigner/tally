@@ -39,6 +39,7 @@ from app.domain.stages import (
     STAGE_TO_STATUS,
     TERMINAL_STATUSES,
 )
+from app.services.audit import record_audit
 from app.services.auth import AuthUser
 
 RUN_COLUMN_EXPRESSIONS: tuple[str, ...] = (
@@ -311,6 +312,16 @@ class RunService:
                             "run_id": run_id,
                         },
                     )
+                record_audit(
+                    session,
+                    tenant_id=user.tenant_id,
+                    actor_id=user.id,
+                    action="analysis.create",
+                    resource=f"run:{run_id}",
+                    decision="ALLOW",
+                    run_id=run_id,
+                    detail={"period": period_value},
+                )
             except IntegrityError as exc:
                 session.rollback()
                 if idempotency_key:
@@ -426,7 +437,7 @@ class RunService:
     ) -> None:
         terminal = stage == STAGE_REPORT
         with session_scope() as session:
-            self._require(session, run_id)
+            run = self._require(session, run_id)
             if terminal:
                 session.execute(
                     text(
@@ -458,6 +469,16 @@ class RunService:
                 duration_ms=duration_ms,
                 payload=payload,
             )
+            if terminal:
+                record_audit(
+                    session,
+                    tenant_id=run.tenant_id,
+                    action="analysis.complete",
+                    decision="ALLOW",
+                    run_id=run_id,
+                    resource=f"run:{run_id}",
+                    detail={"stage": stage},
+                )
 
     def mark_stage_failed(
         self,
@@ -473,7 +494,7 @@ class RunService:
         if status not in TERMINAL_STATUSES:
             raise ValueError(f"{status} is not a terminal status")
         with session_scope() as session:
-            self._require(session, run_id)
+            run = self._require(session, run_id)
             session.execute(
                 text(
                     "UPDATE platform.analysis_runs"
@@ -498,6 +519,15 @@ class RunService:
                 status=status,
                 duration_ms=duration_ms,
                 payload={"error_code": code, **(payload or {})},
+            )
+            record_audit(
+                session,
+                tenant_id=run.tenant_id,
+                action=f"analysis.{status.lower()}",
+                decision=status,
+                run_id=run_id,
+                resource=f"run:{run_id}",
+                detail={"stage": stage, "error_code": code},
             )
 
     def store_plan(self, run_id: str, plan: Mapping[str, Any]) -> None:

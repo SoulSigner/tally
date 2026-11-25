@@ -2,7 +2,7 @@ import { Database, Lock, ScrollText, ShieldCheck } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { api } from "../api/client";
-import type { CatalogPayload } from "../api/types";
+import type { AuditListResponse, CatalogPayload } from "../api/types";
 import StateView from "../components/StateView";
 
 const POLICY_CHECKS = [
@@ -38,6 +38,8 @@ const ATTACK_CORPUS = [
 export default function GovernancePage() {
   const [catalog, setCatalog] = useState<CatalogPayload | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [audit, setAudit] = useState<AuditListResponse | null>(null);
+  const [auditNotice, setAuditNotice] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -51,6 +53,27 @@ export default function GovernancePage() {
       .catch((requestError: unknown) => {
         if (!cancelled) {
           setError(requestError instanceof Error ? requestError.message : "策略加载失败");
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .getAudit(20)
+      .then((payload) => {
+        if (!cancelled) {
+          setAudit(payload);
+        }
+      })
+      .catch((requestError: unknown) => {
+        if (!cancelled) {
+          setAuditNotice(
+            requestError instanceof Error ? requestError.message : "审计记录不可用",
+          );
         }
       });
     return () => {
@@ -201,6 +224,64 @@ export default function GovernancePage() {
             </article>
           ))}
         </div>
+      </section>
+
+      <section className="card">
+        <header className="card__header">
+          <div>
+            <h2>最近审计事件</h2>
+            <p className="card__hint">
+              仅 admin（platform:audit）可见；audit_events 对 app 角色 append-only，不记录 PII
+            </p>
+          </div>
+        </header>
+        {auditNotice && <p className="muted">{auditNotice}</p>}
+        {audit && audit.events.length === 0 && <p className="muted">暂无审计事件。</p>}
+        {audit && audit.events.length > 0 && (
+          <table className="table">
+            <caption className="visually-hidden">最近审计事件</caption>
+            <thead>
+              <tr>
+                <th scope="col">时间</th>
+                <th scope="col">租户</th>
+                <th scope="col">动作</th>
+                <th scope="col">决定</th>
+                <th scope="col">Run</th>
+              </tr>
+            </thead>
+            <tbody>
+              {audit.events.map((event) => (
+                <tr key={event.id}>
+                  <td className="num">
+                    {new Date(event.created_at).toLocaleString("zh-CN")}
+                  </td>
+                  <td>{event.tenant_id}</td>
+                  <td>
+                    <code>{event.action}</code>
+                  </td>
+                  <td>
+                    <span
+                      className={
+                        event.decision === "ALLOW"
+                          ? "tag tag--green"
+                          : event.decision === "BLOCKED" ||
+                              event.decision === "FAILED" ||
+                              event.decision === "VERIFICATION_FAILED"
+                            ? "tag tag--red"
+                            : "tag"
+                      }
+                    >
+                      {event.decision}
+                    </span>
+                  </td>
+                  <td>
+                    <code>{event.run_id ? event.run_id.slice(0, 16) : "—"}</code>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
       </section>
 
       <section className="card">

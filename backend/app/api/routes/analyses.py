@@ -20,6 +20,7 @@ from app.api.schemas import (
     RunSummary,
 )
 from app.core.errors import EvidenceNotFound, ReportNotReady
+from app.services.audit import AuditService
 from app.services.auth import AuthUser
 from app.services.evidence import ClaimService, EvidenceService, ReportService
 from app.services.runs import RunEventRecord, RunRecord, RunService
@@ -150,6 +151,14 @@ def get_report(
     report = ReportService().load(run_id)
     if report is None or run.status != "COMPLETED":
         raise ReportNotReady()
+    AuditService().record(
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        action="report.read",
+        resource=f"run:{run_id}",
+        decision="ALLOW",
+        run_id=run_id,
+    )
     structured = report["structured"]
     return ReportResponse(
         run_id=run.id,
