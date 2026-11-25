@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { useEffect } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -59,6 +60,20 @@ function renderHarness() {
   );
 }
 
+/**
+ * Reproduces the mount-order hazard: a child effect fires right after login,
+ * before the provider's own effects have run.
+ */
+function ImmediateFetch() {
+  const { token } = useAuth();
+  useEffect(() => {
+    if (token) {
+      void api.listRuns().catch(() => undefined);
+    }
+  }, [token]);
+  return null;
+}
+
 afterEach(() => {
   vi.unstubAllGlobals();
 });
@@ -100,5 +115,33 @@ describe("AuthProvider unauthorized handling", () => {
 
     await waitFor(() => expect(screen.getByTestId("token")).toHaveTextContent("none"));
     expect(screen.getByTestId("notice")).toHaveTextContent("");
+  });
+
+  it("sends the token on a request fired immediately after login", async () => {
+    const authHeaders: (string | null)[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const headers = new Headers(init?.headers);
+        if (url.endsWith("/auth/login")) {
+          return jsonResponse(LOGIN_PAYLOAD);
+        }
+        authHeaders.push(headers.get("Authorization"));
+        return jsonResponse({ runs: [], next_before_created_at: null, next_before_id: null });
+      }),
+    );
+    render(
+      <MemoryRouter>
+        <AuthProvider>
+          <Probe />
+          <ImmediateFetch />
+        </AuthProvider>
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "sign-in" }));
+
+    await waitFor(() => expect(authHeaders).toContain("Bearer tok-1"));
   });
 });

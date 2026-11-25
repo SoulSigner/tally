@@ -13,11 +13,19 @@ import type {
 
 const API_BASE = import.meta.env.VITE_API_BASE ?? "/api/v1";
 
-let tokenProvider: () => string | null = () => null;
+let authToken: string | null = null;
 let unauthorizedHandler: (() => void) | null = null;
 
-export function setTokenProvider(provider: () => string | null): void {
-  tokenProvider = provider;
+/**
+ * Store the bearer token synchronously.
+ *
+ * `AuthProvider.login()` must call this before it updates React state: child
+ * effects (for example the run-history fetch) run before the provider's own
+ * effects, so an effect-only token store would let the first request go out
+ * unauthenticated and get a 401.
+ */
+export function setAuthToken(token: string | null): void {
+  authToken = token;
 }
 
 /**
@@ -63,7 +71,7 @@ async function request<T>(
   if (init.body && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
-  const token = tokenProvider();
+  const token = authToken;
   if (token) {
     headers.set("Authorization", `Bearer ${token}`);
   }

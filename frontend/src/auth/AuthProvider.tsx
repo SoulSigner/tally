@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from "react";
 
-import { api, setTokenProvider, setUnauthorizedHandler } from "../api/client";
+import { api, setAuthToken, setUnauthorizedHandler } from "../api/client";
 import type { UserPayload } from "../api/types";
 
 export const SESSION_EXPIRED_NOTICE = "登录已过期，请重新登录";
@@ -30,13 +30,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
-    setTokenProvider(() => token);
-    return () => setTokenProvider(() => null);
-  }, [token]);
+    // Only reset on unmount: syncing on every token change would run the
+    // effect cleanup (setAuthToken(null)) right before a child's first fetch.
+    return () => setAuthToken(null);
+  }, []);
 
   useEffect(() => {
     setUnauthorizedHandler(() => {
       // Any expired token drops the session; AppShell redirects to /login.
+      setAuthToken(null);
       setToken(null);
       setUser(null);
       setNotice(SESSION_EXPIRED_NOTICE);
@@ -46,6 +48,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const login = useCallback(async (email: string, password: string) => {
     const result = await api.login(email, password);
+    // Must be synchronous: children fetch in their own effects before ours run.
+    setAuthToken(result.access_token);
     setToken(result.access_token);
     setUser(result.user);
     setNotice(null);
@@ -59,6 +63,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } catch {
       // The token may already be expired; local logout still applies.
     }
+    setAuthToken(null);
     setToken(null);
     setUser(null);
     setNotice(null);

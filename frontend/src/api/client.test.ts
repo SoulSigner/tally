@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ApiError, api, setTokenProvider, setUnauthorizedHandler } from "./client";
+import { ApiError, api, setAuthToken, setUnauthorizedHandler } from "./client";
 
 function jsonResponse(body: unknown, status: number): Response {
   return new Response(JSON.stringify(body), {
@@ -12,14 +12,14 @@ function jsonResponse(body: unknown, status: number): Response {
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
-  setTokenProvider(() => null);
+  setAuthToken(null);
   setUnauthorizedHandler(null);
 });
 
 describe("client unauthorized handling", () => {
   it("notifies the registered handler when any request returns 401", async () => {
     const handled: string[] = [];
-    setTokenProvider(() => "expired-token");
+    setAuthToken("expired-token");
     setUnauthorizedHandler(() => handled.push("401"));
     const fetchMock = vi.fn().mockResolvedValue(
       jsonResponse({ error: { code: "UNAUTHORIZED", message: "token expired" } }, 401),

@@ -146,12 +146,12 @@ python -m app.scripts.run_eval
 > `eval/report.md`，原始数据见 `eval/report.json`。
 > 评测面板通过 `GET /api/v1/eval/summary`（admin / `platform:eval`）读取该 JSON，页面不使用示例数字。
 
-## 演示录屏（真实运行，26 秒）
+## 演示录屏（真实运行，25 秒）
 
 ![Tally 演示](docs/screenshots/demo.gif)
 
 > 登录 → 发起对账 → 9 个阶段推进 → 差异桥 → 报告 → SQL 证据 → 治理审计 → 评测面板。
-> 也提供 MP4：[demo.mp4](docs/screenshots/demo.mp4)（0.6 MB，画质更好）。
+> 也提供 MP4：[demo.mp4](docs/screenshots/demo.mp4)（0.7 MB，画质更好）。
 
 ## 界面截图（真实运行）
 

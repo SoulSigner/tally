@@ -2413,8 +2413,8 @@ verification=PASSED, residual=0, 15 项检查
 > 幂等复用产物，因此重跑不会重复写入 evidence。
 
 - **演示录屏**：`frontend/scripts/demo-gif.mjs` 用 CDP `Page.startScreencast` 抓帧（带时间戳），
-  `scripts/demo_media.py` 用 ffmpeg 编码为 `docs/screenshots/demo.mp4`（0.63 MiB）与
-  `docs/screenshots/demo.gif`（1.83 MiB，26 秒）；README 已嵌入 GIF。
+  `scripts/demo_media.py` 用 ffmpeg 编码为 `docs/screenshots/demo.mp4`（0.73 MiB）与
+  `docs/screenshots/demo.gif`（2.12 MiB，25 秒）；README 已嵌入 GIF。
 
 ---
 
@@ -2498,6 +2498,11 @@ GREEN cd frontend; npm run build
 - 401 后 token 变为 `null`、登录页出现过期提示；登录失败时提示为空。
 
 **已知限制**：token 仍只存内存（刷新即丢失），与 Q2 的默认决策一致；深链恢复见 OPT-06。
+
+> 后续修复（2026-11-26）：登录成功后必须**同步**把 token 写入 API client（`setAuthToken`），
+> 否则挂在页面上的首屏请求（如“最近运行”列表）会在 AuthProvider 的 effect 之前发出，
+> 拿到 401 并被全局登录失效逻辑立即登出。回归用例：
+> `AuthProvider.test.tsx` 的 “sends the token on a request fired immediately after login”。
 
 ### 25.3 OPT-06 运行历史与深链（完成）
 

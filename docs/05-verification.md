@@ -90,7 +90,7 @@ verification=PASSED residual=0（15 项检查；现为 16 项，含渠道核对�
 ### 2.7 界面与录屏
 
 - 7 张真实截图：`docs/screenshots/01-login.png` … `07-evaluation.png`
-- 26 秒真实录屏：`docs/screenshots/demo.gif`（1.83 MiB）/ `demo.mp4`（0.63 MiB）
+- 25 秒真实录屏：`docs/screenshots/demo.gif`（2.12 MiB）/ `demo.mp4`（0.73 MiB）
 - 生成脚本：`frontend/scripts/screenshots.mjs`、`frontend/scripts/demo-gif.mjs`、
   `scripts/demo_media.py`
 
