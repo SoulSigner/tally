@@ -115,18 +115,13 @@ class AuthService:
 
     def record_logout(self, user: AuthUser) -> None:
         with self._session_factory() as session:
-            session.execute(
-                text(
-                    "INSERT INTO platform.audit_events"
-                    " (tenant_id, actor_id, action, resource, decision, detail_json)"
-                    " VALUES (:tenant_id, CAST(:actor_id AS uuid), 'logout', 'auth', 'ALLOW',"
-                    " CAST(:detail AS jsonb))"
-                ),
-                {
-                    "tenant_id": user.tenant_id,
-                    "actor_id": user.id,
-                    "detail": "{}",
-                },
+            record_audit(
+                session,
+                tenant_id=user.tenant_id,
+                actor_id=user.id,
+                action="logout",
+                resource="auth",
+                decision="ALLOW",
             )
             session.commit()
 

@@ -676,7 +676,9 @@ CREATE TABLE platform.audit_events (
     resource    text,
     decision    text NOT NULL,
     detail_json jsonb NOT NULL DEFAULT '{}'::jsonb,
-    created_at  timestamptz NOT NULL DEFAULT now()
+    created_at  timestamptz NOT NULL DEFAULT now(),
+    prev_hash   text NOT NULL,          -- 0008：上一行 entry_hash（首行 64 个 0）
+    entry_hash  text NOT NULL           -- 0008：sha256(prev_hash + canonical 字段)
 );
 
 CREATE TABLE platform.idempotency_keys (
@@ -2595,3 +2597,50 @@ GREEN pytest backend/tests/integration/test_report_pii.py -q
 
 **已知限制**：只扫描文本输出，不扫描 LLM prompt/响应日志（日志层见 OPT-10）；
 正则覆盖常见格式，变形（全角字符、分隔符插入）可能漏检；拒绝而非脱敏，因此误杀会阻断报告（可按需改为脱敏）。
+
+### 25.6 OPT-09 审计哈希链 + Guard DENY 审计（完成）
+
+**行为**：`platform.audit_events` 每一行都带 `prev_hash`/`entry_hash` 形成哈希链；
+`python -m app.scripts.verify_audit_chain` 能定位首个被篡改/删除的行；Guard 的拒绝决策
+（`decision=DENY`）单独写审计，不再只写 `run_events`。
+
+**实现**：
+
+| 位置 | 变更 |
+|---|---|
+| `app/core/audit_chain.py` | 新增 `compute_entry_hash(prev, **fields)`（`sha256(prev + "\n" + canonical_json(字段))`，字段含 `created_at`）、`verify_entries(rows)`、`GENESIS_HASH` |
+| `alembic/versions/0008_audit_chain.py` | 加 `prev_hash`/`entry_hash` 两列，按 id 回填历史行后再设 `NOT NULL`，并为 `entry_hash` 建索引 |
+| `app/services/audit.py` | `record_audit()` 在事务内取 `pg_advisory_xact_lock(hashtext('platform.audit_events'))` 串行化，读前驱哈希、写两列；`AuditService.verify_chain()` |
+| `app/services/auth.py` | 登出审计改走 `record_audit()`（原先裸 INSERT 会绕过链） |
+| `app/graph/nodes.py` | Guard 拒绝时先提交 `action=query.denied`、`decision=DENY` 审计，再抛 `QueryBlocked`/`CostBudgetExceeded` |
+| `app/scripts/verify_audit_chain.py` | CLI 校验脚本，健康返回 0，断链打印 `id` 与原因并返回 1 |
+| `api/schemas.py` + `api/routes/audit.py` | `/audit` 返回 `prev_hash`/`entry_hash` |
+| `frontend GovernancePage` | 审计表新增“链哈希”列（前 10 位，`title` 为完整 hash） |
+
+**TDD 证据**：
+
+```text
+RED   pytest backend/tests/unit/test_audit_chain.py -q
+      7 failed：hash 为空、verify 恒 ok、checked=0
+GREEN pytest backend/tests/unit/test_audit_chain.py -q → 7 passed
+RED   pytest backend/tests/integration/test_audit_chain_integration.py -q
+      2 failed：并发追加分叉链；Guard 拒绝没有 DENY 审计
+GREEN pytest backend/tests/integration/test_audit_chain_integration.py -q → 5 passed
+RED   cd frontend; npm test
+      1 failed：找不到 title 为完整 entry_hash 的元素（审计表无链哈希列）
+GREEN cd frontend; npm test → 11 files / 31 tests passed；npm run build 成功（JS 381.06 kB）
+回归  ruff check backend → All checks passed；pytest -q → 498 passed（修正登出裸 INSERT 后）
+```
+
+**测试覆盖**：
+
+- 同一前驱 + 同一字段 → 相同 hash；不同前驱 → 不同 hash；
+- 篡改 `detail`/`action`、删除中间行、缺失 hash 都能定位到具体 id；
+- 12 条并发追加（4 线程）后整表仍可验证，说明 advisory lock 未分叉；
+- 篡改后 `verify_audit_chain.main()` 返回 1，恢复后返回 0；
+- Guard 预算拒绝 → `BLOCKED` 且审计含 `query.denied`/`DENY` 与前驱/entry hash；
+- `/audit` 返回的每条事件都有 64 位 `entry_hash` 与非空 `prev_hash`。
+
+**已知限制**：链只防“行级篡改/删除”，整表重建（同一作者重算全链）或尾部截断无法检测，
+生产环境需把最新 hash 锚定到外部存储（本轮未做）；`created_at` 使用应用时钟；
+每条审计一次 advisory lock，极端高并发写审计时是串行点（演示规模可接受）。

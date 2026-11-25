@@ -231,7 +231,8 @@ export default function GovernancePage() {
           <div>
             <h2>最近审计事件</h2>
             <p className="card__hint">
-              仅 admin（platform:audit）可见；audit_events 对 app 角色 append-only，不记录 PII
+              仅 admin（platform:audit）可见；audit_events 对 app 角色 append-only，每条记录带
+              prev_hash/entry_hash 形成哈希链，篡改任意一行都会被校验脚本定位
             </p>
           </div>
         </header>
@@ -247,6 +248,7 @@ export default function GovernancePage() {
                 <th scope="col">动作</th>
                 <th scope="col">决定</th>
                 <th scope="col">Run</th>
+                <th scope="col">链哈希</th>
               </tr>
             </thead>
             <tbody>
@@ -276,6 +278,11 @@ export default function GovernancePage() {
                   </td>
                   <td>
                     <code>{event.run_id ? event.run_id.slice(0, 16) : "—"}</code>
+                  </td>
+                  <td>
+                    <code title={event.entry_hash ?? undefined}>
+                      {event.entry_hash ? event.entry_hash.slice(0, 10) : "—"}
+                    </code>
                   </td>
                 </tr>
               ))}

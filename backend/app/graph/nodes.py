@@ -21,6 +21,7 @@ from app.core.errors import (
     UnsupportedPeriod,
     VerificationFailed,
 )
+from app.db.session import session_scope
 from app.domain.analyst import Analyst, AnalystResult, DifferenceBridge
 from app.domain.catalog import SemanticCatalog, get_catalog
 from app.domain.compiler import CompiledQuery, SqlCompiler
@@ -52,6 +53,7 @@ from app.domain.verifier import ExpectedSnapshot, VerificationReport, Verifier
 from app.graph.state import AnalysisState
 from app.llm import build_llm_provider
 from app.llm.base import LLMProvider
+from app.services.audit import record_audit
 from app.services.evidence import ClaimService, EvidenceService, ReportService
 from app.services.runs import RunService
 
@@ -208,12 +210,34 @@ def _compile_body(state: AnalysisState, deps: StageDependencies) -> dict[str, An
     }
 
 
+def _record_guard_denial(
+    state: AnalysisState, query_key: str, reason_code: str | None
+) -> None:
+    """Audit a DENY decision even though the stage only writes `run_events`.
+
+    The audit row is committed before the stage fails, so a blocked query can
+    never disappear from the audit trail.
+    """
+    with session_scope() as session:
+        record_audit(
+            session,
+            tenant_id=state["tenant_id"],
+            actor_id=state["user_id"],
+            action="query.denied",
+            resource=f"run:{state['run_id']}",
+            decision="DENY",
+            run_id=state["run_id"],
+            detail={"query_key": query_key, "reason_code": reason_code},
+        )
+
+
 def _govern_body(state: AnalysisState, deps: StageDependencies) -> dict[str, Any]:
     ctx = _context(state)
     decisions: list[dict[str, Any]] = []
     for index, query in enumerate(_compiled_from_state(state, deps), start=1):
         decision = deps.guard.evaluate(query, ctx, queries_in_run=index)  # type: ignore[union-attr]
         if not decision.allowed:
+            _record_guard_denial(state, query.query_key, decision.reason_code)
             if decision.reason_code == "COST_BUDGET_EXCEEDED":
                 raise CostBudgetExceeded(
                     f"{query.query_key} rejected: estimated cost over budget"

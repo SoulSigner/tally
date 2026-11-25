@@ -826,7 +826,17 @@ sql_hash, query_key, cost_estimate, latency_ms,
 result_hash, error_code, request_id
 ```
 
-`audit_events` 对 `app_role` 只允许 `INSERT`，不允许 `UPDATE/DELETE`。MVP 不做哈希链；Should-have 阶段再加。
+`audit_events` 对 `app_role` 只允许 `INSERT`，不允许 `UPDATE/DELETE`。
+
+哈希链（OPT-09 已实现）：
+
+- 每行写 `prev_hash`（上一行 `entry_hash`，首行为 64 个 0）与 `entry_hash`
+  = `sha256(prev_hash + "\n" + canonical_json(字段))`，字段含 `created_at`；
+- 写入在事务内取 `pg_advisory_xact_lock(hashtext('platform.audit_events'))`，
+  串行化并发追加，避免同一前驱分叉；
+- `python -m app.scripts.verify_audit_chain` 按 id 重算，返回首个断链行；
+- Guard 的 DENY 决策单独写 `action=query.denied`、`decision=DENY` 审计；
+- 限制：整表被替换（含锚点）无法发现；尾部截断也检测不到，生产可用外部锚定（未做）。
 
 ---
 

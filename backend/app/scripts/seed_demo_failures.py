@@ -29,6 +29,7 @@ from typing import Any
 import psycopg
 
 from app.config import get_settings
+from app.core.audit_chain import GENESIS_HASH, compute_entry_hash
 from app.core.canonical import canonical_json
 from app.domain.stages import (
     EVENT_RUN_CLAIMED,
@@ -229,10 +230,26 @@ def _insert_run(
             {"stage": failure.fail_stage, "error_code": failure.error_code, "demo": True},
         ),
     ):
+        previous_row = cursor.execute(
+            "SELECT entry_hash FROM platform.audit_events ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+        prev_hash = previous_row[0] if previous_row else GENESIS_HASH
+        entry_hash = compute_entry_hash(
+            prev_hash,
+            tenant_id=DEMO_TENANT_ID,
+            actor_id=user_id,
+            run_id=failure.run_id,
+            action=action,
+            resource=f"run:{failure.run_id}",
+            decision=decision,
+            detail=detail,
+            created_at=created_at,
+        )
         cursor.execute(
             "INSERT INTO platform.audit_events"
-            " (tenant_id, actor_id, run_id, action, resource, decision, detail_json, created_at)"
-            " VALUES (%s, %s, %s, %s, %s, %s, CAST(%s AS jsonb), %s)",
+            " (tenant_id, actor_id, run_id, action, resource, decision, detail_json,"
+            "  created_at, prev_hash, entry_hash)"
+            " VALUES (%s, %s, %s, %s, %s, %s, CAST(%s AS jsonb), %s, %s, %s)",
             (
                 DEMO_TENANT_ID,
                 user_id,
@@ -242,6 +259,8 @@ def _insert_run(
                 decision,
                 canonical_json(detail),
                 created_at,
+                prev_hash,
+                entry_hash,
             ),
         )
 

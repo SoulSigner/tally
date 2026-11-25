@@ -187,6 +187,8 @@ class AuditEventPayload(BaseModel):
     decision: str
     detail: dict[str, Any] = Field(default_factory=dict)
     created_at: datetime
+    prev_hash: str | None = None
+    entry_hash: str | None = None
 
 
 class AuditListResponse(BaseModel):

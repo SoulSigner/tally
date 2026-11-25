@@ -1,16 +1,39 @@
-"""Audit log service (append-only for the app role)."""
+"""Audit log service (append-only for the app role).
+
+Every append writes `prev_hash`/`entry_hash`, so the whole table forms a hash
+chain that `verify_chain()` (and `python -m app.scripts.verify_audit_chain`) can
+check row by row. A transaction-level advisory lock serializes appends: without
+it two concurrent writers would read the same predecessor and fork the chain.
+"""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.core.audit_chain import (
+    GENESIS_HASH,
+    ChainVerification,
+    compute_entry_hash,
+    verify_entries,
+)
 from app.core.canonical import canonical_json
 from app.db.session import get_session_factory
+
+AUDIT_CHAIN_LOCK_KEY = "platform.audit_events"
+
+
+def _last_entry_hash(session: Session) -> str:
+    return (
+        session.execute(
+            text("SELECT entry_hash FROM platform.audit_events ORDER BY id DESC LIMIT 1")
+        ).scalar_one_or_none()
+        or GENESIS_HASH
+    )
 
 
 def record_audit(
@@ -23,14 +46,34 @@ def record_audit(
     run_id: str | None = None,
     resource: str | None = None,
     detail: dict[str, Any] | None = None,
-) -> None:
-    """Append an audit row inside an existing transaction."""
+) -> str:
+    """Append an audit row inside an existing transaction; returns its entry hash."""
+    session.execute(
+        text("SELECT pg_advisory_xact_lock(hashtext(:key)::bigint)"),
+        {"key": AUDIT_CHAIN_LOCK_KEY},
+    )
+    detail_payload = dict(detail or {})
+    created_at = datetime.now(UTC)
+    previous = _last_entry_hash(session)
+    entry_hash = compute_entry_hash(
+        previous,
+        tenant_id=tenant_id,
+        actor_id=actor_id,
+        run_id=run_id,
+        action=action,
+        resource=resource,
+        decision=decision,
+        detail=detail_payload,
+        created_at=created_at,
+    )
     session.execute(
         text(
             "INSERT INTO platform.audit_events"
-            " (tenant_id, actor_id, run_id, action, resource, decision, detail_json)"
+            " (tenant_id, actor_id, run_id, action, resource, decision, detail_json,"
+            "  created_at, prev_hash, entry_hash)"
             " VALUES (:tenant_id, CAST(:actor_id AS uuid), :run_id, :action,"
-            "  :resource, :decision, CAST(:detail AS jsonb))"
+            "  :resource, :decision, CAST(:detail AS jsonb), :created_at,"
+            "  :prev_hash, :entry_hash)"
         ),
         {
             "tenant_id": tenant_id,
@@ -39,9 +82,13 @@ def record_audit(
             "action": action,
             "resource": resource,
             "decision": decision,
-            "detail": canonical_json(detail or {}),
+            "detail": canonical_json(detail_payload),
+            "created_at": created_at,
+            "prev_hash": previous,
+            "entry_hash": entry_hash,
         },
     )
+    return entry_hash
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,6 +102,8 @@ class AuditEventRecord:
     decision: str
     detail: dict[str, Any]
     created_at: datetime
+    prev_hash: str | None = None
+    entry_hash: str | None = None
 
 
 class AuditService:
@@ -125,7 +174,7 @@ class AuditService:
             rows = session.execute(
                 text(
                     "SELECT id, tenant_id, actor_id::text AS actor_id, run_id, action,"
-                    "       resource, decision, detail_json, created_at"
+                    "       resource, decision, detail_json, created_at, prev_hash, entry_hash"
                     " FROM platform.audit_events"
                     f"{where}"
                     " ORDER BY id DESC LIMIT :limit"
@@ -143,6 +192,21 @@ class AuditService:
                 decision=str(row["decision"]),
                 detail=row["detail_json"] or {},
                 created_at=row["created_at"],
+                prev_hash=row["prev_hash"],
+                entry_hash=row["entry_hash"],
             )
             for row in rows
         ]
+
+    def verify_chain(self) -> ChainVerification:
+        """Verify every audit row in id order."""
+        with self._session_factory() as session:
+            rows = session.execute(
+                text(
+                    "SELECT id, tenant_id, actor_id::text AS actor_id, run_id, action,"
+                    "       resource, decision, detail_json AS detail, created_at,"
+                    "       prev_hash, entry_hash"
+                    " FROM platform.audit_events ORDER BY id"
+                )
+            ).mappings().all()
+        return verify_entries(rows)

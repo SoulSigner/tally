@@ -48,6 +48,8 @@ def list_audit(
                 decision=event.decision,
                 detail=event.detail,
                 created_at=event.created_at,
+                prev_hash=event.prev_hash,
+                entry_hash=event.entry_hash,
             )
             for event in events
         ],

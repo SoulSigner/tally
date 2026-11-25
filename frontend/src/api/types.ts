@@ -183,6 +183,8 @@ export interface AuditEvent {
   decision: string;
   detail: Record<string, unknown>;
   created_at: string;
+  prev_hash: string | null;
+  entry_hash: string | null;
 }
 
 export interface AuditListResponse {

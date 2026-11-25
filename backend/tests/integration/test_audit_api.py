@@ -76,6 +76,8 @@ def test_admin_can_list_audit_events(
     assert {"auth.login", "analysis.create", "analysis.complete", "report.read"} <= actions
     assert any(event["run_id"] == run_id for event in events)
     assert all("password" not in str(event["detail"]) for event in events)
+    assert all(len(event["entry_hash"] or "") == 64 for event in events)
+    assert all(event["prev_hash"] for event in events)
 
 
 def test_audit_requires_admin_scope(

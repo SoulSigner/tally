@@ -174,6 +174,25 @@ pytest -q                                              → 486 passed (2:25)
 - 错误信息与审计详情只含 PII 类型（如 `email`），不含原值；
 - 金额 / 期间 / 规则版本 / 订单号等金融文本 0 误杀。
 
+### 2.13 迭代验证（OPT-09 审计哈希链 + DENY 审计，2026-11-26）
+
+```text
+pytest backend/tests/unit/test_audit_chain.py -q                 → 7 passed
+pytest backend/tests/integration/test_audit_chain_integration.py -q → 5 passed
+pytest backend/tests/integration/test_audit_api.py -q            → 4 passed
+python -m app.scripts.verify_audit_chain                         → audit chain OK
+ruff check backend                                                → All checks passed
+pytest -q                                                         → 498 passed (2:25)
+cd frontend; npm test / npm run build                             → 31 passed / 成功（JS 381.06 kB）
+```
+
+关键断言：
+
+- 每条审计带 `prev_hash`/`entry_hash`，`/audit` API 返回 64 位 hash；
+- 篡改任意一行 detail → `verify_chain()` 报 `broken_at` 为该行 id，CLI 返回 1；恢复后返回 0；
+- 4 线程并发 12 条追加后整链仍可验证（advisory lock 串行化，无分叉）；
+- 预算拒绝的 run 状态 `BLOCKED`，审计出现 `query.denied` / `decision=DENY` 且带 hash。
+
 ---
 
 ## 3. Definition of Done 对照
