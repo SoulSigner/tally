@@ -1,0 +1,66 @@
+"""Reaper: requeues runs whose worker heartbeat expired."""
+
+from __future__ import annotations
+
+import logging
+import os
+import signal
+import threading
+from typing import Any
+
+from app.config import Settings, get_settings
+from app.services.runs import RunService
+
+logger = logging.getLogger("tally.reaper")
+
+
+class Reaper:
+    def __init__(
+        self,
+        *,
+        runs: RunService | None = None,
+        settings: Settings | None = None,
+        interval_seconds: float = 30.0,
+    ) -> None:
+        self.settings = settings or get_settings()
+        self.runs = runs or RunService(settings=self.settings)
+        self.interval_seconds = interval_seconds
+
+    def run_once(self) -> int:
+        recovered = self.runs.recover_stale()
+        if recovered:
+            logger.warning("requeued %s stale run(s)", recovered)
+        return recovered
+
+    def run_forever(self, stop_event: threading.Event | None = None) -> None:
+        stop = stop_event or threading.Event()
+        while not stop.is_set():
+            try:
+                self.run_once()
+            except Exception:
+                logger.exception("reaper loop error")
+            stop.wait(self.interval_seconds)
+
+
+def main() -> int:
+    logging.basicConfig(
+        level=os.environ.get("LOG_LEVEL", "INFO"),
+        format="%(asctime)s %(levelname)s %(name)s %(message)s",
+    )
+    reaper = Reaper()
+    stop = threading.Event()
+
+    def _request_stop(signum: int, frame: Any) -> None:  # noqa: ARG001
+        logger.info("stop signal received: %s", signum)
+        stop.set()
+
+    signal.signal(signal.SIGINT, _request_stop)
+    if hasattr(signal, "SIGTERM"):
+        signal.signal(signal.SIGTERM, _request_stop)
+    logger.info("reaper started (interval=%ss)", reaper.interval_seconds)
+    reaper.run_forever(stop)
+    return 0
+
+
+if __name__ == "__main__":  # pragma: no cover - CLI entry point
+    raise SystemExit(main())

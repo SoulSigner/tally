@@ -38,7 +38,7 @@ class Settings(BaseSettings):
     reader_database_url: str = DEFAULT_READER_DATABASE_URL
     admin_database_url: str = DEFAULT_ADMIN_DATABASE_URL
 
-    jwt_secret: SecretStr = SecretStr("change-me-in-local-env")
+    jwt_secret: SecretStr = SecretStr("dev-only-jwt-secret-change-me-0123456789")
     jwt_ttl_minutes: int = Field(default=30, ge=1, le=1440)
 
     deepseek_api_key: SecretStr = SecretStr("")
@@ -51,6 +51,9 @@ class Settings(BaseSettings):
     max_queries_per_run: int = Field(default=10, ge=1, le=100)
     max_cost_units: float = Field(default=100.0, gt=0)
     max_rows: int = Field(default=1000, ge=1, le=10000)
+    max_attempts: int = Field(default=3, ge=1, le=10)
+    worker_poll_seconds: float = Field(default=1.0, gt=0, le=30)
+    stale_heartbeat_seconds: int = Field(default=60, ge=5, le=3600)
 
     @field_validator("reader_database_url")
     @classmethod

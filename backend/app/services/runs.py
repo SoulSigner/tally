@@ -1,0 +1,599 @@
+"""Run lifecycle service: creation, idempotency, queue claiming, stage events.
+
+PostgreSQL owns the run state. Every mutation is a small transaction that writes
+the row change and the matching `run_events` row together, which is what makes
+stage-level recovery possible without a LangGraph checkpointer.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from hashlib import sha256
+from typing import Any
+from uuid import uuid4
+
+from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.config import Settings, get_settings
+from app.core.canonical import canonical_json, sha256_hex
+from app.core.errors import (
+    IdempotencyConflict,
+    RunNotFound,
+    TenantMismatch,
+    UnsupportedPeriod,
+)
+from app.db.session import get_session_factory, session_scope
+from app.domain.catalog import get_catalog
+from app.domain.stages import (
+    EVENT_RUN_CLAIMED,
+    EVENT_RUN_QUEUED,
+    EVENT_RUN_REQUEUED,
+    EVENT_STAGE_COMPLETED,
+    EVENT_STAGE_FAILED,
+    EVENT_STAGE_STARTED,
+    STAGE_REPORT,
+    STAGE_TO_STATUS,
+    TERMINAL_STATUSES,
+)
+from app.services.auth import AuthUser
+
+RUN_COLUMN_EXPRESSIONS: tuple[str, ...] = (
+    "id",
+    "tenant_id",
+    "user_id::text AS user_id",
+    "question",
+    "period",
+    "locale",
+    "status",
+    "current_stage",
+    "last_completed_stage",
+    "plan_json",
+    "snapshot_id",
+    "data_version",
+    "rule_version",
+    "attempt",
+    "version",
+    "error_code",
+    "error_message",
+    "parent_run_id",
+    "locked_by",
+    "heartbeat_at",
+    "created_at",
+    "updated_at",
+)
+RUN_COLUMNS = ",\n    ".join(RUN_COLUMN_EXPRESSIONS)
+RUN_COLUMNS_R = ",\n    ".join(f"r.{expression}" for expression in RUN_COLUMN_EXPRESSIONS)
+
+
+@dataclass(frozen=True, slots=True)
+class RunRecord:
+    id: str
+    tenant_id: str
+    user_id: str
+    question: str
+    period: str | None
+    locale: str
+    status: str
+    current_stage: str | None
+    last_completed_stage: str | None
+    plan_json: dict[str, Any] | None
+    snapshot_id: str | None
+    data_version: str | None
+    rule_version: str | None
+    attempt: int
+    version: int
+    error_code: str | None
+    error_message: str | None
+    parent_run_id: str | None
+    locked_by: str | None
+    heartbeat_at: datetime | None
+    created_at: datetime
+    updated_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class RunEventRecord:
+    seq: int
+    stage: str
+    event_type: str
+    status: str
+    duration_ms: int | None
+    payload: dict[str, Any]
+    created_at: datetime
+
+
+def _to_run(row: Mapping[str, Any]) -> RunRecord:
+    return RunRecord(
+        id=str(row["id"]),
+        tenant_id=str(row["tenant_id"]),
+        user_id=str(row["user_id"]),
+        question=str(row["question"]),
+        period=str(row["period"]) if row["period"] is not None else None,
+        locale=str(row["locale"]),
+        status=str(row["status"]),
+        current_stage=row["current_stage"],
+        last_completed_stage=row["last_completed_stage"],
+        plan_json=row["plan_json"],
+        snapshot_id=row["snapshot_id"],
+        data_version=row["data_version"],
+        rule_version=row["rule_version"],
+        attempt=int(row["attempt"]),
+        version=int(row["version"]),
+        error_code=row["error_code"],
+        error_message=row["error_message"],
+        parent_run_id=row["parent_run_id"],
+        locked_by=row["locked_by"],
+        heartbeat_at=row["heartbeat_at"],
+        created_at=row["created_at"],
+        updated_at=row["updated_at"],
+    )
+
+
+class RunService:
+    def __init__(
+        self,
+        session_factory: Any | None = None,
+        settings: Settings | None = None,
+    ) -> None:
+        self._session_factory = session_factory or get_session_factory()
+        self._settings = settings or get_settings()
+        self._catalog = get_catalog()
+
+    # ------------------------------------------------------------------ read
+    def _fetch(self, session: Session, run_id: str) -> RunRecord | None:
+        row = session.execute(
+            text(f"SELECT {RUN_COLUMNS} FROM platform.analysis_runs WHERE id = :run_id"),
+            {"run_id": run_id},
+        ).mappings().one_or_none()
+        return None if row is None else _to_run(row)
+
+    def _require(self, session: Session, run_id: str) -> RunRecord:
+        run = self._fetch(session, run_id)
+        if run is None:
+            raise RunNotFound()
+        return run
+
+    def get_run(self, user: AuthUser, run_id: str) -> RunRecord:
+        with self._session_factory() as session:
+            run = self._require(session, run_id)
+        if run.tenant_id != user.tenant_id:
+            raise TenantMismatch()
+        return run
+
+    def get_run_internal(self, run_id: str) -> RunRecord:
+        with self._session_factory() as session:
+            return self._require(session, run_id)
+
+    def list_events(self, user: AuthUser, run_id: str, after_seq: int = 0) -> list[RunEventRecord]:
+        self.get_run(user, run_id)
+        return self.events(run_id, after_seq)
+
+    def events(self, run_id: str, after_seq: int = 0) -> list[RunEventRecord]:
+        with self._session_factory() as session:
+            rows = session.execute(
+                text(
+                    "SELECT seq, stage, event_type, status, duration_ms, payload_json, created_at"
+                    " FROM platform.run_events"
+                    " WHERE run_id = :run_id AND seq > :after_seq"
+                    " ORDER BY seq"
+                ),
+                {"run_id": run_id, "after_seq": after_seq},
+            ).mappings().all()
+        return [
+            RunEventRecord(
+                seq=int(row["seq"]),
+                stage=str(row["stage"]),
+                event_type=str(row["event_type"]),
+                status=str(row["status"]),
+                duration_ms=row["duration_ms"],
+                payload=row["payload_json"] or {},
+                created_at=row["created_at"],
+            )
+            for row in rows
+        ]
+
+    # ---------------------------------------------------------------- create
+    def create_run(
+        self,
+        *,
+        user: AuthUser,
+        question: str,
+        period: str | None,
+        locale: str,
+        parent_run_id: str | None,
+        clarification: str | None,
+        idempotency_key: str | None,
+    ) -> RunRecord:
+        period_value = period or self._catalog.supported_periods[0]
+        if not self._catalog.supports_period(period_value):
+            raise UnsupportedPeriod(f"period {period_value!r} is not supported")
+        request_hash = sha256_hex(
+            canonical_json(
+                {
+                    "question": question,
+                    "period": period_value,
+                    "locale": locale,
+                    "parent_run_id": parent_run_id,
+                    "clarification": clarification,
+                }
+            )
+        )
+        run_id = f"run_{uuid4().hex}"
+        with session_scope() as session:
+            if idempotency_key:
+                existing = self._find_idempotent(session, user.tenant_id, idempotency_key)
+                if existing is not None:
+                    if existing["request_hash"] != request_hash:
+                        raise IdempotencyConflict()
+                    return self._require(session, str(existing["run_id"]))
+
+            meta = dict(
+                session.execute(
+                    text(
+                        "SELECT key, value FROM platform.app_meta"
+                        " WHERE key IN ('data_version', 'rule_version')"
+                    )
+                ).fetchall()
+            )
+            data_version = meta.get("data_version")
+            rule_version = meta.get("rule_version")
+            now = datetime.now(UTC)
+            snapshot_id = self._snapshot_id(
+                tenant_id=user.tenant_id,
+                data_version=data_version,
+                rule_version=rule_version,
+                as_of=now,
+            )
+            if parent_run_id:
+                parent = self._fetch(session, parent_run_id)
+                if parent is None or parent.tenant_id != user.tenant_id:
+                    raise RunNotFound("parent_run_id does not exist for this tenant")
+
+            try:
+                session.execute(
+                    text(
+                        "INSERT INTO platform.analysis_runs"
+                        " (id, tenant_id, user_id, question, period, locale, status,"
+                        "  current_stage, snapshot_id, data_version, rule_version, parent_run_id)"
+                        " VALUES (:id, :tenant_id, CAST(:user_id AS uuid), :question, :period,"
+                        "  :locale, 'QUEUED', 'QUEUED', :snapshot_id, :data_version,"
+                        "  :rule_version, :parent_run_id)"
+                    ),
+                    {
+                        "id": run_id,
+                        "tenant_id": user.tenant_id,
+                        "user_id": user.id,
+                        "question": question,
+                        "period": period_value,
+                        "locale": locale,
+                        "snapshot_id": snapshot_id,
+                        "data_version": data_version,
+                        "rule_version": rule_version,
+                        "parent_run_id": parent_run_id,
+                    },
+                )
+                self._append_event(
+                    session,
+                    run_id=run_id,
+                    stage="QUEUED",
+                    event_type=EVENT_RUN_QUEUED,
+                    status="QUEUED",
+                    payload={"period": period_value},
+                )
+                if idempotency_key:
+                    session.execute(
+                        text(
+                            "INSERT INTO platform.idempotency_keys"
+                            " (tenant_id, key, request_hash, run_id)"
+                            " VALUES (:tenant_id, :key, :request_hash, :run_id)"
+                        ),
+                        {
+                            "tenant_id": user.tenant_id,
+                            "key": idempotency_key,
+                            "request_hash": request_hash,
+                            "run_id": run_id,
+                        },
+                    )
+            except IntegrityError as exc:
+                session.rollback()
+                if idempotency_key:
+                    existing = self._find_idempotent(
+                        session, user.tenant_id, idempotency_key
+                    )
+                    if existing is not None and existing["request_hash"] == request_hash:
+                        return self._require(session, str(existing["run_id"]))
+                raise IdempotencyConflict() from exc
+            run = self._require(session, run_id)
+        return run
+
+    def _find_idempotent(
+        self, session: Session, tenant_id: str, key: str
+    ) -> Mapping[str, Any] | None:
+        return session.execute(
+            text(
+                "SELECT key, request_hash, run_id FROM platform.idempotency_keys"
+                " WHERE tenant_id = :tenant_id AND key = :key"
+            ),
+            {"tenant_id": tenant_id, "key": key},
+        ).mappings().one_or_none()
+
+    @staticmethod
+    def _snapshot_id(
+        *, tenant_id: str, data_version: str | None, rule_version: str | None, as_of: datetime
+    ) -> str:
+        payload = "|".join(
+            [
+                data_version or "unknown-data",
+                as_of.isoformat(),
+                rule_version or "unknown-rule",
+                tenant_id,
+            ]
+        )
+        return sha256(payload.encode("utf-8")).hexdigest()
+
+    # ----------------------------------------------------------------- queue
+    def claim_next(self, worker_id: str) -> RunRecord | None:
+        with session_scope() as session:
+            row = session.execute(
+                text(
+                    "WITH next AS ("
+                    "  SELECT id FROM platform.analysis_runs"
+                    "  WHERE status = 'QUEUED' AND available_at <= now()"
+                    "  ORDER BY created_at"
+                    "  FOR UPDATE SKIP LOCKED"
+                    "  LIMIT 1"
+                    ")"
+                    " UPDATE platform.analysis_runs r"
+                    " SET status = 'RUNNING', current_stage = 'RUNNING',"
+                    "     locked_by = :worker_id, heartbeat_at = now(),"
+                    "     attempt = attempt + 1, version = version + 1, updated_at = now()"
+                    " FROM next WHERE r.id = next.id"
+                    f" RETURNING {RUN_COLUMNS_R}"
+                ),
+                {"worker_id": worker_id},
+            ).mappings().one_or_none()
+            if row is None:
+                return None
+            run = _to_run(row)
+            self._append_event(
+                session,
+                run_id=run.id,
+                stage="RUNNING",
+                event_type=EVENT_RUN_CLAIMED,
+                status="RUNNING",
+                payload={"worker_id": worker_id, "attempt": run.attempt},
+            )
+        return run
+
+    def heartbeat(self, run_id: str, worker_id: str) -> bool:
+        with session_scope() as session:
+            result = session.execute(
+                text(
+                    "UPDATE platform.analysis_runs"
+                    " SET heartbeat_at = now(), updated_at = now()"
+                    " WHERE id = :run_id AND locked_by = :worker_id AND status = 'RUNNING'"
+                ),
+                {"run_id": run_id, "worker_id": worker_id},
+            )
+            return bool(result.rowcount)
+
+    # ---------------------------------------------------------------- stages
+    def mark_stage_started(self, run_id: str, stage: str) -> None:
+        status = STAGE_TO_STATUS[stage]
+        with session_scope() as session:
+            self._require(session, run_id)
+            session.execute(
+                text(
+                    "UPDATE platform.analysis_runs"
+                    " SET status = :status, current_stage = :stage, updated_at = now(),"
+                    "     heartbeat_at = now(), version = version + 1"
+                    " WHERE id = :run_id"
+                ),
+                {"status": status, "stage": stage, "run_id": run_id},
+            )
+            self._append_event(
+                session,
+                run_id=run_id,
+                stage=stage,
+                event_type=EVENT_STAGE_STARTED,
+                status=status,
+            )
+
+    def mark_stage_complete(
+        self,
+        run_id: str,
+        stage: str,
+        *,
+        duration_ms: int | None = None,
+        payload: Mapping[str, Any] | None = None,
+    ) -> None:
+        terminal = stage == STAGE_REPORT
+        with session_scope() as session:
+            self._require(session, run_id)
+            if terminal:
+                session.execute(
+                    text(
+                        "UPDATE platform.analysis_runs"
+                        " SET status = 'COMPLETED', current_stage = 'COMPLETED',"
+                        "     last_completed_stage = :stage, locked_by = NULL,"
+                        "     heartbeat_at = NULL, updated_at = now(),"
+                        "     version = version + 1"
+                        " WHERE id = :run_id"
+                    ),
+                    {"stage": stage, "run_id": run_id},
+                )
+            else:
+                session.execute(
+                    text(
+                        "UPDATE platform.analysis_runs"
+                        " SET last_completed_stage = :stage, updated_at = now(),"
+                        "     version = version + 1"
+                        " WHERE id = :run_id"
+                    ),
+                    {"stage": stage, "run_id": run_id},
+                )
+            self._append_event(
+                session,
+                run_id=run_id,
+                stage=stage,
+                event_type=EVENT_STAGE_COMPLETED,
+                status="COMPLETED" if terminal else STAGE_TO_STATUS[stage],
+                duration_ms=duration_ms,
+                payload=payload,
+            )
+
+    def mark_stage_failed(
+        self,
+        run_id: str,
+        stage: str,
+        *,
+        code: str,
+        message: str,
+        status: str = "FAILED",
+        duration_ms: int | None = None,
+        payload: Mapping[str, Any] | None = None,
+    ) -> None:
+        if status not in TERMINAL_STATUSES:
+            raise ValueError(f"{status} is not a terminal status")
+        with session_scope() as session:
+            self._require(session, run_id)
+            session.execute(
+                text(
+                    "UPDATE platform.analysis_runs"
+                    " SET status = :status, current_stage = :stage, error_code = :code,"
+                    "     error_message = :message, locked_by = NULL, heartbeat_at = NULL,"
+                    "     updated_at = now(), version = version + 1"
+                    " WHERE id = :run_id"
+                ),
+                {
+                    "status": status,
+                    "stage": stage,
+                    "code": code,
+                    "message": message,
+                    "run_id": run_id,
+                },
+            )
+            self._append_event(
+                session,
+                run_id=run_id,
+                stage=stage,
+                event_type=EVENT_STAGE_FAILED,
+                status=status,
+                duration_ms=duration_ms,
+                payload={"error_code": code, **(payload or {})},
+            )
+
+    def store_plan(self, run_id: str, plan: Mapping[str, Any]) -> None:
+        with session_scope() as session:
+            self._require(session, run_id)
+            session.execute(
+                text(
+                    "UPDATE platform.analysis_runs SET plan_json = CAST(:plan AS jsonb),"
+                    " updated_at = now() WHERE id = :run_id"
+                ),
+                {"plan": canonical_json(dict(plan)), "run_id": run_id},
+            )
+
+    # -------------------------------------------------------------- recovery
+    def recover_stale(
+        self, older_than_seconds: int | None = None, max_attempts: int | None = None
+    ) -> int:
+        seconds = older_than_seconds or self._settings.stale_heartbeat_seconds
+        attempts = max_attempts or self._settings.max_attempts
+        recovered = 0
+        with session_scope() as session:
+            rows = session.execute(
+                text(
+                    "SELECT id, attempt FROM platform.analysis_runs"
+                    " WHERE status = 'RUNNING'"
+                    "   AND heartbeat_at IS NOT NULL"
+                    "   AND heartbeat_at < now() - make_interval(secs => :seconds)"
+                    " FOR UPDATE SKIP LOCKED"
+                ),
+                {"seconds": seconds},
+            ).mappings().all()
+            for row in rows:
+                run_id = str(row["id"])
+                if int(row["attempt"]) >= attempts:
+                    session.execute(
+                        text(
+                            "UPDATE platform.analysis_runs"
+                            " SET status = 'FAILED', error_code = 'MAX_ATTEMPTS',"
+                            "     error_message = 'Worker heartbeat expired too many times',"
+                            "     locked_by = NULL, heartbeat_at = NULL, updated_at = now(),"
+                            "     version = version + 1"
+                            " WHERE id = :run_id"
+                        ),
+                        {"run_id": run_id},
+                    )
+                    self._append_event(
+                        session,
+                        run_id=run_id,
+                        stage="RUNNING",
+                        event_type=EVENT_STAGE_FAILED,
+                        status="FAILED",
+                        payload={"error_code": "MAX_ATTEMPTS"},
+                    )
+                else:
+                    session.execute(
+                        text(
+                            "UPDATE platform.analysis_runs"
+                            " SET status = 'QUEUED', current_stage = 'QUEUED',"
+                            "     locked_by = NULL, heartbeat_at = NULL, available_at = now(),"
+                            "     updated_at = now(), version = version + 1"
+                            " WHERE id = :run_id"
+                        ),
+                        {"run_id": run_id},
+                    )
+                    self._append_event(
+                        session,
+                        run_id=run_id,
+                        stage="RUNNING",
+                        event_type=EVENT_RUN_REQUEUED,
+                        status="QUEUED",
+                        payload={"reason": "stale_heartbeat", "attempt": int(row["attempt"])},
+                    )
+                recovered += 1
+        return recovered
+
+    # ---------------------------------------------------------------- events
+    def _append_event(
+        self,
+        session: Session,
+        *,
+        run_id: str,
+        stage: str,
+        event_type: str,
+        status: str,
+        duration_ms: int | None = None,
+        payload: Mapping[str, Any] | None = None,
+    ) -> int:
+        seq = session.execute(
+            text(
+                "SELECT COALESCE(MAX(seq), 0) + 1 FROM platform.run_events"
+                " WHERE run_id = :run_id"
+            ),
+            {"run_id": run_id},
+        ).scalar_one()
+        session.execute(
+            text(
+                "INSERT INTO platform.run_events"
+                " (run_id, seq, stage, event_type, status, duration_ms, payload_json)"
+                " VALUES (:run_id, :seq, :stage, :event_type, :status, :duration_ms,"
+                " CAST(:payload AS jsonb))"
+            ),
+            {
+                "run_id": run_id,
+                "seq": int(seq),
+                "stage": stage,
+                "event_type": event_type,
+                "status": status,
+                "duration_ms": duration_ms,
+                "payload": canonical_json(dict(payload or {})),
+            },
+        )
+        return int(seq)

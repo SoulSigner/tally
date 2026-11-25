@@ -49,6 +49,18 @@ class IdempotencyConflict(TallyError):
     public_message = "The idempotency key was already used with a different request"
 
 
+class RunNotFound(TallyError):
+    code = "RUN_NOT_FOUND"
+    http_status = 404
+    public_message = "Analysis run not found"
+
+
+class TenantMismatch(TallyError):
+    code = "TENANT_MISMATCH"
+    http_status = 403
+    public_message = "The run belongs to another tenant"
+
+
 class CompileError(TallyError):
     code = "COMPILE_ERROR"
     http_status = 422

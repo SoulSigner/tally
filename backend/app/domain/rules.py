@@ -21,6 +21,14 @@ BUCKET_REFUND = "refund"
 BUCKET_FEE = "fee"
 BUCKET_ROUNDING = "rounding"
 
+BUCKET_LABELS: dict[str, str] = {
+    BUCKET_TIMING: "时间性差异",
+    BUCKET_DUPLICATE: "重复结算",
+    BUCKET_REFUND: "退款确认差异",
+    BUCKET_FEE: "手续费净额",
+    BUCKET_ROUNDING: "尾差",
+}
+
 
 @dataclass(frozen=True, slots=True)
 class ReconciliationRule:

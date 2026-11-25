@@ -27,6 +27,8 @@ UPGRADE_STATEMENTS = [
     """,
     "CREATE INDEX idx_runs_tenant_created ON platform.analysis_runs (tenant_id, created_at)",
     "CREATE INDEX idx_audit_tenant_created ON platform.audit_events (tenant_id, created_at)",
+    # Readiness checks read the migration version with the app role.
+    "GRANT SELECT ON public.alembic_version TO tally_app",
 ]
 
 DOWNGRADE_STATEMENTS = [

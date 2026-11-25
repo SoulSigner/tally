@@ -2057,3 +2057,65 @@ pytest -q
 - worker、FastAPI、LangGraph 尚未实现（P2）。
 - 前端尚未开始（P4）。
 - `eval/attacks.yaml` 的 12 个用例已在 pytest 安全套件中固化；P5 再落成 YAML 与评测报告。
+
+---
+
+## 21. P2 实现记录（2026-11-26）
+
+### 21.1 已完成任务
+
+| # | 任务 | 状态 | 证据 |
+|---|---|---|---|
+| 2.1 | FastAPI 入口、错误映射、request id | 完成 | `/healthz`、`/readyz`、`X-Request-ID` |
+| 2.2 | JWT 登录、`/me`、角色/scope 依赖 | 完成 | `test_api.py`：过期、篡改、scope 伪造均 401 |
+| 2.3 | 运行/事件/幂等表与 API | 完成 | 幂等同请求返回同一 run；不同请求 409 |
+| 2.4 | RunService 创建/查询 | 完成 | `POST /api/v1/analyses` → 202 |
+| 2.5 | Worker + `SKIP LOCKED` + heartbeat | 完成 | 两 worker 领取不同 run；只允许持锁者续心跳 |
+| 2.6 | LangGraph 骨架 + resume_router | 完成 | 9 个阶段事件写入 `run_events` |
+| 2.7 | 阶段级恢复 + reaper | 完成 | `execute` 后崩溃恢复，evidence 不重复 |
+| 2.8 | RLS / 租户隔离 | 完成 | API 跨租户 403；执行器错配租户返回 0 行 |
+| 2.9 | 第 2 周测试 | 完成 | 全量 371 passed |
+
+### 21.2 API（当前）
+
+```text
+GET  /healthz
+GET  /readyz
+POST /api/v1/auth/login
+POST /api/v1/auth/logout
+GET  /api/v1/me
+POST /api/v1/analyses           # 202，支持 Idempotency-Key
+GET  /api/v1/analyses/{id}
+GET  /api/v1/analyses/{id}/events?after_seq=0
+```
+
+### 21.3 运行方式
+
+```powershell
+$env:PYTHONPATH="backend"
+uvicorn app.main:app --port 8000
+# 另一个终端
+python -m app.workers.analysis_worker
+# 可选：心跳回收
+python -m app.workers.reaper
+```
+
+### 21.4 实现决策
+
+- **确定性兜底图**：P2 先让 9 个阶段可运行（plan/ground/query_plan 使用确定性 fallback），
+  P3 再把 plan/query_plan 换成 LLM 节点；阶段契约与事件格式不变。
+- **阶段持久化**：`mark_stage_started/complete` 与 `run_events` 同事务写入；
+  `last_completed_stage` 是恢复入口，节点通过查询 evidence 幂等重放。
+- **队列**：`FOR UPDATE SKIP LOCKED` 单条领取；claim 时 `attempt += 1`；
+  心跳过期 60s 由 reaper 重新入队，超过 `MAX_ATTEMPTS` 置 `FAILED/MAX_ATTEMPTS`。
+- **权限**：新增迁移 `0006_claims_delete`，允许 app 角色在重算时替换派生 claims；
+  `audit_events` 仍然 append-only。
+- **错误映射**：`TallyError` 统一为 `{"error": {code, message, request_id, details}}`；
+  Guard 拒绝 → `BLOCKED/QUERY_BLOCKED`，成本超预算 → `BLOCKED/COST_BUDGET_EXCEEDED`，
+  验证失败 → `VERIFICATION_FAILED`。
+
+### 21.5 已知限制
+
+- Planner/QuerySpec 还没有接 LLM（P3）。
+- 报告为确定性 Markdown（P4 接 Report Writer 与前端）。
+- Worker 采用单进程轮询；P5 再补并发与超时演练。
