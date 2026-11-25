@@ -2119,3 +2119,81 @@ python -m app.workers.reaper
 - Planner/QuerySpec 还没有接 LLM（P3）。
 - 报告为确定性 Markdown（P4 接 Report Writer 与前端）。
 - Worker 采用单进程轮询；P5 再补并发与超时演练。
+
+---
+
+## 22. P4 实现记录（2026-11-26）
+
+### 22.1 已完成任务
+
+| # | 任务 | 状态 | 证据 |
+|---|---|---|---|
+| 4.1 | Report Writer + 引用 | 完成 | `test_report_writer.py`；LLM 文本必须命中 claim 白名单 |
+| 4.2 | 报告 API | 完成 | `GET /analyses/{id}/report`，未验证时 409 |
+| 4.3 | React 脚手架、AuthProvider、AppShell | 完成 | token 仅存内存，刷新需重新登录 |
+| 4.4 | 分析工作台 | 完成 | 问题输入、阶段时间线、KPI、差异桥、报告、证据抽屉 |
+| 4.5 | 治理中心 | 完成 | 规则/指标/Guard 检查项/12 攻击用例说明 |
+| 4.6 | 评测面板 | 完成（空状态） | 无真实评测结果时显示空状态，不填示例数字 |
+| 4.7 | 前端轮询与错误处理 | 完成 | `useRunPolling` 终态停止；401/403/阻断/验证失败状态 |
+| 4.8 | 前端测试与构建 | 完成 | `npm test` 13 passed；`npm run build` 成功 |
+
+### 22.2 新增 API
+
+```text
+GET /api/v1/analyses/{id}                     # run + events + kpis + bridge + claims + verification
+GET /api/v1/analyses/{id}/report              # Markdown + structured + claim refs（未验证 409）
+GET /api/v1/analyses/{id}/evidence/{query_key} # SQL、参数、hash、结果摘要
+GET /api/v1/catalog/metrics                   # 指标、bucket、规则版本
+```
+
+### 22.3 报告与数字白名单
+
+- Report Writer 先尝试 LLM；文本必须：
+  - 不含 raw HTML（`script/iframe/object/embed/style/link/meta`）；
+  - 每个数字命中 `NumberWhitelist`（claim 金额、条数、派生百分比、期间、规则版本）；
+  - 至少引用成交额与总差额，否则回退到确定性 Markdown。
+- `eval` 未生成前，前端评测页显示空状态与目标值，并明确标注“目标值 ≠ 实测值”。
+
+### 22.4 前端结构
+
+```text
+frontend/src/
+├─ api/{client.ts,types.ts}
+├─ auth/AuthProvider.tsx
+├─ components/{AppShell,KpiStrip,BridgeTable,CompositionPanel,
+│              VerificationBadge,RunTimeline,ReportPanel,
+│              EvidenceDrawer,StateView}.tsx
+├─ hooks/useRunPolling.ts
+├─ pages/{LoginPage,AnalysisPage,GovernancePage,EvaluationPage}.tsx
+└─ styles/{tokens.css,global.css}
+```
+
+- 视觉遵循计划书 C 极简 SaaS：`#F5F7FB` 背景、白卡片、蓝色强调、等宽数字；
+- 红色只用于负数/错误，绿色只用于通过/残差为零；
+- Markdown 使用 `react-markdown` + `remark-gfm`，不启用 raw HTML；
+- 轮询采用自定义 `useRunPolling`（未引入 TanStack Query），终态立即停止；
+- 前端不接触 DeepSeek Key、数据库 URL 或 JWT secret。
+
+### 22.5 端到端冒烟（真实 HTTP + Worker + 静态前端）
+
+```text
+login: analyst@acme.test / acme-retail / analyst
+created run: run_6716684a... status=QUEUED
+run status: COMPLETED stage=report
+kpis: gross=879200000 recognized=842000000 diff=-37200000
+verification: PASSED residual=0 checks=15
+claims: 7 verified=7
+bridge buckets: 5
+report chars=855 claim_refs=7 rule=v1.3
+evidence sql_hash=697fe58c059f result_hash=4be2bf65a615 rows=1
+catalog metrics=4 buckets=5
+frontend index: HTTP 200 contains Tally=True
+deep link: HTTP 200 contains root=True
+events: 20 last=report/stage_completed
+```
+
+### 22.6 已知限制
+
+- 真实 DeepSeek 调用未在本机执行（无 Key），`llm` marker 留待本地手动验证；默认 `LLM_PROVIDER=mock`。
+- 审计查询 API 与治理页审计表在 P5 接入。
+- 评测页尚无真实指标，P5 生成 `eval/report.md` 后接入。

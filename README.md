@@ -10,8 +10,8 @@
 |---|---|
 | P1（第 1 周）数据与治理底座 | 完成（318 tests passed） |
 | P2（第 2 周）后端与编排骨架 | 完成（371 tests passed） |
-| P3（第 3 周）Agent 与验证 | 未开始 |
-| P4（第 4 周）报告与前端 | 未开始 |
+| P3（第 3 周）Agent 与验证 | 完成（430 tests passed） |
+| P4（第 4 周）报告与前端 | 完成（前端 13 tests + build 通过） |
 | P5（第 5 周）评测与加固 | 未开始 |
 | P6（第 6 周）作品集与缓冲 | 未开始 |
 
@@ -59,6 +59,27 @@ acme-retail: gross=879200000 recognized=842000000 difference=-37200000 residual=
   fee -3400000(4325) rounding -500000(204)
 globex-demo: gross=38020346 recognized=37871885 difference=-148461 residual=0
 ```
+
+## 运行完整应用
+
+```powershell
+# 终端 1：API
+$env:PYTHONPATH="backend"
+uvicorn app.main:app --port 8000
+
+# 终端 2：Worker
+$env:PYTHONPATH="backend"
+python -m app.workers.analysis_worker
+
+# 终端 3：前端开发服务器（Vite 代理 /api 到 8000）
+cd frontend
+npm install
+npm run dev
+```
+
+生产形态下 `npm run build` 的产物由 FastAPI 直接托管：打开 `http://127.0.0.1:8000` 即可使用三页控制台。
+默认 `LLM_PROVIDER=mock`（确定性、离线）；配置 `DEEPSEEK_API_KEY` 并设置 `LLM_PROVIDER=deepseek` 后启用真实模型，
+真实调用测试标记为 `llm`，只在本地手动运行。
 
 ## 测试
 

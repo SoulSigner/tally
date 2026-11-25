@@ -2,11 +2,35 @@
 
 from __future__ import annotations
 
-from fastapi import FastAPI
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.api.errors import register_error_handlers
 from app.api.routes import analyses, auth, catalog, health
 from app.core.request_context import RequestIdMiddleware
+
+FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+RESERVED_PREFIXES = ("api/", "healthz", "readyz", "docs", "openapi.json", "redoc")
+
+
+def _mount_frontend(app: FastAPI) -> None:
+    if not FRONTEND_DIST.is_dir():
+        return
+    assets_dir = FRONTEND_DIST / "assets"
+    if assets_dir.is_dir():
+        app.mount("/assets", StaticFiles(directory=assets_dir), name="assets")
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    def spa_fallback(full_path: str) -> FileResponse:
+        if full_path.startswith(RESERVED_PREFIXES):
+            raise HTTPException(status_code=404, detail="Not found")
+        index = FRONTEND_DIST / "index.html"
+        if not index.is_file():
+            raise HTTPException(status_code=404, detail="Frontend not built")
+        return FileResponse(index)
 
 
 def create_app() -> FastAPI:
@@ -21,6 +45,7 @@ def create_app() -> FastAPI:
     app.include_router(auth.router, prefix="/api/v1")
     app.include_router(analyses.router, prefix="/api/v1")
     app.include_router(catalog.router, prefix="/api/v1")
+    _mount_frontend(app)
     return app
 
 
