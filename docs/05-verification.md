@@ -385,6 +385,23 @@ ruff check backend                      → All checks passed
 - OpenAPI 文档包含 `RunDetailResponse`、`DrilldownPayload` 等 schema；
 - 生成类型与手写类型的差异（可选字段、`Record<string, unknown>`、string 状态）已在 docs/03 §25.18 记录。
 
+### 2.26 真实 DeepSeek 验证（OPT-02 部分完成，2026-11-26）
+
+```text
+LLM_PROVIDER=deepseek pytest -m llm -q   → 3 passed in 24.28s
+```
+
+关键结果：
+
+- 模型名修正：`deepseek-v4.1-flash`（无效，API 400）→ `deepseek-flash`；
+- Planner 真实调用：无 fallback，plan 通过 schema；prompt=721 / completion=320 tokens，2.7s；
+- QuerySpec Agent 真实调用：intent 含 `control_totals`、`difference_bridge`；
+- Report Writer：模型草稿含未验证数字，被数字白名单拒绝（`VerificationFailed`）——契约成立；
+- 白名单据真实输出改进（金额绝对值、bucket 数量、0–10 排版序号），并修复了一个
+  “迭代中扩展列表”导致的死循环。
+
+未完成：完整 20 题真实评测与成本回填（见 docs/03 §25.19 限制）。
+
 ---
 
 ## 3. Definition of Done 对照

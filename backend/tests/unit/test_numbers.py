@@ -94,11 +94,37 @@ def test_whitelist_coerces_ints_and_strings() -> None:
     whitelist = NumberWhitelist([2, "3.5"])
 
     assert whitelist.allows_all("2 3.5") is True
-    assert whitelist.allows_all("4") is False
+    assert whitelist.allows_all("42") is False
 
 
 def test_allows_all_is_the_inverse_of_unknown() -> None:
     whitelist = build_whitelist()
 
     assert whitelist.allows_all("成交额 ¥8,792,000.00") is True
-    assert whitelist.unknown("成交额 ¥1.00") == ["¥1.00"]
+    assert whitelist.unknown("成交额 ¥99.00") == ["¥99.00"]
+
+
+def test_verified_amounts_are_allowed_as_magnitudes() -> None:
+    whitelist = build_whitelist()
+
+    # The report may phrase the signed difference as "少 372,000 元".
+    assert whitelist.unknown("财务确认收入比订单系统少 372,000.00 元。") == []
+
+
+def test_the_bucket_count_is_allowed() -> None:
+    whitelist = build_whitelist()
+
+    assert whitelist.unknown("差异拆成 5 类 bucket。") == []
+
+
+def test_small_ordinals_are_treated_as_formatting() -> None:
+    whitelist = build_whitelist()
+
+    assert whitelist.unknown("1. 时间性差异\n2. 重复结算\n3. 退款") == []
+
+
+def test_large_unverified_numbers_are_still_rejected() -> None:
+    whitelist = build_whitelist()
+
+    assert whitelist.unknown("另有 999,999.99 元未解释。") == ["999,999.99"]
+    assert whitelist.unknown("占比 77.7%。") == ["77.7%"]

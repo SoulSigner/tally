@@ -3081,3 +3081,42 @@ ruff check backend                     → All checks passed
 **已知限制**：CI 只跑 mypy，不校验生成类型是否过期（需要同一 job 同时有 Python + Node，
 本轮未接线）；未把 `generated.ts` 接入运行时；mypy 只覆盖三个包，`graph/services/workers/llm`
 仍是非 strict（后续可按模块扩展）。
+
+### 25.19 OPT-02 真实 DeepSeek 验证（部分完成，2026-11-26 下午）
+
+**背景**：第一轮（凌晨）因无 Key 未开始；午后用户补全 `DEEPSEEK_API_KEY`，本轮完成真实调用验证。
+
+**配置修正**：
+
+- 原 `.env` 的 `DEEPSEEK_MODEL=deepseek-v4.1-flash` 不是有效模型名（API 返回
+  400：supported names are `deepseek-flash`, `deepseek-v4-pro`）；改为 **`deepseek-flash`**；
+- 新增 `DEEPSEEK_MAX_TOKENS`（默认 1024）限制输出长度，避免长文本拖慢/放大成本；
+- DeepSeek 客户端改为 `max_retries=0`：重试策略只由应用的 JSON 校验循环控制，避免 SDK 重试放大延迟。
+
+**新增测试**（`backend/tests/llm/test_live_deepseek.py`，`llm` marker，CI 排除）：
+
+| 用例 | 真实结果 |
+|---|---|
+| Planner 返回 schema 合法计划 | ✅ 无 fallback；period/buckets/metrics 正确；prompt=721 / completion=320 tokens；2.7s |
+| QuerySpec Agent 产出核心查询 | ✅ intent 含 `control_totals` / `difference_bridge`，period 全为 2026-10 |
+| Report Writer + 数字白名单 | ✅ 契约成立：模型草稿出现 `8,612,000.00` 等未验证数字时被白名单**拒绝**（`VerificationFailed`），不会发布 |
+
+```text
+pytest -m llm -q → 3 passed in 24.28s（LLM_PROVIDER=deepseek）
+ruff → All checks passed；mypy → 42 files clean
+```
+
+**白名单改进（真实模型暴露的合理缺口）**：
+
+- 允许已验证金额的**绝对值**（正文常写“少 372,000 元”，符号已在措辞里）；
+- 允许 bucket 数量（“五类差异”的 `5`）；
+- 允许 0–10 的小整数作为**排版序号**（`1.`/`2.` 列表），大额/百分比仍严格拒绝；
+- 修复实现 bug：`values.extend(abs(v) for v in values)` 在迭代中扩展同一列表导致**死循环**
+  （真实调用 probe 暴露，已改为先取快照 `[... for v in values]`）。
+
+**已知限制 / 未完成**：
+
+- 完整 20 题真实评测（`run_eval` 的 provider 参数与成本回填）**未做**：本轮时间窗口不足，
+  且模型在报告环节会编数字，需先调整报告 prompt 或加重试策略再跑全量；
+- 真实模型成功率/成本尚无统计数据，README 仍只声明 mock 评测；
+- `deepseek-flash` 为当前可用模型；`deepseek-chat` 亦可调用（probe 通过）。

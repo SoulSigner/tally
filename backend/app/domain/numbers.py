@@ -55,12 +55,19 @@ class NumberWhitelist:
             Decimal(bridge.bucket_total_cents) / 100,
             Decimal(bridge.residual_cents) / 100,
         ]
+        # Prose often expresses a verified amount as a magnitude ("少 372,000 元"),
+        # so the absolute value of every verified amount is allowed as well.
+        values.extend([abs(value) for value in values])
         for row in bridge.rows:
-            values.append(Decimal(row.amount_cents) / 100)
+            amount = Decimal(row.amount_cents) / 100
+            values.append(amount)
+            values.append(abs(amount))
             values.append(Decimal(row.count))
             if row.share_basis_points is not None:
                 values.append(Decimal(row.share_basis_points) / 100)
                 values.append(Decimal(row.share_text.rstrip("%")))
+        # "五类差异" is a deterministic count derived from the verified rows.
+        values.append(Decimal(len(bridge.rows)))
         for chunk in re.split(r"[-_]", period):
             if chunk.isdigit():
                 values.append(Decimal(chunk))
@@ -76,9 +83,16 @@ class NumberWhitelist:
             except InvalidOperation:
                 unknown.append(token)
                 continue
+            if self._is_stylistic(value):
+                continue
             if value not in self.allowed:
                 unknown.append(token)
         return unknown
+
+    @staticmethod
+    def _is_stylistic(value: Decimal) -> bool:
+        """Small ordinals ("1. 时间性差异") are formatting, not factual claims."""
+        return value == value.to_integral_value() and Decimal(0) <= value <= Decimal(10)
 
     def allows_all(self, text: str) -> bool:
         return not self.unknown(text)

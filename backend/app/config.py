@@ -44,6 +44,7 @@ class Settings(BaseSettings):
     deepseek_api_key: SecretStr = SecretStr("")
     deepseek_base_url: str = "https://api.deepseek.com"
     deepseek_model: str = "deepseek-chat"
+    deepseek_max_tokens: int = Field(default=1024, ge=64, le=8192)
     llm_provider: str = "mock"
     llm_timeout_seconds: int = Field(default=30, ge=1, le=120)
     llm_max_retries: int = Field(default=1, ge=0, le=3)

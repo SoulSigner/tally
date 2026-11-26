@@ -34,6 +34,9 @@ class DeepSeekProvider:
                 api_key=api_key,
                 base_url=self.settings.deepseek_base_url,
                 timeout=self.timeout,
+                # Our own retry loop (JSON validation) controls attempts; letting
+                # the SDK retry too multiplies latency and token spend.
+                max_retries=0,
             )
         self._client = client
 
@@ -59,6 +62,7 @@ class DeepSeekProvider:
                     model=self.model,
                     messages=messages,
                     temperature=0,
+                    max_tokens=self.settings.deepseek_max_tokens,
                     response_format={"type": "json_object"},
                 )
                 content = completion.choices[0].message.content or ""
@@ -94,6 +98,7 @@ class DeepSeekProvider:
                     {"role": "user", "content": user},
                 ],
                 temperature=0,
+                max_tokens=self.settings.deepseek_max_tokens,
             )
             text = completion.choices[0].message.content or ""
         except Exception as exc:  # noqa: BLE001 - SDK raises vendor-specific errors

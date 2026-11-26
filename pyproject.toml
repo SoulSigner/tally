@@ -48,7 +48,7 @@ markers = [
     "integration: tests that need a real PostgreSQL instance",
     "security: SQL policy / attack-surface tests",
 ]
-addopts = "-ra"
+addopts = "-ra -m \"not llm\""
 
 [tool.ruff]
 line-length = 100

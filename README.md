@@ -121,6 +121,7 @@ mypy                           # 核心模块（core/domain/api）strict 类型�
 pytest -q                      # 单元测试；数据库不可用时集成/安全 DB 用例自动跳过
 pytest backend/tests/integration -q
 pytest backend/tests/security -q
+$env:LLM_PROVIDER="deepseek"; pytest -m llm -q   # 真实 DeepSeek（本地手动，需 Key；CI 排除）
 ```
 
 ## 评测结果（实测）
