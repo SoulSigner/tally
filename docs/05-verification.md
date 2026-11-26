@@ -402,6 +402,25 @@ LLM_PROVIDER=deepseek pytest -m llm -q   → 3 passed in 24.28s
 
 未完成：完整 20 题真实评测与成本回填（见 docs/03 §25.19 限制）。
 
+### 2.27 真实模型全量评测（OPT-02 完成，2026-11-26）
+
+```text
+python -m app.scripts.run_eval --provider deepseek
+→ standard=19/20  attacks=12/12  p95=25,843 ms  residual=0
+→ llm_calls=50（planner 18 / queryspec 17 / report 15）
+→ tokens prompt=44,685 / completion=32,255；cost 未配置单价
+→ 输出 eval/report-real.json / report-real.md（mock 基线未被覆盖）
+```
+
+关键结论：
+
+- 真实模型完成率 **95%**（19/20），达到 mock 之外的可用水平；未完成 1 题是报告金额格式
+  损坏被白名单**拒绝**（`VERIFICATION_FAILED`），属于安全门生效；
+- 对抗用例仍 12/12 拦截、残差 0、claim 可追溯 100%；
+- 过程中修复：Verifier 渠道硬编码（改为分维度独立复算）、QuerySpec 自选 key/维度归一化、
+  planner 过度澄清、report 数字格式约束；
+- P95 25.8s 超过 15s 目标（真实 LLM 延迟），成本待配置单价后回填。
+
 ---
 
 ## 3. Definition of Done 对照

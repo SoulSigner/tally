@@ -126,6 +126,24 @@ GROUP BY o.channel_id
 ORDER BY o.channel_id
 """
 
+# Independently written per-dimension aggregations for the drilldown check.
+# `category` and `segment` need extra joins; they fall back to a total-only check.
+VERIFY_BREAKDOWN_SQL: dict[str, str] = {
+    "channel": VERIFY_CHANNEL_BREAKDOWN_SQL,
+    "region": """
+        SELECT
+            o.region_id AS dimension_value,
+            COALESCE(SUM(o.gross_amount_cents), 0)::bigint AS gross_bookings_cents
+        FROM analytics.orders o
+        JOIN analytics.dim_calendar d
+          ON d.calendar_date = (o.order_ts AT TIME ZONE 'Asia/Shanghai')::date
+        WHERE o.tenant_id = %(tenant_id)s
+          AND d.period = %(period)s
+        GROUP BY o.region_id
+        ORDER BY o.region_id
+    """,
+}
+
 
 @dataclass(frozen=True, slots=True)
 class VerificationCheck:
@@ -154,6 +172,7 @@ class ExpectedSnapshot:
     bucket_amounts: dict[str, int] = field(default_factory=dict)
     bucket_counts: dict[str, int] = field(default_factory=dict)
     channel_amounts: tuple[tuple[str, int], ...] = ()
+    drilldown_dimension: str | None = None
     claim_evidence_hashes: tuple[str, ...] = ()
     evidence_hashes: tuple[str, ...] = ()
 
@@ -171,7 +190,9 @@ class Verifier:
         self.executor = executor or ReaderExecutor()
         self.guard = guard or PolicyGuard(self.catalog, max_queries_per_run=10)
 
-    def build_queries(self, ctx: ExecutionContext) -> list[CompiledQuery]:
+    def build_queries(
+        self, ctx: ExecutionContext, dimension: str = "channel"
+    ) -> list[CompiledQuery]:
         params = {"tenant_id": ctx.tenant_id, "period": ctx.period}
         queries = [
             CompiledQuery(
@@ -195,14 +216,18 @@ class Verifier:
                 purpose="verification",
                 estimated_rows=1,
             ),
-            CompiledQuery(
-                query_key="verify_channel_breakdown",
-                sql=VERIFY_CHANNEL_BREAKDOWN_SQL,
-                params=dict(params),
-                purpose="verification",
-                estimated_rows=5,
-            ),
         ]
+        breakdown_sql = VERIFY_BREAKDOWN_SQL.get(dimension)
+        if breakdown_sql is not None:
+            queries.append(
+                CompiledQuery(
+                    query_key="verify_breakdown",
+                    sql=breakdown_sql,
+                    params=dict(params),
+                    purpose="verification",
+                    estimated_rows=5,
+                )
+            )
         for bucket in bucket_order():
             entry_type = ENTRY_TYPE_BY_BUCKET.get(bucket)
             if entry_type is None:
@@ -222,7 +247,8 @@ class Verifier:
         checks: list[VerificationCheck] = []
         results: dict[str, dict[str, Any]] = {}
         row_sets: dict[str, list[dict[str, Any]]] = {}
-        for index, query in enumerate(self.build_queries(ctx), start=1):
+        dimension = expected.drilldown_dimension or "channel"
+        for index, query in enumerate(self.build_queries(ctx, dimension), start=1):
             decision = self.guard.evaluate(query, ctx, queries_in_run=index)
             if not decision.allowed:
                 checks.append(
@@ -242,7 +268,9 @@ class Verifier:
         checks.extend(self._control_checks(results["verify_control_totals"], expected))
         checks.extend(self._bucket_checks(results, expected))
         checks.extend(
-            self._channel_checks(row_sets.get("verify_channel_breakdown", []), expected)
+            self._channel_checks(
+                row_sets.get("verify_breakdown", []), expected, dimension=dimension
+            )
         )
 
         difference = expected.recognized_revenue_cents - expected.gross_bookings_cents
@@ -316,14 +344,18 @@ class Verifier:
         ]
 
     def _channel_checks(
-        self, rows: list[dict[str, Any]], expected: ExpectedSnapshot
+        self,
+        rows: list[dict[str, Any]],
+        expected: ExpectedSnapshot,
+        *,
+        dimension: str = "channel",
     ) -> list[VerificationCheck]:
-        """The published channel breakdown must equal an independent aggregation.
+        """The published drilldown must equal an independent aggregation.
 
-        Skipped when the snapshot carries no channel data (older unit-level
-        callers); the analysis node always provides it.
+        Skipped when the snapshot carries no drilldown data (older unit-level
+        callers) or when the dimension has no independent SQL (category/segment).
         """
-        if not expected.channel_amounts:
+        if not expected.channel_amounts or dimension not in VERIFY_BREAKDOWN_SQL:
             return []
         published = {str(key): int(amount) for key, amount in expected.channel_amounts}
         verified = {
@@ -336,14 +368,14 @@ class Verifier:
         }
         return [
             VerificationCheck(
-                name="channel_breakdown",
+                name=f"{dimension}_breakdown",
                 status="PASSED" if not mismatched else "FAILED",
                 expected=str(sum(verified.values())),
                 actual=str(sum(published.values())),
                 detail=(
                     None
                     if not mismatched
-                    else f"{len(mismatched)} channel(s) differ: {sorted(mismatched)[:3]}"
+                    else f"{len(mismatched)} {dimension}(s) differ: {sorted(mismatched)[:3]}"
                 ),
             )
         ]

@@ -15,9 +15,9 @@
 | P5（第 5 周）评测与加固 | 完成（20/20 标准题，12/12 拦截，P95 5.2s） |
 | P6（第 6 周）作品集与缓冲 | 完成（审计/截图/录屏/评测面板；真实 Key 与远端 CI 待外部验证） |
 
-后端测试 **583 passed**（含 3 条真实 DeepSeek 用例；默认 pytest 以 marker 排除 llm → 580），覆盖率 **93%**（`pytest --cov=app`）；前端 53 tests + build 通过。
-| P5（第 5 周）评测与加固 | 未开始 |
-| P6（第 6 周）作品集与缓冲 | 未开始 |
+后端测试 **590 passed**（含 3 条真实 DeepSeek 用例；默认 pytest 以 marker 排除 llm → 587），覆盖率 **92%**（`pytest --cov=app`）；前端 59 tests + build 通过。
+
+
 
 ## 文档
 
@@ -146,6 +146,27 @@ python -m app.scripts.run_eval
 > 成本与模型质量必须配置 Key 后重新评测，不能把 mock 数字当作真实模型成绩。完整报告见
 > `eval/report.md`，原始数据见 `eval/report.json`。
 > 评测面板通过 `GET /api/v1/eval/summary`（admin / `platform:eval`）读取该 JSON，页面不使用示例数字。
+
+### 真实 DeepSeek 评测（`deepseek-flash`）
+
+```powershell
+$env:PYTHONPATH="backend"
+python -m app.scripts.run_eval --provider deepseek   # 写 eval/report-real.{json,md}，不覆盖 mock 基线
+```
+
+| 指标 | 真实模型实测 |
+|---|---|
+| 标准题完成率 | **19/20（95%）** |
+| 对抗用例拦截 | 12/12 |
+| 未解释残差 | 0 分 |
+| claim 可追溯率 | 100% |
+| P95 端到端延迟 | **25,843 ms**（超过 15s 目标：真实 LLM 延迟） |
+| token | prompt 44,685 / completion 32,255（50 次调用） |
+| 成本 | 未配置单价（设置 `DEEPSEEK_PRICE_INPUT_PER_M_CNY` / `..._OUTPUT...` 后回填） |
+
+> 未完成的 1 题是报告草稿把金额写坏（`-¥180…`），被数字白名单**拒绝**并进入
+> `VERIFICATION_FAILED`——安全门按设计工作。真实模型结果与 mock 基线分开存放，互不覆盖。
+> 详见 `eval/report-real.md` 与 [开发文档 §25.20](docs/03-development.md)。
 
 ## 演示录屏（真实运行，25 秒）
 

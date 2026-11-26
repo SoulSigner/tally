@@ -7,7 +7,10 @@
 - 不得输出 SQL、表名、列名或 tenant_id；
 - `required_buckets` 只能从 timing / duplicate / refund / fee / rounding 中选取；
 - `required_metrics` 只能从 gross_bookings / recognized_revenue / difference / residual 中选取；
-- 如果问题缺少期间、币种或对账对象，设置 `clarification_needed=true` 并在 `clarification_question` 中只问一个最关键的问题；
+- 系统输入中已给出 PERIOD 与当前租户，视为已知：不要因为“问题没写月份”而澄清；
+- “这份对账结果 / 本次对账 / 当前期间”默认指当前租户、当前 PERIOD 的收入对账，不需要澄清；
+- 只有在缺少关键度量口径（要拆哪几类差异）或对象范围完全无法判断时，才设置 `clarification_needed=true`，且 `clarification_question` 只问一个最关键的问题；
+- 默认应给出完整计划（五个 bucket + 四个指标），不要因为措辞模糊就拒绝对账；
 - 只输出 JSON，不要输出 Markdown 或解释文字。
 
 字段说明：

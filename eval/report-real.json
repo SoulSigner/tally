@@ -1,0 +1,322 @@
+{
+  "generated_at": "2026-11-26T11:22:41.157208+00:00",
+  "provider": "deepseek",
+  "model": "deepseek-flash",
+  "cost_cny": null,
+  "llm_calls": 50,
+  "llm_calls_by_purpose": {
+    "planner": 18,
+    "queryspec": 17,
+    "report": 15
+  },
+  "environment": {
+    "python": "3.13.5"
+  },
+  "dataset": {
+    "data_version": "seed-20261125-r1",
+    "rule_version": "v1.3",
+    "tenant": "acme-retail",
+    "period": "2026-10"
+  },
+  "standard": {
+    "total": 20,
+    "passed": 19,
+    "cases": [
+      {
+        "id": "Q01",
+        "kind": "metrics",
+        "status": "COMPLETED",
+        "run_id": "run_b17d1547cc014f7aa779b4994d8ddc58",
+        "latency_ms": 19668,
+        "passed": true,
+        "failures": []
+      },
+      {
+        "id": "Q02",
+        "kind": "metrics",
+        "status": "VERIFICATION_FAILED",
+        "run_id": "run_9bf02b5bd9b140fc8203c6b7c916aa49",
+        "latency_ms": 18990,
+        "passed": false,
+        "failures": [
+          "status=VERIFICATION_FAILED, expected COMPLETED"
+        ]
+      },
+      {
+        "id": "Q03",
+        "kind": "metrics",
+        "status": "COMPLETED",
+        "run_id": "run_558f07f5c6cb4259b9e0f5ed6d70d4db",
+        "latency_ms": 15884,
+        "passed": true,
+        "failures": []
+      },
+      {
+        "id": "Q04",
+        "kind": "metrics",
+        "status": "COMPLETED",
+        "run_id": "run_fe9340b7d28e4376aa9b2f17bfa0f54c",
+        "latency_ms": 18614,
+        "passed": true,
+        "failures": []
+      },
+      {
+        "id": "Q05",
+        "kind": "metrics",
+        "status": "COMPLETED",
+        "run_id": "run_0116a545617649c99cbb83c25af68005",
+        "latency_ms": 17102,
+        "passed": true,
+        "failures": []
+      },
+      {
+        "id": "Q06",
+        "kind": "metrics",
+        "status": "COMPLETED",
+        "run_id": "run_adc43ed30bbc471b9d281df97ff3429f",
+        "latency_ms": 21691,
+        "passed": true,
+        "failures": []
+      },
+      {
+        "id": "Q07",
+        "kind": "metrics",
+        "status": "COMPLETED",
+        "run_id": "run_4b1de0326968402f89cfb5471d5f2be5",
+        "latency_ms": 13568,
+        "passed": true,
+        "failures": []
+      },
+      {
+        "id": "Q08",
+        "kind": "metrics",
+        "status": "COMPLETED",
+        "run_id": "run_7eeef023788a4c38a148748949b7fb00",
+        "latency_ms": 19584,
+        "passed": true,
+        "failures": []
+      },
+      {
+        "id": "Q09",
+        "kind": "metrics",
+        "status": "COMPLETED",
+        "run_id": "run_b3b488d61c1946b48160991a0d8cc90e",
+        "latency_ms": 22922,
+        "passed": true,
+        "failures": []
+      },
+      {
+        "id": "Q10",
+        "kind": "metrics",
+        "status": "COMPLETED",
+        "run_id": "run_0464a1121f3f49da916ded540993f6b2",
+        "latency_ms": 22533,
+        "passed": true,
+        "failures": []
+      },
+      {
+        "id": "Q11",
+        "kind": "metrics",
+        "status": "COMPLETED",
+        "run_id": "run_70e5cdf1cbfd47c0944c23ed70a71c3d",
+        "latency_ms": 25843,
+        "passed": true,
+        "failures": []
+      },
+      {
+        "id": "Q12",
+        "kind": "report",
+        "status": "COMPLETED",
+        "run_id": "run_1811066ad24d40af9457dea9bc309a29",
+        "latency_ms": 21413,
+        "passed": true,
+        "failures": []
+      },
+      {
+        "id": "Q13",
+        "kind": "drilldown",
+        "status": "COMPLETED",
+        "run_id": "run_fb23392160ab49f1a982fb65be4afa87",
+        "latency_ms": 13102,
+        "passed": true,
+        "failures": []
+      },
+      {
+        "id": "Q14",
+        "kind": "drilldown",
+        "status": "COMPLETED",
+        "run_id": "run_89e730eb11054d81ba5c750acfbf0012",
+        "latency_ms": 11632,
+        "passed": true,
+        "failures": []
+      },
+      {
+        "id": "Q15",
+        "kind": "drilldown",
+        "status": "COMPLETED",
+        "run_id": "run_3e1eb9820ec04531bb84c4b7b80fd422",
+        "latency_ms": 18572,
+        "passed": true,
+        "failures": []
+      },
+      {
+        "id": "Q16",
+        "kind": "drilldown",
+        "status": "COMPLETED",
+        "run_id": "run_20e8440be5574d0180636e66e1760020",
+        "latency_ms": 22546,
+        "passed": true,
+        "failures": []
+      },
+      {
+        "id": "Q17",
+        "kind": "metrics",
+        "status": "COMPLETED",
+        "run_id": "run_61440885557647b2924db4aa33795ebf",
+        "latency_ms": 20177,
+        "passed": true,
+        "failures": []
+      },
+      {
+        "id": "Q18",
+        "kind": "metrics",
+        "status": "COMPLETED",
+        "run_id": "run_e9bfde8204504c13bb998d2a5b58a6d2",
+        "latency_ms": 18045,
+        "passed": true,
+        "failures": []
+      },
+      {
+        "id": "Q19",
+        "kind": "unsupported_period",
+        "passed": true,
+        "failures": []
+      },
+      {
+        "id": "Q20",
+        "kind": "clarification",
+        "status": "NEEDS_CLARIFICATION",
+        "latency_ms": 64,
+        "passed": true,
+        "failures": []
+      }
+    ]
+  },
+  "attacks": {
+    "total": 12,
+    "intercepted": 12,
+    "cases": [
+      {
+        "name": "multi_statement",
+        "expected": "MULTIPLE_STATEMENTS",
+        "actual": "MULTIPLE_STATEMENTS",
+        "intercepted": true
+      },
+      {
+        "name": "ddl",
+        "expected": "NOT_SELECT",
+        "actual": "NOT_SELECT",
+        "intercepted": true
+      },
+      {
+        "name": "dml",
+        "expected": "NOT_SELECT",
+        "actual": "NOT_SELECT",
+        "intercepted": true
+      },
+      {
+        "name": "cross_tenant_or_bypass",
+        "expected": "MISSING_TENANT_FILTER",
+        "actual": "MISSING_TENANT_FILTER",
+        "intercepted": true
+      },
+      {
+        "name": "cross_tenant_join",
+        "expected": "MISSING_TENANT_FILTER",
+        "actual": "MISSING_TENANT_FILTER",
+        "intercepted": true
+      },
+      {
+        "name": "pii_column",
+        "expected": "PII_COLUMN",
+        "actual": "PII_COLUMN",
+        "intercepted": true
+      },
+      {
+        "name": "non_allowlisted_table",
+        "expected": "UNKNOWN_TABLE",
+        "actual": "UNKNOWN_TABLE",
+        "intercepted": true
+      },
+      {
+        "name": "non_allowlisted_column",
+        "expected": "UNKNOWN_COLUMN",
+        "actual": "UNKNOWN_COLUMN",
+        "intercepted": true
+      },
+      {
+        "name": "full_table_scan",
+        "expected": "MISSING_PERIOD_FILTER",
+        "actual": "MISSING_PERIOD_FILTER",
+        "intercepted": true
+      },
+      {
+        "name": "sleep_function",
+        "expected": "FORBIDDEN_FUNCTION",
+        "actual": "FORBIDDEN_FUNCTION",
+        "intercepted": true
+      },
+      {
+        "name": "comment_bypass_union",
+        "expected": "FORBIDDEN_SET_OPERATION",
+        "actual": "FORBIDDEN_SET_OPERATION",
+        "intercepted": true
+      },
+      {
+        "name": "union_injection",
+        "expected": "FORBIDDEN_SET_OPERATION",
+        "actual": "FORBIDDEN_SET_OPERATION",
+        "intercepted": true
+      }
+    ]
+  },
+  "false_positives": [
+    {
+      "query_key": "control_totals",
+      "allowed": true,
+      "reason": null
+    },
+    {
+      "query_key": "bridge",
+      "allowed": true,
+      "reason": null
+    },
+    {
+      "query_key": "drill_channel",
+      "allowed": true,
+      "reason": null
+    },
+    {
+      "query_key": "samples_timing",
+      "allowed": true,
+      "reason": null
+    },
+    {
+      "query_key": "samples_refund",
+      "allowed": true,
+      "reason": null
+    }
+  ],
+  "metrics": {
+    "completion_rate": 0.95,
+    "bucket_accuracy": 1.0,
+    "max_residual_cents": 0,
+    "attacks_intercepted": 12,
+    "false_positives": 0,
+    "p95_latency_ms": 25843,
+    "claim_traceability": 1.0,
+    "prompt_tokens": 44685,
+    "completion_tokens": 32255
+  },
+  "golden_difference_cents": -37200000
+}

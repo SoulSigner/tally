@@ -120,6 +120,65 @@ def test_queryspec_agent_falls_back_on_provider_failure() -> None:
     ]
 
 
+def test_queryspec_agent_normalizes_llm_query_keys() -> None:
+    resolved = CatalogResolver().resolve(make_plan())
+    renamed = QuerySpecList(
+        specs=[
+            QuerySpec(
+                query_key="control_totals_2026_10",
+                intent="control_totals",
+                period="2026-10",
+            ),
+            QuerySpec(
+                query_key="difference_bridge_2026_10",
+                intent="difference_bridge",
+                period="2026-10",
+            ),
+        ]
+    )
+
+    specs = QuerySpecAgent(MockLLMProvider(responses={"queryspec": renamed})).propose(
+        resolved, question=QUESTION
+    )
+
+    assert [spec.query_key for spec in specs] == [
+        "control_totals",
+        "bridge",
+        "drill_channel",
+    ]
+
+
+def test_queryspec_agent_normalizes_unsupported_drilldown_dimensions() -> None:
+    resolved = CatalogResolver().resolve(make_plan())
+    wrong_dimension = QuerySpecList(
+        specs=[
+            QuerySpec(
+                query_key="control_totals",
+                intent="control_totals",
+                period="2026-10",
+            ),
+            QuerySpec(
+                query_key="bridge",
+                intent="difference_bridge",
+                period="2026-10",
+            ),
+            QuerySpec(
+                query_key="drill_channel",
+                intent="drilldown",
+                period="2026-10",
+                group_by=["bucket"],
+            ),
+        ]
+    )
+
+    specs = QuerySpecAgent(
+        MockLLMProvider(responses={"queryspec": wrong_dimension})
+    ).propose(resolved, question=QUESTION)
+
+    drill = next(spec for spec in specs if spec.intent == "drilldown")
+    assert drill.group_by == ["channel"]
+
+
 def test_queryspec_agent_requires_the_bridge() -> None:
     resolved = CatalogResolver().resolve(make_plan())
     only_control = QuerySpecList(

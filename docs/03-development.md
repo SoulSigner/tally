@@ -3120,3 +3120,51 @@ ruff → All checks passed；mypy → 42 files clean
   且模型在报告环节会编数字，需先调整报告 prompt 或加重试策略再跑全量；
 - 真实模型成功率/成本尚无统计数据，README 仍只声明 mock 评测；
 - `deepseek-flash` 为当前可用模型；`deepseek-chat` 亦可调用（probe 通过）。
+
+### 25.20 OPT-02 真实模型全量评测（完成）
+
+**行为**：`python -m app.scripts.run_eval --provider deepseek` 用真实 DeepSeek 跑完 20 道
+标准题 + 12 个对抗用例；结果写入 `eval/report-real.{json,md}`，**不覆盖** mock 基线
+`eval/report.{json,md}`；记录 token、调用数、P95；成本在配置单价后自动回填。
+
+**实现**：
+
+| 位置 | 变更 |
+|---|---|
+| `run_eval.py` | 新增 `--provider`、Settings 覆盖、`UsageMeter`（统计 planner/queryspec/report 三类调用）、真实结果独立输出、成本计算、按 purpose 调用数、动态说明文字 |
+| `app/domain/queryspec_agent.py` | LLM 自选 query_key 归一化为 `control_totals/bridge/drill_channel`；drilldown 维度过滤（去掉 compiler 不支持的 `bucket`）；缺失 drilldown 时补默认规格 |
+| `app/domain/verifier.py` | 分维度独立复算：`channel`/`region` 各自 SQL，检查名 `{dimension}_breakdown`；无独立 SQL 的维度（category/segment）跳过 |
+| `app/graph/nodes.py` | 从 `query_specs` 取 drilldown 维度传给 Verifier |
+| `api/routes/analyses.py` + `domain/channels.py` | drilldown 维度按前缀识别、region/渠道中文标签 |
+| prompts | planner：期间已知时不要澄清；queryspec：按 intent 严格约束字段形状；report：逐字复制金额、禁止万/亿与样本条数 |
+| `config.py` | `DEEPSEEK_PRICE_INPUT_PER_M_CNY` / `..._OUTPUT...`（默认 0 = 未配置，不编造成本） |
+
+**实测（最终一轮，2026-11-26 19:25 本地 PostgreSQL 16）**：
+
+```text
+standard=19/20  attacks=12/12  p95=25,843 ms  residual=0
+provider=deepseek · model=deepseek-flash
+llm_calls=50（planner 18 / queryspec 17 / report 15）
+tokens: prompt=44,685 · completion=32,255
+cost: 未配置单价（未回填）
+```
+
+失败 1 例：Q02 的报告草稿把金额写坏（`-¥180…`），被数字白名单拒绝并进入
+`VERIFICATION_FAILED`——这是安全门按设计工作，不是静默放过。
+
+**迭代过程（真实模型暴露的问题）**：
+
+1. 首轮全量 18/20：Q14 `channel_breakdown` 失败——模型选了 **region** 维度，而 Verifier
+   硬编码按 channel 复算；Q18 规划器对“这份对账结果”过度澄清；
+2. 修复后（维度化 Verifier + planner prompt）→ 20/20，但 QuerySpec 真实调用其实在
+   **静默 fallback**（schema 校验失败 2 次）；
+3. 强化 queryspec prompt 后真实 QuerySpec 生效 → 18/20（报告写入样本条数被拒）；
+4. 再收紧 report prompt（禁止样本条数/推论数字）→ **19/20**。
+
+**已知限制**：
+
+- token 统计来自成功的 provider 调用，失败重试的 token 不计入（真实成本略高于报告值）；
+- 未配置单价，成本列仍为“未配置”；
+- P95 25.8s 超过 15s 目标（真实模型报告生成耗时），mock 基线 P95 仍为 4.6s；
+- QuerySpec 仍有 1/18 次 schema 校验失败并 fallback（重试一次后仍不合规）；
+- 真实模型稳定性有限：数字/格式偶发不合规，白名单会拒绝，需要人工或更强约束。

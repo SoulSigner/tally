@@ -25,7 +25,7 @@ from app.api.schemas import (
 )
 from app.core.errors import EvidenceNotFound, RateLimited, ReportNotReady
 from app.core.rate_limit import get_create_limiter
-from app.domain.channels import channel_label
+from app.domain.channels import dimension_for, dimension_label
 from app.services.audit import AuditService
 from app.services.auth import AuthUser
 from app.services.evidence import ClaimService, EvidenceService, ReportService
@@ -126,7 +126,12 @@ def create_run(
 
 
 def _drilldown(evidence_rows: list[dict[str, Any]]) -> DrilldownPayload | None:
-    """Publish the channel split already stored as drilldown evidence."""
+    """Publish the drilldown split already stored as evidence.
+
+    The evidence row does not store the dimension, so it is inferred from the
+    dimension value prefix (`ch-`, `r-`, `cat-`, `seg-`); unknown prefixes fall
+    back to channel labelling.
+    """
     rows = next(
         (
             item["result"]
@@ -139,19 +144,21 @@ def _drilldown(evidence_rows: list[dict[str, Any]]) -> DrilldownPayload | None:
     if not rows:
         return None
     total = sum(int(row["gross_bookings_cents"]) for row in rows)
+    dimension = dimension_for(str(rows[0]["dimension_value"]))
     payload: list[DrilldownRow] = []
     for row in rows:
         amount = int(row["gross_bookings_cents"])
+        key = str(row["dimension_value"])
         payload.append(
             DrilldownRow(
-                key=str(row["dimension_value"]),
-                label=channel_label(str(row["dimension_value"])),
+                key=key,
+                label=dimension_label(dimension, key),
                 gross_bookings_cents=amount,
                 order_count=int(row.get("order_count") or 0),
                 share_basis_points=round(amount * 10_000 / total) if total else 0,
             )
         )
-    return DrilldownPayload(dimension="channel", rows=payload)
+    return DrilldownPayload(dimension=dimension, rows=payload)
 
 
 @router.get("", response_model=RunListResponse)

@@ -356,6 +356,15 @@ def _drill_rows(evidence: list[dict[str, Any]], query_key: str) -> list[dict[str
     return []
 
 
+def _drilldown_dimension(state: AnalysisState) -> str:
+    for spec in state.get("query_specs") or []:
+        if str(spec.get("intent")) == "drilldown":
+            group_by = spec.get("group_by") or []
+            if group_by:
+                return str(group_by[0])
+    return "channel"
+
+
 def _verify_body(state: AnalysisState, deps: StageDependencies) -> dict[str, Any]:
     result = _analyst_from_evidence(state, deps)
     claims = state.get("claims") or deps.claims.load(state["run_id"])
@@ -372,6 +381,7 @@ def _verify_body(state: AnalysisState, deps: StageDependencies) -> dict[str, Any
         bucket_amounts={row.bucket: row.amount_cents for row in result.bridge.rows},
         bucket_counts={row.bucket: row.count for row in result.bridge.rows},
         channel_amounts=channel_amounts,
+        drilldown_dimension=_drilldown_dimension(state),
         claim_evidence_hashes=tuple(
             str(claim["evidence_hash"]) for claim in claims if claim.get("evidence_hash")
         ),

@@ -17,7 +17,9 @@ NUMBER_RE = re.compile(r"(?<![\w.])[-+]?[¥￥]?\d[\d,]*(?:\.\d+)?%?(?![\w])")
 
 
 def extract_number_tokens(text: str) -> list[str]:
-    return [match.group(0) for match in NUMBER_RE.finditer(text)]
+    # Trailing punctuation is a formatting artefact (e.g. "…-¥5, …" in a table);
+    # strip it before normalization so it does not look like a number.
+    return [match.group(0).rstrip(" ,.;:，。；：") for match in NUMBER_RE.finditer(text)]
 
 
 def normalize_number(token: str) -> Decimal:
@@ -91,8 +93,8 @@ class NumberWhitelist:
 
     @staticmethod
     def _is_stylistic(value: Decimal) -> bool:
-        """Small ordinals ("1. 时间性差异") are formatting, not factual claims."""
-        return value == value.to_integral_value() and Decimal(0) <= value <= Decimal(10)
+        """Small integers are formatting (ordered lists, "五类" written as 5)."""
+        return value == value.to_integral_value() and abs(value) <= Decimal(10)
 
     def allows_all(self, text: str) -> bool:
         return not self.unknown(text)

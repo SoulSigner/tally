@@ -17,6 +17,17 @@ from app.llm.prompt_loader import load_prompt
 
 REQUIRED_INTENTS = ("control_totals", "difference_bridge")
 
+# Deterministic downstream stages (Analyst/Verifier) look evidence up by these
+# canonical keys, so an LLM-chosen label is normalized instead of trusted.
+CANONICAL_KEYS: dict[str, str] = {
+    "control_totals": "control_totals",
+    "difference_bridge": "bridge",
+    "drilldown": "drill_channel",
+}
+
+# The compiler's drilldown template only groups by these semantic dimensions.
+DRILLDOWN_DIMENSIONS = ("channel", "region", "category", "segment", "period")
+
 
 class QuerySpecAgent:
     def __init__(
@@ -54,15 +65,48 @@ class QuerySpecAgent:
     def _validate(self, specs: list[QuerySpec], *, period: str) -> list[QuerySpec]:
         if len(specs) > self.max_queries:
             raise LLMUnavailable("queryspec agent returned too many queries")
-        keys = [spec.query_key for spec in specs]
+        normalized = [self._normalize(spec) for spec in specs]
+        keys = [spec.query_key for spec in normalized]
         if len(keys) != len(set(keys)):
             raise LLMUnavailable("queryspec agent returned duplicate query keys")
-        intents = {spec.intent for spec in specs}
+        intents = {spec.intent for spec in normalized}
         if not set(REQUIRED_INTENTS) <= intents:
             raise LLMUnavailable("queryspec agent dropped a required query")
-        if any(spec.period != period for spec in specs):
+        if any(spec.period != period for spec in normalized):
             raise LLMUnavailable("queryspec agent changed the period")
-        return list(specs)
+        if "drill_channel" not in keys and len(normalized) < self.max_queries:
+            normalized.append(
+                QuerySpec(
+                    query_key="drill_channel",
+                    intent="drilldown",
+                    period=period,
+                    group_by=["channel"],
+                    expected_grain="channel",
+                    limit=10,
+                )
+            )
+        return normalized
+
+    @staticmethod
+    def _normalize(spec: QuerySpec) -> QuerySpec:
+        """Rewrite LLM-chosen query keys to the canonical keys the graph expects."""
+        updates: dict[str, object] = {}
+        canonical = CANONICAL_KEYS.get(spec.intent)
+        if canonical and spec.query_key != canonical:
+            updates["query_key"] = canonical
+        if spec.intent == "drilldown":
+            supported = [
+                dimension
+                for dimension in (spec.group_by or [])
+                if dimension in DRILLDOWN_DIMENSIONS
+            ]
+            if not supported:
+                supported = ["channel"]
+            if spec.group_by != supported:
+                updates["group_by"] = supported
+            if not spec.expected_grain:
+                updates["expected_grain"] = "channel"
+        return spec.model_copy(update=updates) if updates else spec
 
     def fallback_specs(self, period: str) -> list[QuerySpec]:
         return [

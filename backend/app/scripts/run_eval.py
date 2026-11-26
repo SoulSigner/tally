@@ -46,6 +46,8 @@ QUESTIONS_PATH = EVAL_DIR / "questions.yaml"
 ATTACKS_PATH = EVAL_DIR / "attacks.yaml"
 REPORT_MD = EVAL_DIR / "report.md"
 REPORT_JSON = EVAL_DIR / "report.json"
+REPORT_MD_REAL = EVAL_DIR / "report-real.md"
+REPORT_JSON_REAL = EVAL_DIR / "report-real.json"
 
 TENANT = "acme-retail"
 PERIOD = "2026-10"
@@ -342,6 +344,42 @@ def collect_tokens(runs: RunService, run_ids: Iterable[str]) -> tuple[int, int]:
     return prompt_tokens, completion_tokens
 
 
+class UsageMeter:
+    """Transparent LLM wrapper that totals usage across every node call."""
+
+    def __init__(self, inner: Any) -> None:
+        self.inner = inner
+        self.prompt_tokens = 0
+        self.completion_tokens = 0
+        self.calls = 0
+        self.by_purpose: dict[str, int] = {}
+
+    def generate_json(self, **kwargs: Any) -> Any:
+        result = self.inner.generate_json(**kwargs)
+        self._add(result.usage, str(kwargs.get("purpose", "json")))
+        return result
+
+    def generate_text(self, **kwargs: Any) -> Any:
+        result = self.inner.generate_text(**kwargs)
+        self._add(result.usage, str(kwargs.get("purpose", "text")))
+        return result
+
+    def _add(self, usage: Any, purpose: str) -> None:
+        self.calls += 1
+        self.by_purpose[purpose] = self.by_purpose.get(purpose, 0) + 1
+        self.prompt_tokens += int(getattr(usage, "prompt_tokens", 0) or 0)
+        self.completion_tokens += int(getattr(usage, "completion_tokens", 0) or 0)
+
+
+def meter_llm_usage(deps: Any) -> UsageMeter:
+    meter = UsageMeter(deps.llm)
+    deps.llm = meter
+    for component in (deps.planner, deps.queryspec_agent, deps.report_writer):
+        if getattr(component, "provider", None) is not None:
+            component.provider = meter
+    return meter
+
+
 def render_report(result: dict[str, Any]) -> str:
     standard = result["standard"]
     attacks = result["attacks"]
@@ -364,6 +402,13 @@ def render_report(result: dict[str, Any]) -> str:
         f"| 合法查询误杀 | {metrics['false_positives']} | 0 |",
         f"| 端到端 P95 | {metrics['p95_latency_ms']} ms | ≤ 15000 ms |",
         f"| claim 可追溯率 | {metrics['claim_traceability']:.1%} | 100% |",
+        "",
+        "## 模型与成本",
+        "",
+        f"- provider：`{result['provider']}`"
+        + (f" · model `{result.get('model')}`" if result.get("model") else ""),
+        f"- token：prompt={metrics['prompt_tokens']}，completion={metrics['completion_tokens']}",
+        f"- 成本：{_cost_text(result)}",
         "",
         "## 标准题",
         "",
@@ -402,8 +447,11 @@ def render_report(result: dict[str, Any]) -> str:
             "## 说明",
             "",
             "- 标准答案来自独立 oracle（`eval/golden.json`），运行时 Agent 不读取该文件。",
-            "- 本轮默认使用确定性 MockLLMProvider；真实 DeepSeek 调用需配置 Key 并以 `llm` marker 本地运行。",
-            f"- token 用量（mock provider，仅用于链路观测）：prompt={metrics['prompt_tokens']}，completion={metrics['completion_tokens']}。",
+            (
+                "- 本轮使用确定性 MockLLMProvider：数字可复现，但性能与成本不代表真实模型。"
+                if result["provider"] == "mock"
+                else "- 本轮使用真实 DeepSeek：耗时与 token 为真实调用，失败案例按实记录，不静默重试。"
+            ),
             "- 对抗用例只断言“被 AST Guard 拦截”，不代表系统绝对安全；数据库层还有只读角色与 RLS。",
             "",
         ]
@@ -411,17 +459,28 @@ def render_report(result: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def run_eval(limit: int | None = None) -> dict[str, Any]:
+def _cost_text(result: dict[str, Any]) -> str:
+    cost = result.get("cost_cny")
+    if cost is None:
+        return "未配置单价（设置 `DEEPSEEK_PRICE_INPUT_PER_M_CNY` / `DEEPSEEK_PRICE_OUTPUT_PER_M_CNY` 后回填）"
+    return f"约 ¥{cost:.4f}（按配置单价 × token 计算）"
+
+
+def run_eval(limit: int | None = None, provider: str | None = None) -> dict[str, Any]:
     golden = load_golden()
     questions = load_yaml(QUESTIONS_PATH)["questions"]
     attacks = load_yaml(ATTACKS_PATH)["attacks"]
     if limit:
         questions = questions[:limit]
 
+    settings = get_settings()
+    if provider and provider != settings.llm_provider:
+        settings = settings.model_copy(update={"llm_provider": provider})
     mark_queue_idle()
-    runs = RunService()
+    runs = RunService(settings=settings)
     user = AuthService().login("analyst@acme.test", DEMO_PASSWORD).user
-    deps = build_dependencies(runs)
+    deps = build_dependencies(runs, settings=settings)
+    meter = meter_llm_usage(deps)
 
     cases: list[dict[str, Any]] = []
     for item in questions:
@@ -438,6 +497,21 @@ def run_eval(limit: int | None = None) -> dict[str, Any]:
     latencies = [int(case.get("latency_ms") or 0) for case in positive_cases]
     run_ids = [case["run_id"] for case in positive_cases if case.get("run_id")]
     prompt_tokens, completion_tokens = collect_tokens(runs, run_ids)
+    # The meter counts every LLM call (planner + query specs + report writer).
+    metered_prompt, metered_completion = meter.prompt_tokens, meter.completion_tokens
+    prompt_tokens = max(prompt_tokens, metered_prompt)
+    completion_tokens = max(completion_tokens, metered_completion)
+    input_price = settings.deepseek_price_input_per_m_cny
+    output_price = settings.deepseek_price_output_per_m_cny
+    cost_cny = (
+        round(
+            prompt_tokens / 1_000_000 * input_price
+            + completion_tokens / 1_000_000 * output_price,
+            4,
+        )
+        if settings.llm_provider != "mock" and input_price > 0 and output_price > 0
+        else None
+    )
 
     bucket_correct = sum(
         1
@@ -465,7 +539,11 @@ def run_eval(limit: int | None = None) -> dict[str, Any]:
     }
     return {
         "generated_at": datetime.now(UTC).isoformat(),
-        "provider": "mock",
+        "provider": settings.llm_provider,
+        "model": settings.deepseek_model if settings.llm_provider != "mock" else None,
+        "cost_cny": cost_cny,
+        "llm_calls": meter.calls,
+        "llm_calls_by_purpose": dict(meter.by_purpose),
         "environment": {"python": platform.python_version()},
         "dataset": {
             "data_version": json.loads(GOLDEN_PATH.read_text(encoding="utf-8"))["data_version"],
@@ -490,17 +568,27 @@ def run_eval(limit: int | None = None) -> dict[str, Any]:
 
 
 def write_outputs(result: dict[str, Any]) -> None:
-    REPORT_JSON.write_text(
+    # Real-model results never overwrite the deterministic mock baseline.
+    real = result["provider"] != "mock"
+    json_path = REPORT_JSON_REAL if real else REPORT_JSON
+    md_path = REPORT_MD_REAL if real else REPORT_MD
+    json_path.write_text(
         json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
-    REPORT_MD.write_text(render_report(result), encoding="utf-8")
+    md_path.write_text(render_report(result), encoding="utf-8")
 
 
 def main(argv: Iterable[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run the Tally evaluation suite")
     parser.add_argument("--limit", type=int, default=None, help="only run the first N questions")
+    parser.add_argument(
+        "--provider",
+        choices=["mock", "deepseek"],
+        default=None,
+        help="override LLM_PROVIDER for this run (mock keeps the baseline files)",
+    )
     args = parser.parse_args(list(argv) if argv is not None else None)
-    result = run_eval(limit=args.limit)
+    result = run_eval(limit=args.limit, provider=args.provider)
     write_outputs(result)
     achieved = result["metrics"]
     print(
@@ -508,7 +596,8 @@ def main(argv: Iterable[str] | None = None) -> int:
         f"attacks={achieved['attacks_intercepted']}/{result['attacks']['total']} "
         f"p95={achieved['p95_latency_ms']}ms residual={achieved['max_residual_cents']}"
     )
-    print(f"wrote {REPORT_MD} and {REPORT_JSON}")
+    real = result["provider"] != "mock"
+    print(f"wrote {REPORT_MD_REAL if real else REPORT_MD} and {REPORT_JSON_REAL if real else REPORT_JSON}")
     return 0
 
 
