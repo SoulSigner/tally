@@ -27,7 +27,7 @@
 
 ```powershell
 ruff check backend        # All checks passed
-pytest -q                 # 576 passed in ~2.6 min
+pytest -q                 # 583 passed（含 3 条 llm）；默认排除 llm → 580
 pytest --cov=app          # 后端覆盖率 93%
 cd frontend; npm test     # 19 passed
 cd frontend; npm run build# tsc --noEmit + vite build 成功
