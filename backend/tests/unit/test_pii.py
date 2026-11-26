@@ -33,6 +33,21 @@ def test_detects_a_cn_id_card_number() -> None:
     assert "110101199003071234" not in matches[0].masked
 
 
+def test_detects_a_mobile_glued_to_chinese_text() -> None:
+    assert [match.kind for match in scan_pii("联系电话13800138000请勿外传")] == ["cn_mobile"]
+
+
+def test_does_not_flag_a_digit_run_inside_a_snapshot_hash() -> None:
+    snapshot = "a251fb686d7ea19180195249bfe10af5ca62c426c003b28c8679ea308c9ab50c"
+
+    assert scan_pii(snapshot) == []
+    assert scan_pii(f"- 快照：{snapshot}") == []
+
+
+def test_does_not_flag_a_digit_run_inside_a_longer_identifier() -> None:
+    assert scan_pii("f110101199003071234f") == []
+
+
 def test_finds_every_kind_in_one_text() -> None:
     text = "邮箱 a.b@example.com，手机 13912345678，证件 11010119900307123X。"
 

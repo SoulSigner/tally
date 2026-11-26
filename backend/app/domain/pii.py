@@ -18,8 +18,16 @@ from re import Pattern
 EMAIL_RE: Pattern[str] = re.compile(
     r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+"
 )
-CN_MOBILE_RE: Pattern[str] = re.compile(r"(?<!\d)1[3-9]\d{9}(?!\d)")
-CN_ID_CARD_RE: Pattern[str] = re.compile(r"(?<!\d)\d{17}[\dXx](?!\d)")
+# A standalone mobile/id is bounded by non-alphanumerics. `\d` alone is not
+# enough: snapshot hashes and other machine identifiers embed digit runs that
+# would otherwise be rejected as PII. CJK text still matches because it is not
+# in [0-9A-Za-z_].
+CN_MOBILE_RE: Pattern[str] = re.compile(
+    r"(?<![0-9A-Za-z_])1[3-9]\d{9}(?![0-9A-Za-z_])"
+)
+CN_ID_CARD_RE: Pattern[str] = re.compile(
+    r"(?<![0-9A-Za-z_])\d{17}[\dXx](?![0-9A-Za-z_])"
+)
 
 PII_PATTERNS: tuple[tuple[str, Pattern[str]], ...] = (
     ("email", EMAIL_RE),
