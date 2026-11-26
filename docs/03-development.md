@@ -3252,3 +3252,36 @@ ruff → All checks passed；mypy → 42 files clean
 - `pytest backend/tests/unit/test_pii.py backend/tests/integration/test_report_pii.py → 17 passed`。
 
 **已知限制**：紧贴拉丁字母的手机号（如 `phone13800138000`）不再识别；正常报告与提示中的手机号由中文、空格或标点界定，已由测试覆盖。
+
+### 25.24 OPT-23 compose 部署 reaper（完成，2026-11-26）
+
+**行为**：`docker compose up` 默认启动 `reaper` 服务，周期性把心跳过期的 run 改回 `QUEUED`；worker 被 OOM/SIGKILL 后，run 不再永久停在 `RUNNING`。
+
+**问题证据**：
+
+- compose 只有 `db/api/worker/seed` 四个服务；`recover_stale` 的唯一调用方是 `Reaper`（`app/workers/reaper.py:31`）；
+- worker 只领 `QUEUED`（`RunService.claim_next`），被 kill 的 run 处于 `PLANNING/EXECUTING/...`，永远领不到；
+- 容器重启只能恢复 worker 进程，不会把 `RUNNING` 改回 `QUEUED`；SIGKILL 演练当时是手工跑 reaper，部署形态里没有这一步。
+
+**实现**：
+
+| 位置 | 变更 |
+|---|---|
+| `docker-compose.yml` | 新增 `reaper`：同 `tally-api:local` 镜像、`python -m app.workers.reaper`、依赖 `db`/`api` healthy、`restart: unless-stopped`、15s 停机宽限、不暴露端口 |
+| `tests/unit/test_compose_services.py` | 3 条部署契约：服务存在且与 worker 同镜像/命令、依赖条件、共享应用环境；禁止 profile/ports |
+| `tests/integration/test_reaper.py` | claim → 模拟心跳过期 → `Reaper.run_once()` → `QUEUED`（无锁、有事件）→ 第二个 worker `attempt=2` 完成 |
+
+**实测**：
+
+```text
+pytest backend/tests/unit/test_compose_services.py backend/tests/integration/test_reaper.py -q → 4 passed
+docker compose config --quiet → 通过（服务被解析）
+pytest -q → 598 passed, 3 deselected (51.41s)
+ruff / mypy → 通过
+```
+
+**已知限制**：
+
+- reaper 没有 healthcheck（无请求路径可探活）；`restart: unless-stopped` 覆盖进程退出，但挂起（hang）仍不会被发现。下一步可加 `reaper_last_poll` 标记与 healthcheck CLI；
+- 本会话 Docker API 不可用，未执行真实容器 kill 演练；`docker compose config` 验证装配，状态迁移由真实 PostgreSQL 集成用例覆盖；
+- compose 仍未进入远端 CI 的 `docker compose build/up` 冒烟（CI 无 Docker job）。

@@ -15,7 +15,7 @@
 | P5（第 5 周）评测与加固 | 完成（20/20 标准题，12/12 拦截，P95 5.2s） |
 | P6（第 6 周）作品集与缓冲 | 完成（审计/截图/录屏/评测面板；真实 Key 与远端 CI 待外部验证） |
 
-后端测试 **597 passed**（含 3 条真实 DeepSeek 用例；默认 pytest 以 marker 排除 llm → 594），覆盖率 **92%**（`pytest --cov=app`）；前端 59 tests + build 通过。
+后端测试 **601 passed**（含 3 条真实 DeepSeek 用例；默认 pytest 以 marker 排除 llm → 598），覆盖率 **92%**（`pytest --cov=app`）；前端 59 tests + build 通过。
 
 
 
@@ -76,10 +76,12 @@ globex-demo: gross=38020346 recognized=37871885 difference=-148461 residual=0
 cd frontend; npm ci; npm run build; cd ..
 
 copy .env.example .env
-docker compose up -d --build db api worker
+docker compose up -d --build db api worker reaper
 docker compose --profile seed run --rm seed
 # 打开 http://127.0.0.1:8000
 ```
+
+`reaper` 随栈启动，周期性把心跳过期的 run 改回 `QUEUED`：worker 被 kill/OOM 后无需手工回收。
 
 本机验证记录（2026-11-26）：`api healthy`、`worker claimed & completed`、
 `/healthz 200`、前端 `/` 与深链 `/analysis/{id}` 均返回 200、报告与证据接口正常。

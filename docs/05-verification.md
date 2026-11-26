@@ -27,7 +27,7 @@
 
 ```powershell
 ruff check backend        # All checks passed
-pytest -q                 # 594 passed（默认排除 llm）；含 3 条 llm 共 597
+pytest -q                 # 598 passed（默认排除 llm）；含 3 条 llm 共 601
 pytest --cov=app          # 后端覆盖率 92%（3849/4174 行）
 cd frontend; npm test     # 59 passed
 cd frontend; npm run build# tsc --noEmit + vite build 成功
@@ -471,6 +471,27 @@ python -m app.scripts.run_eval                         → 20/20、12/12、p95=5
 > PII 误报是既有缺陷，不是 OPT-22 引入：报告模板带完整快照哈希，随机命中手机号正则的概率约 0.5%/run。
 > 本次把边界改为非字母数字，并补了 3 条回归用例（docs/03 §25.23）。
 
+### 2.30 迭代验证（OPT-23 compose 部署 reaper，2026-11-26）
+
+```text
+pytest backend/tests/unit/test_compose_services.py backend/tests/integration/test_reaper.py -q
+→ 4 passed (6.93s)
+docker compose config --quiet → 通过（reaper 服务被正确解析）
+pytest -q                     → 598 passed, 3 deselected (51.41s)
+ruff check backend            → All checks passed
+mypy                          → 42 files, no issues
+```
+
+关键断言：
+
+- compose 默认启动 `reaper`：与 worker 同镜像、命令 `python -m app.workers.reaper`、依赖 `db`/`api` healthy、
+  `restart: unless-stopped`、不暴露端口、不属于任何 profile；
+- 真实 PostgreSQL 场景：claim → `mark_stage_started(plan)` → 心跳回拨 10 分钟 → `Reaper.run_once()`
+  → run 回到 `QUEUED`、`locked_by` 清空、写入 `run_requeued` 事件；
+- 把 `available_at` 置为当前时间后，第二个 worker 领到该 run，`attempt=2`，最终 `COMPLETED`；
+- 本会话 Docker API 不可用，未执行真实容器 `kill` 演练；`docker compose config` 验证服务装配，
+  状态迁移由真实 PostgreSQL 集成用例覆盖。
+
 ---
 
 ## 3. Definition of Done 对照
@@ -478,7 +499,7 @@ python -m app.scripts.run_eval                         → 20/20、12/12、p95=5
 | 项 | 证据 | 状态 |
 |---|---|---|
 | 先写失败测试并确认 RED | 各阶段实现记录（P1 §20、P5 §23、恢复缺陷复现测试） | ✅ |
-| 最小实现转 GREEN | `pytest` 594 passed（默认）；后端覆盖率 92% | ✅ |
+| 最小实现转 GREEN | `pytest` 598 passed（默认）；后端覆盖率 92% | ✅ |
 | 回归测试 | 全量 pytest + 前端测试 | ✅ |
 | `ruff check` | All checks passed | ✅ |
 | 前端构建 | `npm run build` 成功 | ✅ |
@@ -519,7 +540,7 @@ cd frontend; npm ci; npm test; npm run build; cd ..
 python -m app.scripts.run_eval
 
 # 4. 全栈演示
-docker compose up -d --build db api worker
+docker compose up -d --build db api worker reaper
 docker compose --profile seed run --rm seed
 # http://127.0.0.1:8000  analyst@acme.test / tally-demo-2026
 ```

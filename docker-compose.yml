@@ -1,4 +1,4 @@
-﻿name: tally
+name: tally
 
 x-app-environment: &app-environment
   APP_ENV: local
@@ -90,6 +90,26 @@ services:
       timeout: 10s
       retries: 3
       start_period: 20s
+
+  reaper:
+    image: tally-api:local
+    build:
+      context: .
+      args:
+        PYTHON_IMAGE: ${TALLY_PYTHON_IMAGE:-python:3.13-slim}
+        PIP_INDEX_URL: ${TALLY_PIP_INDEX_URL:-https://pypi.org/simple}
+    environment: *app-environment
+    depends_on:
+      db:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+    command: ["python", "-m", "app.workers.reaper"]
+    # A reaper crash is otherwise silent: no request path and no healthcheck
+    # surfaces it, so let Docker restart it. Recovery itself is idle-safe, so a
+    # restart never duplicates a run.
+    restart: unless-stopped
+    stop_grace_period: 15s
 
   seed:
     image: tally-api:local
