@@ -2269,7 +2269,8 @@ events: 20 last=report/stage_completed
 ### 23.2 评测结果（mock provider，本地 PostgreSQL 16）
 
 > 本节是 P5 当轮实测（历史记录）。2026-11-26 迭代结束后重跑为 20/20、12/12、
-> **P95 4,640 ms**（见 `eval/report.md` 与 docs/06 §9.1）。
+> **P95 4,640 ms**（见 `eval/report.md` 与 docs/06 §9.1）；OPT-21 将 Verifier bucket
+> 校验三合一后为 **556 ms**（见 §25.21）。
 
 ```text
 standard=20/20 attacks=12/12 p95=5218ms residual=0
@@ -3168,3 +3169,40 @@ cost: 未配置单价（未回填）
 - P95 25.8s 超过 15s 目标（真实模型报告生成耗时），mock 基线 P95 仍为 4.6s；
 - QuerySpec 仍有 1/18 次 schema 校验失败并 fallback（重试一次后仍不合规）；
 - 真实模型稳定性有限：数字/格式偶发不合规，白名单会拒绝，需要人工或更强约束。
+
+### 25.21 OPT-21 Verifier bucket 三合一（完成，2026-11-26）
+
+**行为**：一次 Verifier 只发一条 bucket 校验 SQL，覆盖 refund/fee/rounding 三类流水；没有流水的 bucket 仍按 0 与 claim 比对。
+
+**问题证据**：
+
+- 原 `Verifier.build_queries()` 对 refund/fee/rounding 各发一条 `VERIFY_LEDGER_BUCKET_SQL`，只有 `entry_type` 参数不同，同一份 CTE 重算三遍；
+- 该 SQL 用 `ROW_NUMBER()` 算 `occurrence`，而 `occurrence = 1` 没有统计信息，规划器估 `rows=1`，把 `timing` 的 `NOT EXISTS` 计划成 nested loop；
+- 本机 EXPLAIN：`Rows Removed by Join Filter: 9,458,775`；三条实测 **1,392 / 1,815 / 1,316 ms**。
+
+**实现**：
+
+| 位置 | 变更 |
+|---|---|
+| `VERIFY_LEDGER_BUCKETS_SQL` | 用 `MIN(id)` 按 `(order_id, entry_type, COALESCE(source_batch_id,''))` 去重替代 `ROW_NUMBER()`；`revenue_orders` 直接 join；`GROUP BY entry_type` 一次返回三类 bucket |
+| `BUCKET_BY_ENTRY_TYPE` | 替换原 `ENTRY_TYPE_BY_BUCKET`，映射方向改为 `entry_type -> bucket` |
+| `Verifier.build_queries()` | 7 条 → 5 条（control / timing / duplicate / breakdown / buckets） |
+| `Verifier.verify()` + `_bucket_rows_by_bucket()` | 分组行映射回 `verify_refund/fee/rounding`；缺行补 `0/0`，避免缺组时跳过检查 |
+| 测试 | 新增 `backend/tests/unit/test_verifier_buckets.py`（2 条）与 `test_verifier_checks_a_bucket_that_has_no_ledger_rows` |
+
+**实测**：
+
+```text
+原三条 bucket SQL：1,392 + 1,815 + 1,316 = 4,523 ms
+合并后 1 条：20 ms（同一 seed 数据，返回值与 eval/golden.json 一致）
+mock 评测：20/20、12/12、P95 4,640 → 556 ms、residual 0
+全量 pytest：590 passed（新增 3 条），耗时 2:25 → 50.85s
+pytest --cov=app：92%（3844/4168 行）；ruff / mypy：通过
+```
+
+**为什么不是“加个索引”**：慢在行数估算（窗口函数输出无统计信息）导致的 nested loop，不是缺索引；`MIN(id)` 去重让规划器能走 hash join，这是本次收益的来源。
+
+**已知限制**：
+
+- bucket 的三类 `entry_type` 现在硬编码在 SQL 内；新增 bucket 时必须同步 SQL 与 `BUCKET_BY_ENTRY_TYPE`；
+- `MIN(id)` 去重依赖 `finance_ledger.id` 主键唯一且顺序等价于原 `ROW_NUMBER() ... ORDER BY id`，与原语义一致。

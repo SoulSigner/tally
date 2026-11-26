@@ -27,8 +27,8 @@
 
 ```powershell
 ruff check backend        # All checks passed
-pytest -q                 # 587 passed（默认排除 llm）；含 3 条 llm 共 590
-pytest --cov=app          # 后端覆盖率 92%
+pytest -q                 # 590 passed（默认排除 llm）；含 3 条 llm 共 593
+pytest --cov=app          # 后端覆盖率 92%（3844/4168 行）
 cd frontend; npm test     # 59 passed
 cd frontend; npm run build# tsc --noEmit + vite build 成功
 ```
@@ -51,7 +51,7 @@ globex-demo: gross=38020346 recognized=37871885 difference=-148461 residual=0
 ### 2.3 评测（`eval/report.md` / `report.json`）
 
 ```text
-standard=20/20  attacks=12/12  p95=4640ms  residual=0
+standard=20/20  attacks=12/12  p95=556ms  residual=0
 bucket 准确率=100%  claim 可追溯=100%(140)  SQL 成功=60/60  误杀=0
 provider=mock（真实 DeepSeek 成本未实测）
 ```
@@ -421,6 +421,33 @@ python -m app.scripts.run_eval --provider deepseek
   planner 过度澄清、report 数字格式约束；
 - P95 25.8s 超过 15s 目标（真实 LLM 延迟），成本待配置单价后回填。
 
+### 2.28 迭代验证（OPT-21 Verifier bucket 三合一，2026-11-26）
+
+```text
+pytest backend/tests/unit/test_verifier_buckets.py -q  → 2 passed
+pytest backend/tests/integration/test_verifier.py -q   → 9 passed (6.59s)
+ruff check backend                                     → All checks passed
+mypy                                                   → 42 files, no issues
+pytest -q                                              → 590 passed, 3 deselected (50.85s)
+pytest --cov=app                                       → 92%（3844/4168 行）
+python -m app.scripts.run_eval                         → 20/20、12/12、p95=556ms、residual=0
+```
+
+关键断言与实测：
+
+- 三条同构的 bucket 校验 SQL（refund/fee/rounding）合并为一条分组查询；真实 PostgreSQL
+  上原三条合计 **4,523 ms**（1,392 / 1,815 / 1,316），合并后 **20 ms**，返回值与
+  `eval/golden.json` 完全一致（refund -9,200,000/120、fee -3,400,000/4325、rounding -500,000/204）；
+- 慢因：`ROW_NUMBER()` 的 `occurrence = 1` 无统计信息，规划器估 1 行，把 `NOT EXISTS` 计划成
+  nested loop（EXPLAIN：约 945 万次 join filter）。改为 `MIN(id)` 去重后走 hash join；
+- 没有 ledger 行的 bucket 仍按 0 与 claim 比对（单元 `test_a_bucket_without_ledger_rows_is_verified_as_zero`
+  与 globex `bucket_refund` 集成用例），不会因 `GROUP BY` 缺行而静默跳过；
+- mock 评测：20/20、12/12、P95 **4,640 → 556 ms**，residual 0，claim 可追溯 100%；
+- 全量后端测试耗时 **2:25 → 50.85s**（Verifier 集成用例不再每条重复 4.5s）。
+
+> 环境说明：本机 DSH Windows 沙箱下 `tmp_path` 的 0700 目录创建后不可读，验证时用 `.tmp`
+> 下的本地 pytest 插件把临时目录模式改为 0777（gitignored，不入库）；CI/Linux 不受影响。
+
 ---
 
 ## 3. Definition of Done 对照
@@ -428,7 +455,7 @@ python -m app.scripts.run_eval --provider deepseek
 | 项 | 证据 | 状态 |
 |---|---|---|
 | 先写失败测试并确认 RED | 各阶段实现记录（P1 §20、P5 §23、恢复缺陷复现测试） | ✅ |
-| 最小实现转 GREEN | `pytest` 587 passed（默认）；后端覆盖率 92% | ✅ |
+| 最小实现转 GREEN | `pytest` 590 passed（默认）；后端覆盖率 92% | ✅ |
 | 回归测试 | 全量 pytest + 前端测试 | ✅ |
 | `ruff check` | All checks passed | ✅ |
 | 前端构建 | `npm run build` 成功 | ✅ |

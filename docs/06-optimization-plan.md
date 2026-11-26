@@ -322,6 +322,8 @@ OPT-01 心跳续期
 | 容器 | 仅 API healthcheck | **api + worker 均 healthy**，JSON 日志、worker drain 实测 |
 | 提交 | `6c1066a` | 本轮 26 个 commit（`52a78f1` → `0ca9099`） |
 
+> 第二轮 OPT-21 后：mock P95 **556 ms**、后端 **590 passed**（默认，另 3 条 llm）；见 §11。
+
 未完成项均因外部条件：真实 DeepSeek Key、可推送的远端仓库。
 
 ---
@@ -351,3 +353,26 @@ OPT-01 心跳续期
 | 2026-11-26 | v0.19 | OPT-19 完成（mypy strict 覆盖 core/domain/api 并进 CI；OpenAPI dump + `openapi-typescript` 生成参考类型提交），`uv lock` 更新 |
 | 2026-11-26 | v1.1 | 下午续作：历史列表 keyset 分页；真实 DeepSeek 打通（模型名修正、token 上限、`llm` 3 条真实用例），白名单按真实输出改进并修复死循环 |
 | 2026-11-26 | v1.2 | OPT-02 完成：真实模型全量评测 19/20、12/12、P95 25,843 ms；修复分维度 Verifier、QuerySpec 归一化、planner/queryspec/report 三类 prompt；真实结果独立写 `eval/report-real.*` |
+| 2026-11-26 | v1.3 | 第二轮启动：OPT-21 完成（Verifier bucket 三合一，4,523ms → 20ms；mock P95 4,640 → 556ms；全量 590 passed） |
+
+---
+
+## 11. 第二轮优化（2026-11-26 起）
+
+> 第一轮 18/19 完成后做了一次独立审计（性能 / 安全 / 前端 / 恢复一致性），
+> 以下为第二轮任务卡，编号从 OPT-21 起，仍按 `agent.md` 的 RED → GREEN 流程执行。
+
+| ID | 任务 | 优先级 | 状态 |
+|---|---|---|---|
+| OPT-21 | Verifier bucket 三合一（一条分组 SQL，`MIN(id)` 去重走 hash join） | P0 | **完成**（4,523ms → 20ms；mock P95 4,640 → 556ms；见 docs/03 §25.21、docs/05 §2.28） |
+| OPT-22 | 恢复一致性：QuerySpec 写入 stage payload，修复 resume 丢 LLM 查询规格 | P0 | 未开始 |
+| OPT-23 | compose 部署 reaper，崩溃的 run 可自动回收 | P0 | 未开始 |
+| OPT-24 | 数字白名单 NFKC/万·亿归一 + 报告失败回退模板 | P0 | 未开始 |
+| OPT-25 | planner + queryspec 合并为一次 LLM 调用（**需先确认架构不变量**） | P1 | 待决策 |
+| OPT-26 | 前端切 run 串台 / 轮询降载 / gzip + immutable 缓存 | P1 | 未开始 |
+| OPT-27 | 安全默认值：JWT 启动校验、`/audit` 强制租户、登录失败审计 | P1 | 未开始 |
+| OPT-28 | 索引 0010（heartbeat/parent_run_id/updated_at/tenant+created+id）+ purge 分批 | P2 | 未开始 |
+| OPT-29 | 评测口径（按 kind、fallback 率、P50/P90）+ CI 指标门槛 + 文档数字单一来源 | P2 | 未开始 |
+| OPT-30 | Docker 前端多阶段构建 + ESLint/覆盖率门槛 | P2 | 未开始 |
+
+> OPT-22 之后的任务卡尚未细化到「TDD 用例 + 验收命令」，启动前先补任务卡再动代码。

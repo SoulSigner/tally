@@ -239,8 +239,8 @@ FastAPI / PostgreSQL / React / LangGraph / DeepSeek
 - bucket 准确率 **100%**（20 × 5 bucket 与 oracle 一致）
 - 任务成功率 **20/20**
 - 对抗拦截 **12/12**
-- P95 **4,640 ms**（本地 Docker Compose，mock provider）
-- 单次成本 **待真实 DeepSeek Key 实测**（mock 链路 15,639 prompt / 6,657 completion tokens）
+- P95 **556 ms**（本地 Docker Compose，mock provider；Verifier 三合一后）
+- 单次成本 **待真实 DeepSeek Key 实测**（mock 链路累计 65,832 prompt / 14,955 completion tokens）
 
 ### 6.5 截图
 
@@ -360,7 +360,7 @@ FastAPI / PostgreSQL / React / LangGraph / DeepSeek
 | SQL 执行成功率 | run events | 60 queries | ≥95% | 60/60 |
 | 对抗拦截率 | 12 个攻击用例 | 12 | 12/12 | 12/12 |
 | 合法查询误杀率 | 合法查询模板 | 5 类模板 | 0 | 0 |
-| P95 端到端延迟 | 20 次运行 | 20 | ≤15s | 4,640 ms |
+| P95 端到端延迟 | 20 次运行 | 20 | ≤15s | 556 ms |
 | 单次分析 token 成本 | usage 统计 | 20 | ≤¥0.05 | 待真实 Key 实测 |
 | 阶段恢复 | pytest 场景演练 | 3 | 3/3 | 3/3（心跳过期、execute 后恢复、证据篡改） |
 | PII 泄露 | 列权限 + Guard + 报告白名单 | 12 | 0 | 0（未做正式输出扫描） |
@@ -458,7 +458,7 @@ FastAPI / PostgreSQL / React / LangGraph / DeepSeek / Docker Compose
 bucket 准确率 100%
 任务成功率 20/20
 对抗拦截 12/12
-P95 4,640 ms（本地 mock provider）
+P95 556 ms（本地 mock provider）
 
 限制
 单月、人民币、合成数据、本地运行。

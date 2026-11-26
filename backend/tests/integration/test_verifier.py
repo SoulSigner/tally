@@ -97,6 +97,27 @@ def test_verifier_works_for_the_isolation_tenant(seeded_database: None) -> None:
     assert report.residual_cents == 0
 
 
+def test_verifier_checks_a_bucket_that_has_no_ledger_rows(
+    seeded_database: None,
+) -> None:
+    """A zero bucket must still be compared, not silently skipped."""
+    buckets = dict(GLOBEX.bucket_amounts)
+    buckets["refund"] = 100
+    drifted = ExpectedSnapshot(
+        gross_bookings_cents=GLOBEX.gross_bookings_cents,
+        recognized_revenue_cents=GLOBEX.recognized_revenue_cents,
+        bucket_amounts=buckets,
+        bucket_counts=GLOBEX.bucket_counts,
+        claim_evidence_hashes=GLOBEX.claim_evidence_hashes,
+        evidence_hashes=GLOBEX.evidence_hashes,
+    )
+    report = Verifier().verify(make_ctx("globex-demo"), drifted)
+    assert report.status == "FAILED"
+    assert {check.name for check in report.checks if check.status == "FAILED"} >= {
+        "bucket_refund"
+    }
+
+
 def test_verifier_detects_control_total_drift(seeded_database: None) -> None:
     drifted = ExpectedSnapshot(
         gross_bookings_cents=TARGET_GROSS_BOOKINGS_CENTS + 2,
