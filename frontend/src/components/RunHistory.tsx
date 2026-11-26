@@ -20,16 +20,22 @@ interface RunHistoryProps {
   runs: RunSummary[];
   currentRunId?: string;
   loading?: boolean;
+  loadingMore?: boolean;
+  hasMore?: boolean;
   error?: string | null;
   onRefresh?: () => void;
+  onLoadMore?: () => void;
 }
 
 export default function RunHistory({
   runs,
   currentRunId,
   loading = false,
+  loadingMore = false,
+  hasMore = false,
   error = null,
   onRefresh,
+  onLoadMore,
 }: RunHistoryProps) {
   const navigate = useNavigate();
 
@@ -80,6 +86,18 @@ export default function RunHistory({
             </li>
           ))}
         </ul>
+      )}
+      {hasMore && onLoadMore && (
+        <div className="run-history__more">
+          <button
+            type="button"
+            className="button button--ghost"
+            onClick={onLoadMore}
+            disabled={loadingMore}
+          >
+            {loadingMore ? "加载中…" : "加载更早"}
+          </button>
+        </div>
       )}
     </section>
   );

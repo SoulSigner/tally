@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { RunSummary } from "../api/types";
 import RunHistory from "./RunHistory";
@@ -90,5 +90,34 @@ describe("RunHistory", () => {
     renderHistory([]);
 
     expect(screen.getByText("还没有历史运行。")).toBeInTheDocument();
+  });
+
+  it("offers a load-earlier action only while more pages exist", () => {
+    const onLoadMore = vi.fn();
+    const { rerender } = render(
+      <MemoryRouter>
+        <RunHistory runs={[makeRun({ question: "第一页" })]} hasMore onLoadMore={onLoadMore} />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /加载更早/ }));
+    expect(onLoadMore).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <MemoryRouter>
+        <RunHistory runs={[makeRun({ question: "第一页" })]} hasMore={false} onLoadMore={onLoadMore} />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByRole("button", { name: /加载更早/ })).not.toBeInTheDocument();
+  });
+
+  it("disables the load-earlier action while the page is loading", () => {
+    render(
+      <MemoryRouter>
+        <RunHistory runs={[makeRun({ question: "任务在加载" })]} hasMore loadingMore onLoadMore={() => undefined} />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByRole("button", { name: "加载中…" })).toBeDisabled();
   });
 });

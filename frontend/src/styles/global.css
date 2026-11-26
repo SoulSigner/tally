@@ -1396,3 +1396,9 @@ button {
 .run-relations a {
   color: var(--blue);
 }
+
+.run-history__more {
+  display: flex;
+  justify-content: center;
+  margin-top: 12px;
+}

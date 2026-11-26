@@ -16,8 +16,7 @@ afterEach(() => {
   setUnauthorizedHandler(null);
 });
 
-describe("client unauthorized handling", () => {
-  it("notifies the registered handler when any request returns 401", async () => {
+describe("client unauthorized handling", () => {  it("notifies the registered handler when any request returns 401", async () => {
     const handled: string[] = [];
     setAuthToken("expired-token");
     setUnauthorizedHandler(() => handled.push("401"));
@@ -63,5 +62,23 @@ describe("client unauthorized handling", () => {
     await api.getEvents("run_1");
 
     expect(handled).toEqual([]);
+  });
+
+  it("passes the composite run-list cursor to the API", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      jsonResponse({ runs: [], next_before_created_at: null, next_before_id: null }, 200),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await api.listRuns({
+      limit: 8,
+      beforeCreatedAt: "2026-11-26T00:59:00Z",
+      beforeId: "run_oldest",
+    });
+
+    const url = String(fetchMock.mock.calls[0][0]);
+    expect(url).toContain("/analyses?limit=8");
+    expect(url).toContain("before_created_at=2026-11-26T00%3A59%3A00Z");
+    expect(url).toContain("before_id=run_oldest");
   });
 });

@@ -132,13 +132,18 @@ export const api = {
       body: JSON.stringify(body),
     });
   },
-  listRuns(params: { limit?: number; beforeCreatedAt?: string } = {}): Promise<RunListResponse> {
+  listRuns(
+    params: { limit?: number; beforeCreatedAt?: string; beforeId?: string } = {},
+  ): Promise<RunListResponse> {
     const query = new URLSearchParams();
     if (params.limit !== undefined) {
       query.set("limit", String(params.limit));
     }
     if (params.beforeCreatedAt) {
       query.set("before_created_at", params.beforeCreatedAt);
+    }
+    if (params.beforeId) {
+      query.set("before_id", params.beforeId);
     }
     const suffix = query.toString() ? `?${query.toString()}` : "";
     return request<RunListResponse>(`/analyses${suffix}`);

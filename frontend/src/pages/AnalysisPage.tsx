@@ -223,8 +223,11 @@ export default function AnalysisPage() {
         runs={history.runs}
         currentRunId={runId}
         loading={history.loading}
+        loadingMore={history.loadingMore}
+        hasMore={history.hasMore}
         error={history.error}
         onRefresh={() => void refreshHistory()}
+        onLoadMore={() => void history.loadMore()}
       />
 
       {runId && polling.loading && !detail && (
