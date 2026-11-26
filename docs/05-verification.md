@@ -27,9 +27,9 @@
 
 ```powershell
 ruff check backend        # All checks passed
-pytest -q                 # 583 passed（含 3 条 llm）；默认排除 llm → 580
-pytest --cov=app          # 后端覆盖率 93%
-cd frontend; npm test     # 19 passed
+pytest -q                 # 587 passed（默认排除 llm）；含 3 条 llm 共 590
+pytest --cov=app          # 后端覆盖率 92%
+cd frontend; npm test     # 59 passed
 cd frontend; npm run build# tsc --noEmit + vite build 成功
 ```
 
@@ -428,7 +428,7 @@ python -m app.scripts.run_eval --provider deepseek
 | 项 | 证据 | 状态 |
 |---|---|---|
 | 先写失败测试并确认 RED | 各阶段实现记录（P1 §20、P5 §23、恢复缺陷复现测试） | ✅ |
-| 最小实现转 GREEN | `pytest` 576 passed；后端覆盖率 93% | ✅ |
+| 最小实现转 GREEN | `pytest` 587 passed（默认）；后端覆盖率 92% | ✅ |
 | 回归测试 | 全量 pytest + 前端测试 | ✅ |
 | `ruff check` | All checks passed | ✅ |
 | 前端构建 | `npm run build` 成功 | ✅ |

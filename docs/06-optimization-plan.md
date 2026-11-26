@@ -320,7 +320,7 @@ OPT-01 心跳续期
 | 评测（真实 DeepSeek） | 未测（无 Key） | **19/20、12/12、P95 25,843 ms**；tokens 44,685/32,255；成本待配单价 |
 | 迁移 | 0006 | **0009**（is_demo、审计哈希链、清理授权） |
 | 容器 | 仅 API healthcheck | **api + worker 均 healthy**，JSON 日志、worker drain 实测 |
-| 提交 | `6c1066a` | 本轮 22 个 commit（`52a78f1` 起，含收尾） |
+| 提交 | `6c1066a` | 本轮 26 个 commit（`52a78f1` → `0ca9099`） |
 
 未完成项均因外部条件：真实 DeepSeek Key、可推送的远端仓库。
 
