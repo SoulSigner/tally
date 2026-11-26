@@ -27,8 +27,8 @@
 
 ```powershell
 ruff check backend        # All checks passed
-pytest -q                 # 590 passed（默认排除 llm）；含 3 条 llm 共 593
-pytest --cov=app          # 后端覆盖率 92%（3844/4168 行）
+pytest -q                 # 594 passed（默认排除 llm）；含 3 条 llm 共 597
+pytest --cov=app          # 后端覆盖率 92%（3849/4174 行）
 cd frontend; npm test     # 59 passed
 cd frontend; npm run build# tsc --noEmit + vite build 成功
 ```
@@ -51,7 +51,7 @@ globex-demo: gross=38020346 recognized=37871885 difference=-148461 residual=0
 ### 2.3 评测（`eval/report.md` / `report.json`）
 
 ```text
-standard=20/20  attacks=12/12  p95=556ms  residual=0
+standard=20/20  attacks=12/12  p95=572ms  residual=0
 bucket 准确率=100%  claim 可追溯=100%(140)  SQL 成功=60/60  误杀=0
 provider=mock（真实 DeepSeek 成本未实测）
 ```
@@ -448,6 +448,29 @@ python -m app.scripts.run_eval                         → 20/20、12/12、p95=5
 > 环境说明：本机 DSH Windows 沙箱下 `tmp_path` 的 0700 目录创建后不可读，验证时用 `.tmp`
 > 下的本地 pytest 插件把临时目录模式改为 0777（gitignored，不入库）；CI/Linux 不受影响。
 
+### 2.29 迭代验证（OPT-22 恢复持久化 QuerySpec + PII 误报修复，2026-11-26）
+
+```text
+pytest backend/tests/integration/test_resume_specs.py -q → 1 passed
+pytest backend/tests/unit/test_pii.py backend/tests/integration/test_report_pii.py -q → 17 passed
+ruff check backend                                     → All checks passed
+mypy                                                   → 42 files, no issues
+pytest -q                                              → 594 passed, 3 deselected (50.63s)
+pytest --cov=app                                       → 92%（3849/4174 行）
+python -m app.scripts.run_eval                         → 20/20、12/12、p95=572ms、residual=0
+```
+
+关键断言：
+
+- region 规格在 `query_plan` 完成后模拟 compile 崩溃：恢复时 `query_plan` 不重跑，
+  `drill_channel` 证据的 `dimension_value` 全为 `r-*`，run 最终 `COMPLETED`；
+- `query_plan` 的 `stage_completed` payload 含完整 `query_specs`，而不只是 `query_keys`；
+- snapshot 哈希内部的 11 位数字不再触发 `cn_mobile`；中文紧贴手机号（`联系电话13800138000请勿外传`）仍能识别；
+- 复跑 Q14 从 `VERIFICATION_FAILED` 回到 `COMPLETED`，评测回到 **20/20**。
+
+> PII 误报是既有缺陷，不是 OPT-22 引入：报告模板带完整快照哈希，随机命中手机号正则的概率约 0.5%/run。
+> 本次把边界改为非字母数字，并补了 3 条回归用例（docs/03 §25.23）。
+
 ---
 
 ## 3. Definition of Done 对照
@@ -455,7 +478,7 @@ python -m app.scripts.run_eval                         → 20/20、12/12、p95=5
 | 项 | 证据 | 状态 |
 |---|---|---|
 | 先写失败测试并确认 RED | 各阶段实现记录（P1 §20、P5 §23、恢复缺陷复现测试） | ✅ |
-| 最小实现转 GREEN | `pytest` 590 passed（默认）；后端覆盖率 92% | ✅ |
+| 最小实现转 GREEN | `pytest` 594 passed（默认）；后端覆盖率 92% | ✅ |
 | 回归测试 | 全量 pytest + 前端测试 | ✅ |
 | `ruff check` | All checks passed | ✅ |
 | 前端构建 | `npm run build` 成功 | ✅ |

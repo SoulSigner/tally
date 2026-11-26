@@ -3206,3 +3206,49 @@ pytest --cov=app：92%（3844/4168 行）；ruff / mypy：通过
 
 - bucket 的三类 `entry_type` 现在硬编码在 SQL 内；新增 bucket 时必须同步 SQL 与 `BUCKET_BY_ENTRY_TYPE`；
 - `MIN(id)` 去重依赖 `finance_ledger.id` 主键唯一且顺序等价于原 `ROW_NUMBER() ... ORDER BY id`，与原语义一致。
+
+### 25.22 OPT-22 恢复时持久化 QuerySpec（完成，2026-11-26）
+
+**行为**：`query_plan` 阶段完成时把完整 QuerySpec 列表写入该阶段的 `run_events.payload_json`；`build_state` 在恢复时回填，使崩溃后的 run 继续使用 LLM 选择的查询规格，而不是硬编码的 fallback。
+
+**问题证据**：
+
+- `build_state` 原先把 `query_specs` 固定成 `[]`；
+- `_compiled_from_state` 在为空时回退到 `_fallback_specs`，只有 control_totals / bridge / drill_channel 三条，且 drilldown 固定 `channel`；
+- `_summarize(query_plan)` 只存 `query_keys`，spec 本身没有落库；
+- 后果：Q14「按区域拆解」如果在 query_plan 之后崩溃，恢复会改用 channel 重跑；`_drilldown_dimension` 也从空的 specs 退回 channel，Verifier 会按 channel 复算，run 仍可能 `COMPLETED`——属于静默答错维度。
+
+**实现**：
+
+| 位置 | 变更 |
+|---|---|
+| `graph/nodes.py::_summarize` | `query_plan` 的 `stage_completed` payload 增加完整 `query_specs`，同时保留 `query_keys` |
+| `graph/workflow.py::build_state` | 用 `latest_stage_payload(run_id, STAGE_QUERY_PLAN)` 回填 `query_specs`；缺失或非列表时保持空，兼容改动前的旧 run |
+| `tests/integration/test_resume_specs.py` | 新用例：region 规格 → compile 阶段模拟崩溃 → 恢复时 query_plan 不得重跑、evidence 维度值为 `r-*`、run 最终 COMPLETED |
+
+**实测**：
+
+```text
+pytest backend/tests/integration/test_resume_specs.py -q → 1 passed
+pytest -q → 594 passed, 3 deselected (50.63s)
+run_eval → 20/20、12/12、P95 572 ms、residual 0
+ruff → All checks passed；mypy → 42 files clean
+```
+
+**已知限制**：
+
+- 改动前已完成 query_plan 的旧 run 没有 `query_specs`，恢复仍走 fallback；这是向后兼容，不影响新 run；
+- 事件 payload 增加约 1 KB；`/events` 会返回结构化 specs（不含 PII）。
+
+### 25.23 PII 扫描误报（修复，2026-11-26）
+
+**现象**：OPT-22 复跑 20 题时 Q14 变成 `VERIFICATION_FAILED`，报告阶段报 `report contains PII (cn_mobile)`。实际报告模板里的快照哈希 `a251...19180195249...` 含 11 位连续数字，被手机号正则当成 PII，合法报告被拒；每次 run 有约 0.5% 概率踩中，足以随机把 20/20 变成 19/20。
+
+**修复**：手机号/身份证号边界从 `(?<!\d)`/`(?!\d)` 改为 `(?<![0-9A-Za-z_])`/`(?![0-9A-Za-z_])`。独立 PII 值由非字母数字界定；哈希/标识符内部的数字串不再误报；中文紧贴（`联系电话13800138000请勿外传`）仍可识别。
+
+**测试**：
+
+- 新增 3 条：snapshot 哈希不报、拉丁字母包裹的数字串不报、中文紧贴手机号仍报；
+- `pytest backend/tests/unit/test_pii.py backend/tests/integration/test_report_pii.py → 17 passed`。
+
+**已知限制**：紧贴拉丁字母的手机号（如 `phone13800138000`）不再识别；正常报告与提示中的手机号由中文、空格或标点界定，已由测试覆盖。

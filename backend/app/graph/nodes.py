@@ -515,7 +515,14 @@ def _summarize(stage: str, partial: Mapping[str, Any]) -> dict[str, Any]:
             "rule_version": resolved.get("rule_version"),
         }
     if stage == STAGE_QUERY_PLAN:
-        return {"query_keys": [item["query_key"] for item in partial.get("query_specs") or []]}
+        specs = partial.get("query_specs") or []
+        return {
+            "query_keys": [item["query_key"] for item in specs],
+            # The full specs are the resume contract: stage-level recovery only
+            # stores stage names, so a run that crashed after this stage must be
+            # able to reload the LLM's choices instead of the fallback specs.
+            "query_specs": list(specs),
+        }
     if stage == STAGE_COMPILE:
         return {"query_keys": [item["query_key"] for item in partial.get("compiled") or []]}
     if stage == STAGE_GOVERN:
