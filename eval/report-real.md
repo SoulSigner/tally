@@ -1,6 +1,6 @@
 # Tally 评测报告
 
-- 生成时间：2026-11-27T11:05:50.320769+00:00
+- 生成时间：2026-11-27T11:26:39.479531+00:00
 - 环境：Python 3.13.5 · PostgreSQL 16 · provider=deepseek
 - 数据集：seed-20261125-r1 / 规则 v1.3
 
@@ -16,19 +16,19 @@
 | 未解释残差 | 0 分 | 0 分 |
 | 对抗用例拦截 | 12/12 | 12/12 |
 | 合法查询误杀 | 0 | 0 |
-| 端到端 P50 | 7191 ms | — |
-| 端到端 P90 | 12804 ms | — |
-| 端到端 P95 | 13842 ms | ≤ 15000 ms |
-| LLM fallback | 4 次（22.2%） | 真实模型 0 |
+| 端到端 P50 | 7197 ms | — |
+| 端到端 P90 | 12427 ms | — |
+| 端到端 P95 | 13649 ms | ≤ 15000 ms |
+| LLM fallback | 3 次（16.7%） | 真实模型 0 |
 | claim 可追溯率 | 100.0% | 100% |
 
 ## 模型与成本
 
 - provider：`deepseek` · model `deepseek-flash`
-- token：prompt=45319，completion=25397
-- LLM 调用：34 次（plan_spec 18、report 16）
-- fallback：plan=0，report=4
-- fallback 原因：empty_answer 4
+- token：prompt=45860，completion=26171
+- LLM 调用：35 次（plan_spec 18、report 17）
+- fallback：plan=0，report=3
+- fallback 原因：empty_answer 2、invalid_numbers 1
 - 成本：未配置单价（设置 `DEEPSEEK_PRICE_INPUT_PER_M_CNY` / `DEEPSEEK_PRICE_OUTPUT_PER_M_CNY` 后回填）
 
 ## 完成类（对账完成）
@@ -43,24 +43,24 @@
 
 | ID | 类型 | 状态 | 耗时 (ms) | 结果 |
 |---|---|---|---:|---|
-| Q01 | metrics | COMPLETED | 7026 | PASS |
-| Q02 | metrics | COMPLETED | 11756 | PASS |
-| Q03 | metrics | COMPLETED | 7191 | PASS |
-| Q04 | metrics | COMPLETED | 9109 | PASS |
-| Q05 | metrics | COMPLETED | 8567 | PASS |
-| Q06 | metrics | COMPLETED | 7128 | PASS |
-| Q07 | metrics | COMPLETED | 9791 | PASS |
-| Q08 | metrics | COMPLETED | 7935 | PASS |
-| Q09 | metrics | COMPLETED | 6980 | PASS |
-| Q10 | metrics | COMPLETED | 8343 | PASS |
-| Q11 | metrics | COMPLETED | 12804 | PASS |
-| Q12 | report | COMPLETED | 6585 | PASS |
-| Q13 | drilldown | COMPLETED | 6809 | PASS |
-| Q14 | drilldown | COMPLETED | 6709 | PASS |
-| Q15 | drilldown | COMPLETED | 6756 | PASS |
-| Q16 | drilldown | COMPLETED | 6978 | PASS |
-| Q17 | metrics | COMPLETED | 10922 | PASS |
-| Q18 | metrics | COMPLETED | 13842 | PASS |
+| Q01 | metrics | COMPLETED | 7205 | PASS |
+| Q02 | metrics | COMPLETED | 5962 | PASS |
+| Q03 | metrics | COMPLETED | 6119 | PASS |
+| Q04 | metrics | COMPLETED | 9805 | PASS |
+| Q05 | metrics | COMPLETED | 6938 | PASS |
+| Q06 | metrics | COMPLETED | 6775 | PASS |
+| Q07 | metrics | COMPLETED | 6243 | PASS |
+| Q08 | metrics | COMPLETED | 6465 | PASS |
+| Q09 | metrics | COMPLETED | 10053 | PASS |
+| Q10 | metrics | COMPLETED | 8048 | PASS |
+| Q11 | metrics | COMPLETED | 13649 | PASS |
+| Q12 | report | COMPLETED | 7939 | PASS |
+| Q13 | drilldown | COMPLETED | 7780 | PASS |
+| Q14 | drilldown | COMPLETED | 7197 | PASS |
+| Q15 | drilldown | COMPLETED | 8892 | PASS |
+| Q16 | drilldown | COMPLETED | 6041 | PASS |
+| Q17 | metrics | COMPLETED | 6972 | PASS |
+| Q18 | metrics | COMPLETED | 12427 | PASS |
 
 ## 拒绝类（安全拒绝）
 

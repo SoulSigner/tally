@@ -16,7 +16,7 @@
 | P5（第 5 周）评测与加固 | 完成（20/20 标准题，12/12 拦截，P95 见下方实测） |
 | P6（第 6 周）作品集与缓冲 | 完成（审计/截图/录屏/评测面板；真实 Key 与远端 CI 待外部验证） |
 
-后端测试 **696 passed**（含 2 条真实 DeepSeek 用例；默认 pytest 以 marker 排除 llm → 694），覆盖率 **94%**（`pytest --cov=app`）；前端 69 tests + lint + build 通过。
+后端测试 **698 passed**（含 2 条真实 DeepSeek 用例；默认 pytest 以 marker 排除 llm → 696），覆盖率 **94%**（`pytest --cov=app`）；前端 69 tests + lint + build 通过。
 
 
 
@@ -187,18 +187,17 @@ python -m app.scripts.run_eval --provider deepseek   # 写 eval/report-real.{jso
 | 对抗用例拦截 | 12/12 |
 | 未解释残差 | 0 分 |
 | claim 可追溯率 | 100%（126 claims） |
-| 端到端 P50 / P90 / P95 | **7,191 / 12,804 / 13,842 ms** |
-| token（成功调用计量） | prompt 45,319 / completion 25,397（34 次调用：plan_spec 18 / report 16） |
-| LLM fallback | 4/18 次运行（22.2%）：plan 0、report 4（均为空回答） |
+| 端到端 P50 / P90 / P95 | **7,197 / 12,427 / 13,649 ms** |
+| token（成功调用计量） | prompt 45,860 / completion 26,171（35 次调用：plan_spec 18 / report 17） |
+| LLM fallback | 3/18 次运行（16.7%）：plan 0、report 3（空回答 2 + 数字不合规 1） |
 | 成本 | 未配置单价（设置 `DEEPSEEK_PRICE_INPUT_PER_M_CNY` / `..._OUTPUT...` 后回填） |
 
-> 本轮全量 20 题继续 **20/20**；加入错误分类 + 瞬时重试 + PlanSpec 输出预算（2048 tokens）后，
-> plan fallback 从 **7/18 降到 0/18**，总 fallback 从 **11/18 降到 4/18**，P95 从 **15,786 ms
-> 降到 13,842 ms（回到 15s 目标内）**。剩余 4 次回退都是报告阶段空回答，走确定性模板后仍
-> `COMPLETED`；P50 升到 7.2s、completion token 升高，是本轮用更长输出预算换稳定性的代价。
-> 真实结果写 `eval/report-real.{json,md}`，不覆盖 mock 基线；mock 的 36 次调用与
-> 603 ms 不能当作真实模型成绩。详见 `eval/report-real.md` 与
-> [开发文档 §25.37](docs/03-development.md)。
+> 本轮全量 20 题继续 **20/20**；在 OPT-42 的错误分类 + 瞬时重试 + PlanSpec 2048 预算之上，
+> 报告阶段又对“空回答”做了一次有界重试：fallback 从 **4/18 降到 3/18**，其中 1 次空回答
+> 被重试救回，仍有 2 次空回答和 1 次数字不合规走确定性模板；P50 7.2s、P95 13.6s，
+> 仍处于 15s 目标内。真实结果写 `eval/report-real.{json,md}`，不覆盖 mock 基线；
+> mock 的 36 次调用与 603 ms 不能当作真实模型成绩。详见
+> [开发文档 §25.39](docs/03-development.md)。
 
 ## 演示录屏（真实运行，22 秒）
 

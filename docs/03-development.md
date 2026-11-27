@@ -4036,3 +4036,53 @@ npm run build → 389.58 kB / gzip 123.93 kB
 - 只改了评测页，不改变 API schema；`by_kind`/`fallback_reasons` 等嵌套字段仍不进 UI；
 - P50/P90 只在有字段时显示，没有做图表；
 - 截图仍是 mock provider 的数字（603 ms），不体现真实模型 13.8s。
+
+### 25.39 OPT-44 报告空回答有界重试（OPT-42 收尾，完成，2026-11-27）
+
+**行为**：`ReportWriter` 遇到空报告时不再立即回退，而是在 `max_attempts=2` 内重试一次，
+并附带“上一次输出为空”的反馈；两次都空才回退，fallback 原因记为 `empty_answer`、
+`llm_error_attempts=2`。
+
+**问题证据**：OPT-42 第二轮真实评测剩余 **4/18** 回退，全部是 report `empty_answer`；
+一次空回答就直接走模板，浪费了报告阶段已有的重试预算。
+
+**实现**：
+
+| 位置 | 变更 |
+|---|---|
+| `domain/report.py` | 空 markdown 时若还有 attempt 预算，设置 `empty_retry=True` 并 `continue`；下一轮 prompt 追加“上一次输出为空”反馈；两次都空才返回 `empty_answer` fallback，并记录 `llm_error_attempts` |
+| 测试 | `test_an_empty_report_is_retried_before_falling_back`（空 → 有效文本，attempts=2、used_fallback=False）；`test_two_empty_reports_fall_back_with_an_empty_answer_reason`（两次空，kind=empty_answer、attempts=2） |
+
+**TDD 证据**：
+
+```text
+RED（改动前）：
+pytest backend/tests/unit/test_report_writer.py -q → 2 failed
+  - 空回答后没有第二次调用（attempts=1）
+  - 两次空时 attempts=1
+
+GREEN（改动后）：
+pytest backend/tests/unit/test_report_writer.py -q → 9 passed
+pytest -q --cov=app → 696 passed, 2 deselected (72.32s)；94%（4874 行 / 300 未覆盖）
+```
+
+**真实评测对比**（同一 20 题）：
+
+| 指标 | OPT-42 后 | OPT-44 后 |
+|---|---:|---:|
+| 标准题 | 20/20 | **20/20** |
+| P50 / P90 / P95 | 7,191 / 12,804 / 13,842 ms | 7,197 / 12,427 / **13,649 ms** |
+| 成功调用 | 34（plan_spec 18 / report 16） | 35（plan_spec 18 / report 17） |
+| fallback | 4/18（空回答 4） | **3/18（空回答 2 + 数字不合规 1）** |
+| tokens | 45,319 / 25,397 | 45,860 / 26,171 |
+
+**结论**：4 次空回答中 1 次被重试救回；另 2 次仍空、1 次重试后变成数字不合规，均按模板回退；
+P95 未升反降（13,842 → 13,649 ms），说明一次有界重试的延迟代价可接受。
+
+**已知限制**：
+
+- 只重试一次，且与数字校验共用 `max_attempts=2`；如果第一次是空、第二次数字不合规，
+  没有第三次机会；
+- 空回答没有单独的短退避，依赖模型立即重试；
+- 单次本机运行，样本只有 18 次完成运行，不能外推为稳定比例；
+- 成本仍因未配置单价留空。

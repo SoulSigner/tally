@@ -120,8 +120,17 @@ class ReportWriter:
         )
         system_prompt = load_prompt("report")
         rejected: tuple[str, ...] = ()
+        empty_retry = False
         for attempt in range(1, self.max_attempts + 1):
             prompt = user_prompt
+            if empty_retry:
+                # A blank answer is usually transient; retry once with an
+                # explicit instruction instead of falling back immediately.
+                prompt += (
+                    "\n\n上一次输出为空。请重新输出完整报告，"
+                    "并只使用 CLAIMS 中出现的数字。\n"
+                )
+                empty_retry = False
             if rejected:
                 # Rejecting the whole run over one stray number is worse than
                 # one bounded retry: tell the model exactly what it invented.
@@ -148,11 +157,15 @@ class ReportWriter:
 
             markdown = result.text.strip()
             if not markdown:
+                if attempt < self.max_attempts:
+                    empty_retry = True
+                    continue
                 return ReportOutcome(
                     markdown=fallback,
                     used_fallback=True,
                     llm_error="LLM_UNAVAILABLE",
                     llm_error_kind="empty_answer",
+                    llm_error_attempts=attempt,
                     attempts=attempt,
                     rejected_numbers=rejected,
                 )

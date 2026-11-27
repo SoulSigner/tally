@@ -27,8 +27,8 @@
 
 ```powershell
 ruff check backend        # All checks passed
-pytest -q                 # 694 passed, 2 deselected（默认排除 llm）；含 2 条 llm 共 696
-pytest --cov=app          # 后端覆盖率 94%（4867 行 / 301 未覆盖）
+pytest -q                 # 696 passed, 2 deselected（默认排除 llm）；含 2 条 llm 共 698
+pytest --cov=app          # 后端覆盖率 94%（4874 行 / 300 未覆盖）
 cd frontend; npm run lint          # 0 problems
 cd frontend; npm run test:coverage # 69 passed；覆盖率门槛通过
 cd frontend; npm run build         # tsc --noEmit + vite build 成功
@@ -811,7 +811,7 @@ ruff check backend → All checks passed
 ```text
 pytest backend/tests/unit/test_llm_provider.py ... test_plan_spec_stage.py -q
   → RED 12 failed → GREEN 55 passed
-pytest -q --cov=app → 694 passed, 2 deselected (71.48s)；94%（4867 行 / 301 未覆盖）
+pytest -q --cov=app → 696 passed, 2 deselected (72.32s)；94%（4874 行 / 300 未覆盖）
 ruff check backend → All checks passed
 mypy → Success: no issues found in 43 source files
 
@@ -861,6 +861,30 @@ npm run build → 389.58 kB / gzip 123.93 kB
 > 仅改评测页展示，不改 API schema；嵌套的 `by_kind`/`fallback_reasons` 仍未进 UI。
 > 首屏 bundle 增加 0.97 kB。
 
+### 2.45 迭代验证（OPT-44 报告空回答重试，2026-11-27）
+
+```text
+pytest backend/tests/unit/test_report_writer.py -q
+  → RED 2 failed（空回答 attempts=1、立即回退）
+  → GREEN 9 passed
+python -m app.scripts.run_eval --provider deepseek
+  → standard=20/20 positive=18/18 refusal=2/2 attacks=12/12
+    p50=7197ms p90=12427ms p95=13649ms residual=0
+  → llm_calls=35（plan_spec 18 / report 17）
+    fallback 3/18（16.7%；empty_answer 2、invalid_numbers 1）
+    tokens prompt=45,860 / completion=26,171
+```
+
+关键断言：
+
+- 第一次空回答会触发第二次 report 调用，第二次有效则 `used_fallback=False`、`attempts=2`；
+- 两次都空 → `used_fallback=True`、`llm_error_kind=empty_answer`、`attempts=2`；
+- 真实评测 fallback 4/18 → 3/18（1 次空回答被救回），P95 13,842 → 13,649 ms，
+  调用数 34 → 35，token 45,319/25,397 → 45,860/26,171；
+- P50 7,191 → 7,197 ms，基本不变；20/20 与 12/12 保持。
+
+> 只重试一次，且与数字校验共用 `max_attempts=2`；样本只有 18 次完成运行。成本未配单价。
+
 ---
 
 ## 3. Definition of Done 对照
@@ -868,7 +892,7 @@ npm run build → 389.58 kB / gzip 123.93 kB
 | 项 | 证据 | 状态 |
 |---|---|---|
 | 先写失败测试并确认 RED | 各阶段实现记录（P1 §20、P5 §23、恢复缺陷复现测试） | ✅ |
-| 最小实现转 GREEN | `pytest` 694 passed（默认）；后端覆盖率 94% | ✅ |
+| 最小实现转 GREEN | `pytest` 696 passed（默认）；后端覆盖率 94% | ✅ |
 | 回归测试 | 全量 pytest + 前端测试 | ✅ |
 | `ruff check` | All checks passed | ✅ |
 | 前端构建 | `npm run build` 成功（389.58 kB / gzip 123.93 kB） | ✅ |

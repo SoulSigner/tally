@@ -89,6 +89,33 @@ def test_generic_llm_text_falls_back_to_the_deterministic_report() -> None:
     assert "残差为 0 分" in outcome.markdown
 
 
+def test_an_empty_report_is_retried_before_falling_back() -> None:
+    result = analyst_result()
+    verified_text = render_report_markdown(
+        period="2026-10", bridge=result.bridge, rule_version="v1.3", snapshot_id=SNAPSHOT
+    )
+    provider = SequenceProvider(["", verified_text])
+
+    outcome = write(provider)
+
+    assert outcome.used_fallback is False
+    assert outcome.attempts == 2
+    assert len(provider.calls) == 2
+    assert "¥8,792,000.00" in outcome.markdown
+
+
+def test_two_empty_reports_fall_back_with_an_empty_answer_reason() -> None:
+    provider = SequenceProvider(["", ""])
+
+    outcome = write(provider)
+
+    assert outcome.used_fallback is True
+    assert outcome.llm_error_kind == "empty_answer"
+    assert outcome.attempts == 2
+    assert len(provider.calls) == 2
+    assert "¥8,792,000.00" in outcome.markdown
+
+
 def test_provider_failure_falls_back() -> None:
     outcome = write(MockLLMProvider(failing_purposes={"report"}))
     assert outcome.used_fallback is True
