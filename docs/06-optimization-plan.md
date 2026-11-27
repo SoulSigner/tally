@@ -322,8 +322,9 @@ OPT-01 心跳续期
 | 容器 | 仅 API healthcheck | **api + worker 均 healthy**，JSON 日志、worker drain 实测 |
 | 提交 | `6c1066a` | 本轮 26 个 commit（`52a78f1` → `0ca9099`） |
 
-> 第二轮 OPT-21/22/23/24/25/26/27/28/29 后：mock P50/P90/P95 **535/567/577 ms**、后端
-> **653 passed**（默认，另 2 条 llm）、覆盖率 **94%**、前端 **66 passed**；见 §11。
+> 第二轮 OPT-21/22/23/24/25/26/27/28/29/30/31 后：mock P50/P90/P95 **535/567/577 ms**、
+> 后端 **656 passed**（默认，另 2 条 llm）、覆盖率 **94%**、前端 **67 passed** + lint/coverage；
+> 真实 DeepSeek 20/20、P95 15,786 ms；见 §11。
 
 未完成项均因外部条件：真实 DeepSeek Key、可推送的远端仓库。
 
@@ -366,6 +367,7 @@ OPT-01 心跳续期
 | 2026-11-27 | v1.12 | 写入 OPT-29 起后续计划（§12：基线/排期/7 张任务卡/条件任务/决策/DoD/风险），**未启动任务** |
 | 2026-11-27 | v1.13 | OPT-29 完成（完成类/拒绝类拆分 18/18 + 2/2；by_kind、P50/P90、fallback；`check_eval_thresholds` + `check_doc_numbers` 进 CI；两个偶发测试改确定性等待/隔离）；回归 653 passed、覆盖率 94%、评测 P50 535 / P90 567 / P95 577 ms、llm_calls 36 |
 | 2026-11-27 | v1.14 | OPT-31 完成（真实 DeepSeek 全量 20 题：20/20（18 完成 + 2 拒绝）、12/12、P50 5,814 / P90 7,671 / P95 15,786 ms、19 次成功调用、fallback 11/18；P95 仍超 15s 目标；`report-real.*` 更新） |
+| 2026-11-27 | v1.15 | OPT-30 完成（Dockerfile node stage 内构建 SPA、运行镜像 `COPY --from`；ESLint flat config + `npm run lint`；coverage 门槛 65/70；CI 前端加 lint/coverage；新增 3 条 Dockerfile 契约 + 1 条 ESLint meta test；前端 67 passed）；本机 Docker Hub 不可达，`docker build` 未实测 |
 
 ---
 
@@ -385,12 +387,12 @@ OPT-01 心跳续期
 | OPT-27 | 安全默认值：JWT 启动校验、`/audit` 强制租户、登录失败审计 | P1 | **完成**（非本地环境拒绝默认/短 JWT 密钥；跨租户审计 403；登录失败/限流 DENY 审计不含密码/邮箱；见 docs/03 §25.28、docs/05 §2.34） |
 | OPT-28 | 索引 0010（heartbeat/parent_run_id/updated_at/tenant+created+id）+ purge 分批 | P2 | **完成**（7 个索引含 3 个 partial；purge 每批 500 一个事务，`--batch-size`；见 docs/03 §25.29、docs/05 §2.35） |
 | OPT-29 | 评测口径（按 kind、fallback 率、P50/P90）+ CI 指标门槛 + 文档数字单一来源 | P2 | **完成**（完成类 18/18 与拒绝类 2/2 拆分；by_kind、P50/P90、fallback；`check_eval_thresholds` + `check_doc_numbers` 进 CI；两个偶发测试改确定性等待/隔离；见 docs/03 §25.30、docs/05 §2.36） |
-| OPT-30 | Docker 前端多阶段构建 + ESLint/覆盖率门槛 | P2 | 未开始 |
+| OPT-30 | Docker 前端多阶段构建 + ESLint/覆盖率门槛 | P2 | **完成**（node stage 内 `npm ci && npm run build`，运行镜像只拷 dist；ESLint flat config + `npm run lint` 0 problems；coverage 门槛 lines/statements 65、functions/branches 70；CI 加 lint/coverage；本机 Docker Hub 不可达，`docker build` 未实测；见 docs/03 §25.32、docs/05 §2.38） |
 | OPT-31 | 真实 DeepSeek 全量复测（外部 Key） | P0（外部） | **完成**（2026-11-27：20/20（18 完成 + 2 拒绝）、12/12、P50 5,814 / P90 7,671 / P95 15,786 ms；19 次成功调用；fallback 11/18；见 docs/03 §25.31、docs/05 §2.37） |
 
-> OPT-30 及之后的任务卡见 §12；§11 只保留状态。
+> OPT-32 及之后的任务卡见 §12；§11 只保留状态。
 >
-> **§12 状态：OPT-29、OPT-31 已完成；OPT-30 起未启动。**
+> **§12 状态：OPT-29/30/31 已完成；OPT-32 起未启动。**
 
 ---
 
@@ -403,9 +405,9 @@ OPT-01 心跳续期
 
 | 项 | 当前值 |
 |---|---|
-| 后端测试 | **655 passed**（默认 653 + 2 条 `llm`） |
+| 后端测试 | **658 passed**（默认 656 + 2 条 `llm`） |
 | 后端覆盖率 | **94%**（4515 行，254 行未覆盖） |
-| 前端测试 / 构建 | **66 passed**；JS 388.61 kB / gzip 123.71 kB（17 files） |
+| 前端测试 / 构建 | **67 passed**（含 ESLint 配置 meta test）+ lint 0 problems + coverage 门槛；JS 388.61 kB / gzip 123.71 kB（17 files） |
 | 评测（mock） | **20/20（完成类 18/18 + 拒绝类 2/2）**、12/12、P50 **535 ms** / P90 **567 ms** / P95 **577 ms**、`llm_calls=36`（plan_spec 18 / report 18）、fallback report 18（mock 模板回退） |
 | 评测（真实 DeepSeek） | **20/20（完成类 18/18 + 拒绝类 2/2）**、12/12、P50 **5,814** / P90 **7,671** / P95 **15,786 ms**、19 次成功调用（plan_spec 11 / report 8）、fallback 11/18（61.1%；plan 7、report 11）；P95 仍超 15s 目标 |
 | 迁移 | HEAD `0010_perf_indexes`（7 索引 + 冗余索引清理） |
@@ -431,8 +433,9 @@ OPT-01 心跳续期
 | 条件任务 | OPT-37 / OPT-38 | platform RLS、JWT 撤销（需决策） | 约 12 h |
 | 外部/可选 | OPT-40 / OPT-41 | 远端 CI 首跑、依赖漏洞扫描 | 约 4 h |
 
-> 推荐顺序：**OPT-29（已完成）→ OPT-31（已完成）→ OPT-32**；截图/录屏冻结前先做
-> **OPT-30 → OPT-34**，避免重做。Wave A 完成前不要刷新截图/录屏，否则数字还会变。
+> 推荐顺序：**OPT-29/30/31 已完成 → OPT-32（刷新截图/录屏）**；OPT-32 之前可先做
+> **OPT-34**（安全头/请求体上限），避免界面冻结后才发现 CSP 需要改页面。Wave A
+> 完成前不要刷新截图/录屏，否则数字还会变。
 
 ### 12.4 任务卡（Wave A / B）
 
@@ -467,6 +470,10 @@ OPT-01 心跳续期
 - **风险**：JSON schema 变化影响 `EvaluationPage`；新增指标要向后兼容；全量 mock 评测进 CI 会增加约 40–60 s。
 
 #### OPT-30 Docker 前端多阶段构建 + ESLint + 前端覆盖率门槛
+
+> 状态：**已完成**（2026-11-27）；Dockerfile 契约测试 3 passed、`npm run lint` 0 problems、
+> `npm run test:coverage` 67 passed（66.28% lines / 74.43% branches / 72.09% functions）；
+> 本机 Docker Hub 不可达，`docker build` 未实测。见 docs/03 §25.32、docs/05 §2.38。
 
 - **优先级**：P1 ｜ **估算**：8 h ｜ **依赖**：无
 - **现状证据**：

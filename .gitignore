@@ -22,6 +22,7 @@ build/
 # Frontend
 frontend/node_modules/
 frontend/dist/
+frontend/coverage/
 
 # Data volumes / generated bulk data
 *.log

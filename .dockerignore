@@ -12,7 +12,8 @@
 **/*.pyc
 backend/tests
 frontend/node_modules
-frontend/src
+frontend/dist
+frontend/coverage
 design
 docs
 agent.md

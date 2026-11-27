@@ -16,7 +16,7 @@
 | P5（第 5 周）评测与加固 | 完成（20/20 标准题，12/12 拦截，P95 见下方实测） |
 | P6（第 6 周）作品集与缓冲 | 完成（审计/截图/录屏/评测面板；真实 Key 与远端 CI 待外部验证） |
 
-后端测试 **655 passed**（含 2 条真实 DeepSeek 用例；默认 pytest 以 marker 排除 llm → 653），覆盖率 **94%**（`pytest --cov=app`）；前端 66 tests + build 通过。
+后端测试 **658 passed**（含 2 条真实 DeepSeek 用例；默认 pytest 以 marker 排除 llm → 656），覆盖率 **94%**（`pytest --cov=app`）；前端 67 tests + lint + build 通过。
 
 
 
@@ -73,9 +73,7 @@ globex-demo: gross=38020346 recognized=37871885 difference=-148461 residual=0
 ### 方式一：Docker Compose（推荐）
 
 ```powershell
-# 前端构建产物会打进 API 镜像
-cd frontend; npm ci; npm run build; cd ..
-
+# 前端由 Dockerfile 的 node 阶段构建，不需要本地 frontend/dist
 copy .env.example .env
 docker compose up -d --build db api worker reaper
 docker compose --profile seed run --rm seed
@@ -87,10 +85,11 @@ docker compose --profile seed run --rm seed
 本机验证记录（2026-11-26）：`api healthy`、`worker claimed & completed`、
 `/healthz 200`、前端 `/` 与深链 `/analysis/{id}` 均返回 200、报告与证据接口正常。
 
-> 离线/镜像源受限时的等价命令：用本机已有的 PostgreSQL 16 / Python 镜像覆盖构建参数
+> 离线/镜像源受限时的等价命令：用本机已有的 PostgreSQL 16 / Python / Node 镜像覆盖构建参数
 > ```powershell
 > $env:TALLY_DB_IMAGE="pgvector/pgvector:pg16"   # 同一 PostgreSQL 16 上游镜像
 > $env:TALLY_PYTHON_IMAGE="python:3.12-slim"     # 本机已有镜像；项目兼容 3.12+
+> $env:TALLY_NODE_IMAGE="node:20-slim"           # 前端构建阶段；本机需已有该镜像
 > $env:TALLY_PIP_INDEX_URL="https://mirrors.aliyun.com/pypi/simple/"
 > docker compose build
 > ```
@@ -125,6 +124,11 @@ pytest -q                      # 单元测试；数据库不可用时集成/安�
 pytest backend/tests/integration -q
 pytest backend/tests/security -q
 $env:LLM_PROVIDER="deepseek"; pytest -m llm -q   # 真实 DeepSeek（本地手动，需 Key；CI 排除）
+
+cd frontend
+npm run lint                   # ESLint flat config（TS + react-hooks + jsx-a11y）
+npm run test:coverage          # 67 tests + 覆盖率门槛（lines/statements 65、functions/branches 70）
+npm run build
 ```
 
 ## 评测结果（实测）

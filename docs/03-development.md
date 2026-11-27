@@ -1732,11 +1732,12 @@ GitHub Actions（`.github/workflows/ci.yml`）：
 2. 安装 Python/Node；
 3. 运行迁移 + seed + golden；
 4. `ruff check backend`；
-5. `pytest -m "not llm" --cov=app --cov-fail-under=92`（覆盖率门槛，当前实测 92%+）；
+5. `pytest -m "not llm" --cov=app --cov-fail-under=92`（覆盖率门槛，当前实测 94%）；
 6. `python -m app.scripts.verify_audit_chain`（审计链自检）；
-7. 前端 `npm ci && npm test && npm run build`；
-8. 3 道标准题 + 12 个攻击用例 smoke（`python -m app.scripts.run_eval --limit 3`）；
-9. 不使用真实 DeepSeek。
+7. `python -m app.scripts.check_doc_numbers`（README 数字对比已提交基线）；
+8. 完整 `python -m app.scripts.run_eval` + `python -m app.scripts.check_eval_thresholds`；
+9. 前端 `npm ci && npm run lint && npm run test:coverage && npm run build`；
+10. 不使用真实 DeepSeek。
 
 > 在 `pyproject.toml` 注册 `llm` marker；CI 使用 `pytest -m "not llm"`，真实 API 测试只在本地手动执行。
 
@@ -1746,9 +1747,18 @@ GitHub Actions（`.github/workflows/ci.yml`）：
 
 ### 14.1 Dockerfile
 
-当前实现（单阶段 + `uv` 依赖分层，前端在宿主机 `npm run build` 后复制 `frontend/dist`）：
+当前实现（OPT-30 起为多阶段：前端在 `node:20-slim` stage 内构建，运行镜像只拷 `dist`）：
 
 ```dockerfile
+ARG NODE_IMAGE=node:20-slim
+FROM ${NODE_IMAGE} AS frontend
+WORKDIR /ui
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci
+COPY frontend/index.html frontend/tsconfig.json frontend/vite.config.ts ./
+COPY frontend/src ./src
+RUN npm run build
+
 ARG PYTHON_IMAGE=python:3.13-slim
 FROM ${PYTHON_IMAGE}
 ARG PIP_INDEX_URL=https://pypi.org/simple
@@ -1768,7 +1778,7 @@ COPY --chown=tally:tally alembic.ini ./
 COPY --chown=tally:tally eval ./eval
 RUN uv sync --frozen
 
-COPY --chown=tally:tally frontend/dist ./frontend/dist
+COPY --from=frontend --chown=tally:tally /ui/dist ./frontend/dist
 USER tally
 CMD ["python", "-m", "app.api.server"]
 ```
@@ -1777,6 +1787,7 @@ CMD ["python", "-m", "app.api.server"]
 
 ```powershell
 $env:TALLY_PYTHON_IMAGE="python:3.12-slim"          # 本机已有镜像
+$env:TALLY_NODE_IMAGE="node:20-slim"                # 前端构建 stage
 $env:TALLY_PIP_INDEX_URL="https://mirrors.aliyun.com/pypi/simple/"
 docker compose build api
 ```
@@ -3607,3 +3618,51 @@ cost_cny=null（未配置 DEEPSEEK_PRICE_*）
 - 单次运行、单机网络；P95 与 fallback 率不可外推为服务端稳定值；
 - 7 次 PlanSpec 失败的具体原因没有细分错误码，下一步若继续优化应先记录 provider 的 HTTP/错误类型；
 - 成本未配置单价，无法换算人民币；真实模型 20/20 不等于生产可用，fallback 率仍偏高。
+
+### 25.32 OPT-30 Docker 前端多阶段构建 + ESLint/覆盖率门槛（完成，2026-11-27）
+
+**行为**：Dockerfile 增加 `node:20-slim` 构建阶段，从干净源码 `npm ci && npm run build` 后把 `dist` 拷进运行镜像；新增 ESLint flat config 与 `npm run lint`；新增 `@vitest/coverage-v8` 与 `npm run test:coverage` 及阈值；CI 前端 job 增加 lint 与覆盖率门槛。
+
+**问题证据**：
+
+- `Dockerfile` 只 `COPY frontend/dist`，而该目录被 `.gitignore` 忽略；干净 clone 直接 `docker compose build` 会失败，README 要求先手工 `npm ci && npm run build`；
+- 仓库没有 ESLint/Prettier 配置，`package.json` 无 `lint` 脚本；CI 前端只跑 `npm test` + `npm run build`；
+- 无覆盖率门槛，测试删减不会被 CI 发现。
+
+**实现**：
+
+| 位置 | 变更 |
+|---|---|
+| `Dockerfile` | 首个 stage `FROM ${NODE_IMAGE} AS frontend`：`npm ci` → 复制 `index.html`/`tsconfig.json`/`vite.config.ts`/`src` → `npm run build`；运行 stage 用 `COPY --from=frontend /ui/dist ./frontend/dist`，不再依赖上下文里的 `frontend/dist` |
+| `.dockerignore` | 移除 `frontend/src`；增加 `frontend/dist`、`frontend/coverage`（`frontend/node_modules` 仍忽略） |
+| `docker-compose.yml` | 五个 build 服务增加 `NODE_IMAGE: ${TALLY_NODE_IMAGE:-node:20-slim}` |
+| `frontend/eslint.config.js` | flat config：`@eslint/js` recommended + `typescript-eslint` recommended + `jsx-a11y` recommended + `react-hooks` 的两条经典规则；`scripts/*.mjs` 声明 Node/浏览器 globals |
+| `frontend/package.json` | `lint`、`test:coverage` 脚本；新增 eslint 9 / typescript-eslint / jsx-a11y / react-hooks / `@vitest/coverage-v8` devDependencies |
+| `frontend/vite.config.ts` | v8 coverage + 阈值 lines/statements 65、functions/branches 70（按 2026-11-27 实测基线 66.3/74.4/72.1 设定） |
+| `.github/workflows/ci.yml` | 前端 job：`npm ci` → `npm run lint` → `npm run test:coverage` → `npm run build`（已有 npm cache） |
+| 测试 | 后端 `test_dockerfile_frontend.py` 3 条契约；前端 `src/test/eslint-config.test.ts` 断言未使用变量会被 `@typescript-eslint/no-unused-vars` 命中 |
+
+**TDD 证据**：
+
+```text
+RED（改动前）：
+pytest backend/tests/unit/test_dockerfile_frontend.py -q → 3 failed
+npx vitest run src/test/eslint-config.test.ts → 1 failed
+  Error: Could not find config file.
+
+GREEN（改动后）：
+pytest backend/tests/unit/test_dockerfile_frontend.py -q → 3 passed
+npx vitest run src/test/eslint-config.test.ts → 1 passed
+npm run lint → exit 0（0 problems）
+npm run test:coverage → 67 passed（18 files）
+  All files 66.28% lines / 74.43% branches / 72.09% functions
+npm run build → 388.61 kB / gzip 123.71 kB（与 OPT-26 基线一致）
+pytest -q --cov=app → 656 passed, 2 deselected；94%（4515 行 / 254 未覆盖）
+```
+
+**已知限制**：
+
+- 本机 Docker Hub 不可达（`docker pull node:20-slim` 超时），未能实际执行 `docker build`；已用 Dockerfile 契约测试 + 本机同目录 `npm ci/build` 覆盖结构，CI 的 Ubuntu runner 需拉取 `node:20-slim`；
+- 覆盖率阈值按当前基线设置，lines/statements 只有 65%，不是 70%；提高需要补页面测试（`EvaluationPage` 仍 4%）；
+- ESLint 暂只启用两条经典 hooks 规则，未启用 React Compiler 规则集（会大面积命中现有组件，留待单独任务）；
+- `scripts/*.mjs` 只声明 globals，没有做 Playwright 脚本级测试。

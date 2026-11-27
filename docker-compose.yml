@@ -43,6 +43,7 @@ services:
       context: .
       args:
         PYTHON_IMAGE: ${TALLY_PYTHON_IMAGE:-python:3.13-slim}
+        NODE_IMAGE: ${TALLY_NODE_IMAGE:-node:20-slim}
         PIP_INDEX_URL: ${TALLY_PIP_INDEX_URL:-https://pypi.org/simple}
     environment: *app-environment
     depends_on:
@@ -72,6 +73,7 @@ services:
       context: .
       args:
         PYTHON_IMAGE: ${TALLY_PYTHON_IMAGE:-python:3.13-slim}
+        NODE_IMAGE: ${TALLY_NODE_IMAGE:-node:20-slim}
         PIP_INDEX_URL: ${TALLY_PIP_INDEX_URL:-https://pypi.org/simple}
     environment: *app-environment
     depends_on:
@@ -97,6 +99,7 @@ services:
       context: .
       args:
         PYTHON_IMAGE: ${TALLY_PYTHON_IMAGE:-python:3.13-slim}
+        NODE_IMAGE: ${TALLY_NODE_IMAGE:-node:20-slim}
         PIP_INDEX_URL: ${TALLY_PIP_INDEX_URL:-https://pypi.org/simple}
     environment: *app-environment
     depends_on:
@@ -117,6 +120,7 @@ services:
       context: .
       args:
         PYTHON_IMAGE: ${TALLY_PYTHON_IMAGE:-python:3.13-slim}
+        NODE_IMAGE: ${TALLY_NODE_IMAGE:-node:20-slim}
         PIP_INDEX_URL: ${TALLY_PIP_INDEX_URL:-https://pypi.org/simple}
     profiles: ["seed"]
     environment: *app-environment

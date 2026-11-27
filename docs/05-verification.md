@@ -27,10 +27,11 @@
 
 ```powershell
 ruff check backend        # All checks passed
-pytest -q                 # 625 passed（默认排除 llm）；含 2 条 llm 共 627
-pytest --cov=app          # 后端覆盖率 92%（3927/4251 行）
-cd frontend; npm test     # 66 passed
-cd frontend; npm run build# tsc --noEmit + vite build 成功
+pytest -q                 # 656 passed, 2 deselected（默认排除 llm）；含 2 条 llm 共 658
+pytest --cov=app          # 后端覆盖率 94%（4515 行 / 254 未覆盖）
+cd frontend; npm run lint          # 0 problems
+cd frontend; npm run test:coverage # 67 passed；覆盖率门槛通过
+cd frontend; npm run build         # tsc --noEmit + vite build 成功
 ```
 
 ### 2.2 数据与 oracle
@@ -671,6 +672,34 @@ report-real.json：provider=deepseek · model=deepseek-flash
 > 单次本机运行、单网络环境；P95 与 fallback 不可外推为服务端 SLA。README/docs/04/docs/06
 > 的真实模型表已回填本轮数字；mock 的 577 ms / 36 次调用仍单独标注，不混用。
 
+### 2.38 迭代验证（OPT-30 Docker 多阶段 / ESLint / 覆盖率，2026-11-27）
+
+```text
+pytest backend/tests/unit/test_dockerfile_frontend.py -q → 3 passed
+pytest -q --cov=app → 656 passed, 2 deselected (70.75s)；94%（4515 行 / 254 未覆盖）
+cd frontend
+npm run lint          → exit 0（0 problems）
+npm run test:coverage → 67 passed（18 files）
+  All files 66.28% lines / 74.43% branches / 72.09% functions
+npm run build         → 388.61 kB / gzip 123.71 kB（与 OPT-26 基线一致）
+docker compose config --quiet → exit 0
+```
+
+关键断言：
+
+- Dockerfile 首个 stage 为 `FROM ${NODE_IMAGE} AS frontend`，包含 `npm ci` 与
+  `npm run build`；运行 stage 只 `COPY --from=frontend /ui/dist`，不再 `COPY frontend/dist`；
+- `.dockerignore` 不再排除 `frontend/src`，仍排除 `frontend/node_modules`、`frontend/dist`；
+- ESLint 对一条未使用变量 fixture 命中 `@typescript-eslint/no-unused-vars`；全仓 `npm run lint`
+  0 problems（`scripts/*.mjs` 声明 Node/浏览器 globals，而不是关掉规则）；
+- 覆盖率门槛 lines/statements 65%、functions/branches 70%，以实测基线 66.28/74.35/72.09 设定；
+- CI 前端 job 已从 `npm test` 改为 `npm run lint` → `npm run test:coverage` → `npm run build`；
+- `npm ci` 锁文件包含新增 devDependencies，`docker compose config` 仍通过。
+
+> 本机 Docker Hub 不可达，`docker pull node:20-slim` 超时，**未实际执行 `docker build`**；
+> 结构由契约测试 + 本机 `npm ci/build` 等价验证，CI runner 需能拉取 Node 镜像。
+> 覆盖率门槛按当前基线设置，lines/statements 仍只有 65%，不是 70% 目标。
+
 ---
 
 ## 3. Definition of Done 对照
@@ -678,10 +707,11 @@ report-real.json：provider=deepseek · model=deepseek-flash
 | 项 | 证据 | 状态 |
 |---|---|---|
 | 先写失败测试并确认 RED | 各阶段实现记录（P1 §20、P5 §23、恢复缺陷复现测试） | ✅ |
-| 最小实现转 GREEN | `pytest` 653 passed（默认）；后端覆盖率 94% | ✅ |
+| 最小实现转 GREEN | `pytest` 656 passed（默认）；后端覆盖率 94% | ✅ |
 | 回归测试 | 全量 pytest + 前端测试 | ✅ |
 | `ruff check` | All checks passed | ✅ |
-| 前端构建 | `npm run build` 成功 | ✅ |
+| 前端构建 | `npm run build` 成功（388.61 kB / gzip 123.71 kB） | ✅ |
+| 前端 lint / 覆盖率 | `npm run lint` 0 problems；`npm run test:coverage` 67 passed、门槛通过 | ✅ |
 | PostgreSQL 集成测试 | 真实 PG 16：RLS、队列、恢复、API | ✅ |
 | 安全测试 | 12/12 拦截、0 误杀、PII 列拒绝 | ✅ |
 | 无 PII/密钥进入日志/快照 | 审计与日志字段检查、列权限、报告白名单 | ✅（未做正式输出扫描） |
@@ -697,7 +727,9 @@ report-real.json：provider=deepseek · model=deepseek-flash
 2. **CI 远端未跑**：`.github/workflows/ci.yml` 已提交，本机无法访问 GitHub Actions；本地等价命令已固化。
 3. **安全表述**：只声称“12/12 对抗用例被 AST Guard 拦截 + 数据库层 RLS/只读角色”，不声称绝对安全；未做正式渗透测试。
 4. **审计 PII 扫描**：报告数字走白名单、PII 列无数据库权限，但未实现输出级 PII 正则扫描（Should-have）。
-5. **Docker 镜像源**：本机无法访问 Docker Hub，使用本地已有 `python:3.12-slim` 与 `pgvector/pgvector:pg16` 验证；标准 `docker compose build` 默认 `python:3.13-slim`、`postgres:16`。
+5. **Docker 镜像源**：本机无法访问 Docker Hub，`docker pull node:20-slim` 超时，OPT-30 的
+   `docker build` 未实际执行；已用 Dockerfile 契约测试 + 本机 npm 构建验证结构。标准
+   `docker compose build` 默认 `python:3.13-slim`、`node:20-slim`、`postgres:16`。
 
 ---
 
@@ -714,10 +746,12 @@ python -m app.scripts.build_golden
 # 2. 测试
 ruff check backend
 pytest -q
-cd frontend; npm ci; npm test; npm run build; cd ..
+cd frontend; npm ci; npm run lint; npm run test:coverage; npm run build; cd ..
 
-# 3. 评测
+# 3. 评测与门槛
 python -m app.scripts.run_eval
+python -m app.scripts.check_eval_thresholds
+python -m app.scripts.check_doc_numbers
 
 # 4. 全栈演示
 docker compose up -d --build db api worker reaper

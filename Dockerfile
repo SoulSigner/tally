@@ -1,3 +1,16 @@
+ARG NODE_IMAGE=node:20-slim
+FROM ${NODE_IMAGE} AS frontend
+
+WORKDIR /ui
+
+# Dependencies first: a source-only edit reuses the npm layer.
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci
+
+COPY frontend/index.html frontend/tsconfig.json frontend/vite.config.ts ./
+COPY frontend/src ./src
+RUN npm run build
+
 ARG PYTHON_IMAGE=python:3.13-slim
 FROM ${PYTHON_IMAGE}
 
@@ -30,8 +43,8 @@ COPY --chown=tally:tally alembic.ini ./
 COPY --chown=tally:tally eval ./eval
 RUN uv sync --frozen
 
-# Frontend assets are copied last so UI-only rebuilds are the cheapest.
-COPY --chown=tally:tally frontend/dist ./frontend/dist
+# Built inside the image by the node stage: a clean clone has no frontend/dist.
+COPY --from=frontend --chown=tally:tally /ui/dist ./frontend/dist
 
 USER tally
 
