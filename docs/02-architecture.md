@@ -965,7 +965,9 @@ Report Writer 输出后，后端提取所有数字 token，规范化后检查：
 - 请求头 `Authorization: Bearer`；
 - API 同源，避免 CORS；
 - 开发环境 Vite 代理 `/api`；
-- 生产 `Secure`/CSP 作为演进项；
+- CSP 已强制（`script-src 'self'`、`frame-ancestors 'none'`；`style-src` 仅放开 inline
+  宽度样式）；`nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy: no-referrer`；
+- 请求体上限 1 MB（含 chunked）→ 413；本地 compose 的 5432 只绑 `127.0.0.1`；
 - 前端不接触 DeepSeek Key。
 
 ---
@@ -1038,6 +1040,9 @@ MVP 不做 Prometheus/Grafana；通过 `/eval/summary` 和 `run_events` 展示�
 | LLM 生成危险 SQL | LLM 不生成 SQL；只生成 QuerySpec |
 | 跨租户读取 | JWT tenant + API 校验 + RLS + reader 角色 |
 | PII 泄露 | 列权限 + Guard + prompt 脱敏 + 输出扫描 |
+| 点击劫持 | `X-Frame-Options: DENY` + CSP `frame-ancestors 'none'` |
+| 超大请求体 / 内存耗尽 | 1 MB 请求体上限，超限 413；chunked 同样按累计字节拒绝 |
+| 本地数据库端口暴露 | compose 只绑 `127.0.0.1:5432`（生产仍需网络隔离） |
 | Prompt injection | 结构化输出 + 不执行模型工具 + 系统规则 |
 | JWT 被盗 | 30 分钟 TTL + 内存存储 + CSP；生产换 httpOnly |
 | 重放/重复提交 | `Idempotency-Key` + 请求 hash |

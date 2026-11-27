@@ -3666,3 +3666,70 @@ pytest -q --cov=app → 656 passed, 2 deselected；94%（4515 行 / 254 未覆�
 - 覆盖率阈值按当前基线设置，lines/statements 只有 65%，不是 70%；提高需要补页面测试（`EvaluationPage` 仍 4%）；
 - ESLint 暂只启用两条经典 hooks 规则，未启用 React Compiler 规则集（会大面积命中现有组件，留待单独任务）；
 - `scripts/*.mjs` 只声明 globals，没有做 Playwright 脚本级测试。
+
+### 25.33 OPT-34 安全收口：响应头、请求体上限、DB 端口（完成，2026-11-27）
+
+**行为**：所有 HTTP 响应加 CSP（强制，不是 Report-Only）、`X-Content-Type-Options: nosniff`、
+`X-Frame-Options: DENY`、`Referrer-Policy: no-referrer`；请求体超过 1 MB 返回 413
+（`PAYLOAD_TOO_LARGE`，chunked 也不能绕过）；compose 的 PostgreSQL 端口只绑 `127.0.0.1`；
+`.env.example` 标注生产必须覆盖口令/密钥。
+
+**问题证据**：
+
+- 无 CSP / `X-Content-Type-Options` / `Referrer-Policy` / `frame-ancestors`；
+- 无请求体大小上限，任意大的 JSON 会进入路由与鉴权；
+- compose 把 5432 发布到 `0.0.0.0`，同网段可直连数据库。
+
+**实现**：
+
+| 位置 | 变更 |
+|---|---|
+| `core/http_security.py` | `SecurityHeadersMiddleware`（`setdefault`，不覆盖路由自定义头）；`BodySizeLimitMiddleware`（先按 `Content-Length` 快速拒绝，再缓冲并按累计字节数拒绝 chunked；超限返回 JSON 413） |
+| `main.py` | 在 GZip 之后、应用之前安装 body limit；最后安装 security headers（最外层，错误/413 也带头） |
+| `docker-compose.yml` | db 端口 `127.0.0.1:5432:5432` |
+| `.env.example` | 增加“生产/共享环境必须覆盖数据库口令、JWT_SECRET、DeepSeek Key”的说明 |
+| 测试 | `test_security_headers.py` 6 条（health/SPA/404 头、超限 413、chunked 413、正常 422 不误伤）；`test_compose_services.py` 新增 loopback 端口断言 |
+
+**CSP**：
+
+```text
+default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';
+img-src 'self' data:; font-src 'self'; connect-src 'self'; media-src 'self';
+object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
+```
+
+`style-src` 需要 `'unsafe-inline'`，因为 `BridgeTable` 与 `DrilldownPanel` 用 inline
+`style` 设宽度；构建出的 `index.html` 没有 inline script，只有 `/assets` 的 module 与
+stylesheet，所以脚本不需要放开。
+
+**TDD 证据**：
+
+```text
+RED（改动前）：
+pytest backend/tests/unit/test_security_headers.py backend/tests/unit/test_compose_services.py -q
+  → 6 failed, 4 passed（头缺失/413 未实现/端口 0.0.0.0）
+
+GREEN（改动后）：
+pytest backend/tests/unit/test_security_headers.py backend/tests/unit/test_compose_services.py -q
+  → 10 passed
+pytest -q --cov=app → 663 passed, 2 deselected (74.07s)；94%（4576 行 / 260 未覆盖）
+ruff check backend → All checks passed
+```
+
+**真实运行验证**：
+
+```text
+uvicorn app.main:app --port 8010
+GET /healthz → content-security-policy / x-content-type-options / x-frame-options /
+               referrer-policy 全部存在且值正确
+Chrome headless（--dump-dom --virtual-time-budget=5000）打开 http://127.0.0.1:8010/：
+  #root 内渲染出登录页（<h1>登录</h1>、login-card），说明 CSP 未拦截 Vite module script
+```
+
+**已知限制**：
+
+- 直接强制 CSP，没有先跑 Report-Only 收集违规；已用 headless Chrome 验证首屏，未覆盖登录后
+  报告/证据页的全部交互；`'unsafe-inline'` 只开在 style，未开在 script；
+- 请求体上限为 1 MB，缓冲实现假设没有文件上传/流式上传；若未来加大文件接口需改成流式计数；
+- 未加 HSTS（本地 HTTP）、未做 Permissions-Policy；PG 只在本机 compose 有 loopback 绑定，
+  生产网络隔离仍需部署层保证。

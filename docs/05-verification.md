@@ -27,8 +27,8 @@
 
 ```powershell
 ruff check backend        # All checks passed
-pytest -q                 # 656 passed, 2 deselected（默认排除 llm）；含 2 条 llm 共 658
-pytest --cov=app          # 后端覆盖率 94%（4515 行 / 254 未覆盖）
+pytest -q                 # 663 passed, 2 deselected（默认排除 llm）；含 2 条 llm 共 665
+pytest --cov=app          # 后端覆盖率 94%（4576 行 / 260 未覆盖）
 cd frontend; npm run lint          # 0 problems
 cd frontend; npm run test:coverage # 67 passed；覆盖率门槛通过
 cd frontend; npm run build         # tsc --noEmit + vite build 成功
@@ -700,6 +700,33 @@ docker compose config --quiet → exit 0
 > 结构由契约测试 + 本机 `npm ci/build` 等价验证，CI runner 需能拉取 Node 镜像。
 > 覆盖率门槛按当前基线设置，lines/statements 仍只有 65%，不是 70% 目标。
 
+### 2.39 迭代验证（OPT-34 安全收口，2026-11-27）
+
+```text
+pytest backend/tests/unit/test_security_headers.py backend/tests/unit/test_compose_services.py -q
+  → 10 passed（RED 时 6 failed, 4 passed）
+pytest -q --cov=app → 663 passed, 2 deselected (74.07s)；94%（4576 行 / 260 未覆盖）
+ruff check backend → All checks passed
+docker compose config --quiet → exit 0
+
+uvicorn app.main:app --port 8010
+GET /healthz → CSP、nosniff、X-Frame-Options: DENY、Referrer-Policy: no-referrer
+Chrome headless --dump-dom → #root 内渲染出登录页（CSP 未拦 module script）
+```
+
+关键断言：
+
+- `/healthz`、SPA shell、404 API 错误都带四个安全头；`frame-ancestors 'none'` +
+  `X-Frame-Options: DENY` 双保险；
+- 1 MB + 1 的 JSON body → 413 `PAYLOAD_TOO_LARGE`，且 413 也带安全头；
+- 分块发送（无 `Content-Length`，两段共 >1 MB）同样 413，不能绕过；
+- 小请求体（缺字段的登录请求）仍是 422，不被误伤；
+- compose db 端口从 `5432:5432` 改为 `127.0.0.1:5432:5432`，契约测试断言精确值；
+- `.env.example` 标明生产/共享环境必须覆盖数据库口令、JWT_SECRET、DeepSeek Key。
+
+> CSP 直接强制，没有先跑 Report-Only；headless Chrome 只验证了首屏登录页，登录后的报告/证据
+> 页面未做完整浏览器回归。`style-src 'unsafe-inline'` 是给两个 inline 宽度样式用的，script 未放开。
+
 ---
 
 ## 3. Definition of Done 对照
@@ -707,7 +734,7 @@ docker compose config --quiet → exit 0
 | 项 | 证据 | 状态 |
 |---|---|---|
 | 先写失败测试并确认 RED | 各阶段实现记录（P1 §20、P5 §23、恢复缺陷复现测试） | ✅ |
-| 最小实现转 GREEN | `pytest` 656 passed（默认）；后端覆盖率 94% | ✅ |
+| 最小实现转 GREEN | `pytest` 663 passed（默认）；后端覆盖率 94% | ✅ |
 | 回归测试 | 全量 pytest + 前端测试 | ✅ |
 | `ruff check` | All checks passed | ✅ |
 | 前端构建 | `npm run build` 成功（388.61 kB / gzip 123.71 kB） | ✅ |

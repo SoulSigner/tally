@@ -55,3 +55,8 @@ def test_the_reaper_receives_the_shared_application_environment() -> None:
     environment = reaper["environment"]
     assert environment["DATABASE_URL"].endswith("/tally")
     assert "JWT_SECRET" in environment
+
+
+def test_the_database_port_is_bound_to_loopback_only() -> None:
+    """The local stack must not expose PostgreSQL on every host interface."""
+    assert compose_services()["db"]["ports"] == ["127.0.0.1:5432:5432"]
