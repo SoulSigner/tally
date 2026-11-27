@@ -4086,3 +4086,44 @@ P95 未升反降（13,842 → 13,649 ms），说明一次有界重试的延迟�
 - 空回答没有单独的短退避，依赖模型立即重试；
 - 单次本机运行，样本只有 18 次完成运行，不能外推为稳定比例；
 - 成本仍因未配置单价留空。
+
+### 25.40 OPT-45 CI Docker 构建 job（完成，2026-11-28）
+
+**行为**：CI 新增独立 `docker` job：`docker compose config --quiet` → `docker build -t tally-api:test .`
+→ `docker run --rm tally-api:test test -f /app/frontend/dist/index.html`，用干净 checkout 证明
+多阶段构建不依赖本地 `frontend/dist`。
+
+**问题证据**：OPT-30 只加了 Dockerfile 契约测试；本机 Docker Hub 不可达，`docker build` 从未真正执行，
+多阶段 Node 构建在 CI 中没有验证路径。
+
+**实现**：
+
+| 位置 | 变更 |
+|---|---|
+| `.github/workflows/ci.yml` | 新增 `docker` job（`ubuntu-latest`，`timeout-minutes: 20`）：checkout → compose config → docker build → 检查镜像内 `/app/frontend/dist/index.html` |
+| `backend/tests/unit/test_ci_workflow.py` | 2 条契约：docker job 存在且包含 compose/build；运行阶段验证 SPA 已打进镜像 |
+
+**TDD 证据**：
+
+```text
+RED（改动前）：
+pytest backend/tests/unit/test_ci_workflow.py -q → 2 failed（KeyError: 'docker'）
+
+GREEN（改动后）：
+pytest backend/tests/unit/test_ci_workflow.py -q → 2 passed
+pytest backend/tests/unit -q → 394 passed
+python -c "yaml.safe_load(...)" → jobs = backend, frontend, docker
+docker compose config --quiet → exit 0
+```
+
+**未完成验证（如实记录）**：
+
+- 本机 `docker pull node:20-slim` 仍然超时（Docker Hub 不可达），`docker build` 未在本机执行；
+- 仓库没有配置 git remote（`git remote -v` 为空），GitHub Actions 的 docker job 尚未实际运行；
+- 本次尝试全量 pytest 时宿主机 Docker 磁盘 I/O 被其他容器占满（seed 136s、约 1 分钟/测试），
+  全量回归未跑完；改动仅为 CI YAML + 2 条 unit 契约，不影响运行时路径。
+
+**风险**：
+
+- 首次远端 CI 运行才真正验证 `node:20-slim` 拉取与 `npm ci/build` 的网络/缓存行为；
+- `docker run ... test -f` 只检查文件存在，不验证页面可加载；浏览器验证仍靠本地截图脚本。

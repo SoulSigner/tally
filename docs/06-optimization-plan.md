@@ -375,6 +375,7 @@ OPT-01 心跳续期
 | 2026-11-27 | v1.20 | OPT-42 完成（provider 错误分类 + 瞬时重试 + PlanSpec 2048 token；plan fallback 7→0、总 fallback 11/18→4/18、P95 15,786→13,842 ms；fallback_reasons 进报告）；回归 694 passed、覆盖率 94% |
 | 2026-11-27 | v1.21 | OPT-43 完成（评测页显示完成类 18/18 · 拒绝类 2/2 + P50/P90，旧报告兼容；前端 69 passed、页面覆盖率 4%→75%；截图/录屏复拍）；bundle 388.61→389.58 kB |
 | 2026-11-27 | v1.22 | OPT-44 完成（报告空回答在 max_attempts=2 内重试一次；真实 fallback 4/18→3/18、P95 13,842→13,649 ms、调用 34→35；回归 696 passed、覆盖率 94%） |
+| 2026-11-28 | v1.23 | OPT-45 完成（CI 新增 docker job：compose config + docker build + 镜像内 dist 检查；2 条契约测试；本机 Docker Hub 不可达、无 remote，CI 未实际运行；全量回归因宿主 Docker I/O 未跑完，unit 394 passed） |
 
 ---
 
@@ -403,10 +404,11 @@ OPT-01 心跳续期
 | OPT-42 | 真实模型稳定性：错误分类 + 瞬时重试 + PlanSpec 输出预算 | P0 | **完成**（plan fallback 7→0、总 fallback 11/18→4/18、P95 15,786→13,842 ms；错误 kind/status/attempts 写入 payload；`fallback_reasons`；见 docs/03 §25.37、docs/05 §2.43） |
 | OPT-43 | 评测页完成/拒绝拆分 + P50/P90 | P1 | **完成**（UI 显示完成类 18/18 · 拒绝类 2/2、P50 523 / P90 575；旧报告兼容；前端 69 tests、页面覆盖率 4%→75%；截图/录屏复拍；见 docs/03 §25.38、docs/05 §2.44） |
 | OPT-44 | 报告空回答有界重试（OPT-42 收尾） | P1 | **完成**（空回答在 `max_attempts=2` 内重试一次；真实 fallback 4/18→3/18、P95 13,842→13,649 ms、调用 34→35；见 docs/03 §25.39、docs/05 §2.45） |
+| OPT-45 | CI Docker 构建 job | P1 | **完成**（`docker` job：compose config → docker build → 检查镜像内 `frontend/dist/index.html`；2 条契约测试；本机 Docker Hub 不可达、无 remote，未实际跑 CI；见 docs/03 §25.40、docs/05 §2.46） |
 
 > OPT-36 起为条件/候选任务，见 §12.5；§11 只保留状态。
 >
-> **§12 状态：Wave A/B（OPT-29/30/31/32/33/34/35）+ OPT-42/43/44 完成；OPT-36 起未启动。**
+> **§12 状态：Wave A/B + OPT-42/43/44/45 完成；OPT-36 起未启动。**
 
 ---
 
@@ -426,7 +428,7 @@ OPT-01 心跳续期
 | 评测（真实 DeepSeek） | **20/20（完成类 18/18 + 拒绝类 2/2）**、12/12、P50 **7,197** / P90 **12,427** / P95 **13,649 ms**、35 次成功调用（plan_spec 18 / report 17）、fallback 3/18（16.7%；空回答 2 + 数字不合规 1）；P95 在 15s 目标内 |
 | 迁移 | HEAD `0010_perf_indexes`（7 索引 + 冗余索引清理） |
 | 部署 | compose `db/api/worker/reaper`；无远端 CI 运行记录 |
-| 已知债务 | docs/04 数字仍手写、platform 表无 RLS、JWT 无法撤销、快照语义偏名义、真实模型空回答 2/18 + 数字不合规 1/18、成本未配单价 |
+| 已知债务 | docs/04 数字仍手写、platform 表无 RLS、JWT 无法撤销、快照语义偏名义、真实模型空回答 2/18 + 数字不合规 1/18、成本未配单价、CI docker job 未远端实跑 |
 
 ### 12.2 计划原则
 
@@ -631,6 +633,17 @@ OPT-01 心跳续期
 - **现状证据**：OPT-42 后 4/18 回退全是 report 空回答，一次空就回退。
 - **结果**：1 次空回答被救回；剩余 2 次空 + 1 次数字不合规仍走模板；P95 未升。
 - **风险**：只重试一次，与数字校验共用 attempt 预算；样本 18 次完成运行。
+
+#### OPT-45 CI Docker 构建 job
+
+> 状态：**已完成**（2026-11-28）；CI 新增 `docker` job：compose config → docker build →
+> 镜像内 `/app/frontend/dist/index.html` 检查；2 条契约测试。本机 Docker Hub 不可达、
+> 仓库无 remote，CI 未实际运行。见 docs/03 §25.40、docs/05 §2.46。
+
+- **优先级**：P1 ｜ **估算**：1 h ｜ **依赖**：OPT-30
+- **现状证据**：OPT-30 只有 Dockerfile 契约测试；本机无法 `docker build`。
+- **结果**：CI 有可执行的多阶段构建验收路径；首次远端运行才算真正验证。
+- **风险**：Node 镜像拉取/`npm ci` 网络；`test -f` 只验证文件存在。
 
 ### 12.5 条件任务 / 候选（需决策或外部条件）
 

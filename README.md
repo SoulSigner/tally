@@ -96,6 +96,9 @@ docker compose --profile seed run --rm seed
 > $env:TALLY_PIP_INDEX_URL="https://mirrors.aliyun.com/pypi/simple/"
 > docker compose build
 > ```
+>
+> CI 另有独立 `docker` job：从干净 checkout 执行 `docker compose config --quiet`、
+> `docker build -t tally-api:test .`，并检查镜像内 `/app/frontend/dist/index.html`。
 
 ### 方式二：本地进程
 

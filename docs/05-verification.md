@@ -885,6 +885,28 @@ python -m app.scripts.run_eval --provider deepseek
 
 > 只重试一次，且与数字校验共用 `max_attempts=2`；样本只有 18 次完成运行。成本未配单价。
 
+### 2.46 迭代验证（OPT-45 CI Docker 构建 job，2026-11-28）
+
+```text
+pytest backend/tests/unit/test_ci_workflow.py -q → RED 2 failed (KeyError: 'docker')
+  → GREEN 2 passed
+pytest backend/tests/unit -q → 394 passed
+python -c yaml.safe_load(ci.yml) → jobs: backend, frontend, docker
+docker compose config --quiet → exit 0
+```
+
+关键断言：
+
+- `docker` job 使用 `ubuntu-latest`，包含 `actions/checkout@v4`；
+- job 内执行 `docker compose config --quiet`、`docker build -t tally-api:test .`；
+- 运行 `docker run --rm tally-api:test test -f /app/frontend/dist/index.html`，
+  证明 SPA 是镜像内构建的，而不是来自构建上下文的 `frontend/dist`；
+- 本机 Docker Hub 仍不可达，`docker build` 未执行；仓库无 remote，Actions 未实际运行；
+- 本次全量 pytest 因宿主机 Docker 磁盘 I/O 被其他容器占满未跑完（seed 136s、约 1 分钟/测试）；
+  改动仅为 CI YAML + 2 条 unit 契约，运行时路径未变。
+
+> 首次远端 CI 才是多阶段构建的真实验收；`test -f` 只验证文件存在，不验证页面可加载。
+
 ---
 
 ## 3. Definition of Done 对照

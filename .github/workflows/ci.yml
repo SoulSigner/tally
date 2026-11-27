@@ -78,3 +78,15 @@ jobs:
       - run: npm run lint
       - run: npm run test:coverage
       - run: npm run build
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate the compose file
+        run: docker compose config --quiet
+      - name: Build the API image from clean source
+        run: docker build -t tally-api:test .
+      - name: Verify the SPA was built into the runtime image
+        run: docker run --rm tally-api:test test -f /app/frontend/dist/index.html
