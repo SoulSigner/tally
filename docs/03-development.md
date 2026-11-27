@@ -3985,4 +3985,6 @@ mypy → Success: no issues found in 43 source files
 - 2048 token 预算会增加真实成本；未配置单价，成本仍无法换算；
 - 空回答（`empty_answer`）目前不重试，只回退模板；下一轮可单独做一次空回答重试；
 - 单次本机运行，P95/fallback 不可外推为服务端 SLA；token 只统计成功调用；
-- 未引入新的 LLM 节点、SSE、外部队列。
+- 未引入新的 LLM 节点、SSE、外部队列；
+- OPT-42 后已复拍评测页并重录 demo：87 帧 / 20.9s，`demo.gif` 2.19 MiB、`demo.mp4` 0.72 MiB，
+  评测页改为 603 ms（mock）；`demo-gif` 的时长与体积以 `docs/05 §2.7` 为准。

@@ -91,7 +91,7 @@ verification=PASSED residual=0（15 项检查；现为 16 项，含渠道核对�
 ### 2.7 界面与录屏
 
 - 7 张真实截图（2026-11-27 重拍）：`docs/screenshots/01-login.png` … `07-evaluation.png`
-- 22 秒真实录屏（2026-11-27 重录）：`docs/screenshots/demo.gif`（2.12 MiB）/ `demo.mp4`（0.73 MiB）
+- 22 秒真实录屏（2026-11-27 重录）：`docs/screenshots/demo.gif`（2.19 MiB）/ `demo.mp4`（0.72 MiB）
 - 生成脚本：`frontend/scripts/screenshots.mjs`、`frontend/scripts/demo-gif.mjs`、
   `scripts/demo_media.py`
 
@@ -797,8 +797,8 @@ ruff check backend → All checks passed
 - 截图历史列表只剩 1 条完成 + 3 条演示失败（BLOCKED/VERIFICATION_FAILED/NEEDS_CLARIFICATION），
   不再出现测试残留的“对账测试/心跳续期”等 run；
 - 报告页金额（¥8,792,000 → ¥8,420,000，差额 -¥372,000）、五类 bucket、残差 0、
-  独立验证通过；治理页 12 个对抗用例与审计事件；评测页 P95 577 ms（mock）；
-- 演示录屏 22s，MP4 0.73 MiB、GIF 2.12 MiB；
+  独立验证通过；治理页 12 个对抗用例与审计事件；评测页 P95 603 ms（mock）；
+- 演示录屏 22s，MP4 0.72 MiB、GIF 2.19 MiB（OPT-42 后复拍，评测页为 603 ms）；
 - link checker：相对链接/图片缺失 → exit 1；http(s)/mailto/锚点忽略；code fence/inline code
   不误报；真实仓库 README/agent.md/docs 0 个 404；
 - CI backend job 增加 `python -m app.scripts.check_doc_links`。
