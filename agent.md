@@ -89,7 +89,8 @@ TDD Evidence
 - LLM 只输出 `AnalysisPlan` / `QuerySpec` / 报告文本。
 - **LLM 不直接生成可执行 SQL。**
 - SQL 由确定性 Compiler 生成，参数化执行。
-- 3 个 LLM 节点：Planner、QuerySpec Agent、Report Writer。
+- 2 个 LLM 节点：PlanSpec Agent（一次调用同时产出 `AnalysisPlan` + `QuerySpec[]`）、Report Writer。
+  （2026-11-27 OPT-25 起由原 Planner + QuerySpec Agent 合并，用户确认；实现见 docs/03 §25.26）
 - 6 个确定性组件：Catalog Resolver、SQL Compiler、Policy Guard、Executor、Analyst、Verifier。
 - 不要把组件包装成“8 个自主 Agent”。
 

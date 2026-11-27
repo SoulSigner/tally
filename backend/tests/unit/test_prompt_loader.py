@@ -8,8 +8,8 @@ from app.llm import prompt_loader
 
 
 def test_loads_a_bundled_prompt_and_caches_it() -> None:
-    first = prompt_loader.load_prompt("planner")
-    second = prompt_loader.load_prompt("planner")
+    first = prompt_loader.load_prompt("plan_spec")
+    second = prompt_loader.load_prompt("plan_spec")
 
     assert first.strip()
     assert second is first

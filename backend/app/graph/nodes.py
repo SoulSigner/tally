@@ -29,11 +29,10 @@ from app.domain.context import ExecutionContext
 from app.domain.executor import QueryEvidence, ReaderExecutor
 from app.domain.numbers import NumberWhitelist
 from app.domain.pii import pii_kinds
-from app.domain.plan import AnalysisPlan, ResolvedPlan
-from app.domain.planner import Planner
+from app.domain.plan import AnalysisPlan
+from app.domain.plan_spec_agent import PlanSpecAgent, fallback_specs
 from app.domain.policy import PolicyGuard
 from app.domain.queryspec import QuerySpec
-from app.domain.queryspec_agent import QuerySpecAgent
 from app.domain.report import ReportWriter
 from app.domain.resolver import CatalogResolver
 from app.domain.rules import RULE_VERSION
@@ -72,9 +71,8 @@ class StageDependencies:
     compiler: SqlCompiler | None = None
     guard: PolicyGuard | None = None
     executor: ReaderExecutor | None = None
-    planner: Planner | None = None
+    plan_spec_agent: PlanSpecAgent | None = None
     resolver: CatalogResolver | None = None
-    queryspec_agent: QuerySpecAgent | None = None
     analyst: Analyst | None = None
     verifier: Verifier | None = None
     report_writer: ReportWriter | None = None
@@ -95,11 +93,10 @@ class StageDependencies:
         self.executor = self.executor or ReaderExecutor(
             timeout_ms=settings.query_timeout_ms, max_rows=settings.max_rows
         )
-        self.planner = self.planner or Planner(self.llm, self.catalog)
-        self.resolver = self.resolver or CatalogResolver(self.catalog)
-        self.queryspec_agent = self.queryspec_agent or QuerySpecAgent(
-            self.llm, max_queries=settings.max_queries_per_run
+        self.plan_spec_agent = self.plan_spec_agent or PlanSpecAgent(
+            self.llm, self.catalog, max_queries=settings.max_queries_per_run
         )
+        self.resolver = self.resolver or CatalogResolver(self.catalog)
         self.analyst = self.analyst or Analyst()
         self.verifier = self.verifier or Verifier(
             self.executor,
@@ -124,33 +121,23 @@ def _context(state: AnalysisState) -> ExecutionContext:
 
 
 def _fallback_specs(period: str) -> list[QuerySpec]:
-    return QuerySpecAgent().fallback_specs(period)
+    return fallback_specs(period)
 
 
 def _plan_from_state(state: AnalysisState, deps: StageDependencies) -> AnalysisPlan:
     plan = state.get("plan")
     if plan:
         return AnalysisPlan.model_validate(plan)
-    outcome = deps.planner.plan(
+    # A resumed run always has `plan_json`; this branch only guards old state.
+    return deps.plan_spec_agent.fallback_plan(  # type: ignore[union-attr]
         question=state["question"], period=state["period"], locale=state["locale"]
     )
-    return outcome.plan
-
-
-def _resolved_from_state(
-    state: AnalysisState, deps: StageDependencies
-) -> ResolvedPlan:
-    resolved = state.get("resolved_plan")
-    if resolved:
-        return ResolvedPlan.model_validate(resolved)
-    plan = _plan_from_state(state, deps)
-    return deps.resolver.resolve(plan)
 
 
 def _plan_body(state: AnalysisState, deps: StageDependencies) -> dict[str, Any]:
     if not deps.catalog.supports_period(state["period"]):
         raise UnsupportedPeriod(f"period {state['period']!r} is outside the MVP scope")
-    outcome = deps.planner.plan(
+    outcome = deps.plan_spec_agent.plan(  # type: ignore[union-attr]
         question=state["question"], period=state["period"], locale=state["locale"]
     )
     plan = outcome.plan
@@ -161,6 +148,7 @@ def _plan_body(state: AnalysisState, deps: StageDependencies) -> dict[str, Any]:
         )
     return {
         "plan": plan.model_dump(),
+        "query_specs": [spec.model_dump() for spec in outcome.specs],
         "plan_meta": {
             "used_fallback": outcome.used_fallback,
             "llm_error": outcome.llm_error,
@@ -168,6 +156,7 @@ def _plan_body(state: AnalysisState, deps: StageDependencies) -> dict[str, Any]:
             "prompt_tokens": outcome.usage.prompt_tokens if outcome.usage else 0,
             "completion_tokens": outcome.usage.completion_tokens if outcome.usage else 0,
             "latency_ms": outcome.usage.latency_ms if outcome.usage else 0,
+            "spec_count": len(outcome.specs),
         },
     }
 
@@ -179,9 +168,12 @@ def _ground_body(state: AnalysisState, deps: StageDependencies) -> dict[str, Any
 
 
 def _query_plan_body(state: AnalysisState, deps: StageDependencies) -> dict[str, Any]:
-    resolved = _resolved_from_state(state, deps)
-    specs = deps.queryspec_agent.propose(resolved, question=state["question"])
-    return {"query_specs": [spec.model_dump() for spec in specs]}
+    raw = state.get("query_specs") or []
+    specs = [QuerySpec(**item) for item in raw] if raw else _fallback_specs(state["period"])
+    normalized = deps.plan_spec_agent.validate_specs(  # type: ignore[union-attr]
+        specs, period=state["period"]
+    )
+    return {"query_specs": [spec.model_dump() for spec in normalized]}
 
 
 def _compiled_from_state(state: AnalysisState, deps: StageDependencies) -> list[CompiledQuery]:
@@ -504,6 +496,7 @@ def _summarize(stage: str, partial: Mapping[str, Any]) -> dict[str, Any]:
     if stage == STAGE_PLAN:
         plan = partial.get("plan") or {}
         meta = partial.get("plan_meta") or {}
+        specs = partial.get("query_specs") or []
         return {
             "required_buckets": len(plan.get("required_buckets") or []),
             "used_fallback": bool(meta.get("used_fallback")),
@@ -512,6 +505,10 @@ def _summarize(stage: str, partial: Mapping[str, Any]) -> dict[str, Any]:
             "prompt_tokens": meta.get("prompt_tokens"),
             "completion_tokens": meta.get("completion_tokens"),
             "llm_latency_ms": meta.get("latency_ms"),
+            "spec_count": len(specs),
+            # A run that crashed after `plan` but before `query_plan` must be
+            # able to reload the specs it already paid for.
+            "query_specs": list(specs),
         }
     if stage == STAGE_GROUND:
         resolved = partial.get("resolved_plan") or {}

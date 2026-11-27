@@ -18,11 +18,8 @@ from app.core.errors import VerificationFailed
 from app.domain.analyst import Analyst
 from app.domain.catalog import get_catalog
 from app.domain.numbers import NumberWhitelist
-from app.domain.plan import AnalysisPlan
-from app.domain.planner import Planner
-from app.domain.queryspec_agent import QuerySpecAgent
+from app.domain.plan_spec_agent import PlanSpecAgent
 from app.domain.report import ReportWriter
-from app.domain.resolver import CatalogResolver
 from app.llm import build_llm_provider
 from app.llm.base import LLMProvider
 
@@ -52,8 +49,8 @@ def live_provider() -> LLMProvider:
     return build_llm_provider(settings)
 
 
-def test_live_planner_returns_a_schema_valid_plan() -> None:
-    outcome = Planner(live_provider(), get_catalog()).plan(
+def test_live_plan_spec_agent_returns_plan_and_specs() -> None:
+    outcome = PlanSpecAgent(live_provider(), get_catalog()).plan(
         question=QUESTION, period="2026-10", locale="zh-CN"
     )
 
@@ -66,40 +63,13 @@ def test_live_planner_returns_a_schema_valid_plan() -> None:
         "fee",
         "rounding",
     }
+    assert {"control_totals", "difference_bridge"} <= {
+        item.intent for item in outcome.specs
+    }
+    assert all(item.period == "2026-10" for item in outcome.specs)
     assert outcome.usage is not None
     assert outcome.usage.model
     assert outcome.usage.latency_ms >= 0
-
-
-def test_live_queryspec_agent_returns_the_core_queries() -> None:
-    provider = live_provider()
-    catalog = get_catalog()
-    plan = AnalystPlanFixture.build()
-    resolved = CatalogResolver(catalog).resolve(plan)
-
-    specs = QuerySpecAgent(provider, max_queries=6).propose(resolved, question=QUESTION)
-
-    intents = {spec.intent for spec in specs}
-    assert {"control_totals", "difference_bridge"} <= intents
-    assert all(spec.period == "2026-10" for spec in specs)
-
-
-class AnalystPlanFixture:
-    @staticmethod
-    def build() -> AnalysisPlan:
-        return AnalysisPlan(
-            task_type="reconciliation",
-            period="2026-10",
-            currency="CNY",
-            objective="对 2026-10 的收入差异做对账，拆成五类 bucket。",
-            required_metrics=[
-                "gross_bookings",
-                "recognized_revenue",
-                "difference",
-            ],
-            required_dimensions=["channel"],
-            required_buckets=["timing", "duplicate", "refund", "fee", "rounding"],
-        )
 
 
 def test_live_report_writer_keeps_the_number_whitelist() -> None:
@@ -124,14 +94,14 @@ def test_live_report_writer_keeps_the_number_whitelist() -> None:
             snapshot_id="snap_live",
         )
     except VerificationFailed as exc:
-        # The live model invented numbers; the whitelist gate is supposed to
-        # reject that draft instead of publishing it.
-        assert "whitelist" in exc.public_message
+        # Numeric slips now fall back; only an explicit injection attempt (raw
+        # HTML) still hard-fails the draft.
+        assert "raw HTML" in exc.public_message
         return
 
     assert whitelist.unknown(outcome.markdown) == []
     assert "8,792,000.00" in outcome.markdown.replace("¥", "")
     if outcome.used_fallback:
-        assert outcome.llm_error is None
+        assert outcome.rejected_numbers or outcome.llm_error is not None
     else:
         assert outcome.usage is not None

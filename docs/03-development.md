@@ -147,6 +147,8 @@ tally/
 │  │  │  ├─ catalog.py
 │  │  │  ├─ rules.py
 │  │  │  ├─ queryspec.py
+│  │  │  ├─ plan.py
+│  │  │  ├─ plan_spec_agent.py
 │  │  │  ├─ compiler.py
 │  │  │  ├─ policy.py
 │  │  │  ├─ cost.py
@@ -165,8 +167,7 @@ tally/
 │  │  │  ├─ deepseek.py
 │  │  │  ├─ mock.py
 │  │  │  └─ prompts/
-│  │  │     ├─ planner.md
-│  │  │     ├─ queryspec.md
+│  │  │     ├─ plan_spec.md
 │  │  │     └─ report.md
 │  │  ├─ services/
 │  │  │  ├─ auth.py
@@ -1355,7 +1356,7 @@ class LLMProvider(Protocol):
 
 ### 9.6 澄清与失败
 
-- Planner 输出 `clarification_needed=True` → `clarify_node` 写 `NEEDS_CLARIFICATION`；
+- PlanSpec Agent 输出 `clarification_needed=True` → `clarify_node` 写 `NEEDS_CLARIFICATION`；
 - Guard 拒绝 → `blocked_node` 写 `BLOCKED` + reason；
 - Verifier 失败 → `failed_node` 写 `VERIFICATION_FAILED`；
 - 任何未捕获异常 → `FAILED`，保留 `error_code`。
@@ -1925,9 +1926,9 @@ docker compose up --build
 | # | 任务 | 产出 | 验收 |
 |---|---|---|---|
 | 3.1 | DeepSeek Provider + JSON 校验 + Mock | LLM 适配 | 单测不依赖 API |
-| 3.2 | Planner 节点 | AnalysisPlan | schema 校验 |
+| 3.2 | PlanSpec Agent | AnalysisPlan + QuerySpec[] | schema 校验；不输出 SQL |
 | 3.3 | Catalog Resolver | ResolvedPlan | 指标/规则/权限正确 |
-| 3.4 | QuerySpec Agent | QuerySpec[] | 不输出 SQL |
+| 3.4 | QuerySpec 校验/归一化 | 合法 QuerySpec[] | 不输出 SQL |
 | 3.5 | 控制总额与差异桥查询 | 5 个 bucket | 与 oracle 一致 |
 | 3.6 | Analyst + claims | 差异桥与结论 | claim 可追溯 |
 | 3.7 | 独立 Verifier | VerificationReport | 注入错误数字必失败 |
@@ -3001,7 +3002,7 @@ GREEN cd frontend; npm run build → 成功（CSS 16.85 kB，JS 386.93 kB）
 回归  ruff check backend → All checks passed；pytest -q → 540 passed
 ```
 
-**已知限制**：演示用父 run 是预置的 `run_demo_clarification`（mock Planner 不会自发要求澄清）；
+**已知限制**：演示用父 run 是预置的 `run_demo_clarification`（mock PlanSpec Agent 不会自发要求澄清）；
 子 run 的 question 由“原问题 + 补充说明”拼接，未把 clarification 作为独立字段写入 LLM prompt；
 父子关系只在详情显示，未提供“全部子 run”分页（用最近 8 条历史匹配）。
 
@@ -3332,3 +3333,46 @@ ruff / mypy → 通过
 - 紧贴拉丁字母的数字（`USD100`）不再抽取，避免哈希/标识符误报；正常报告使用 `¥`、中文或空格分隔；
 - 模型未引用控制总额（`_cites_control_totals` 失败）仍直接回退，不重试；
 - 真实 DeepSeek 未重跑：Q02 预期从 `VERIFICATION_FAILED` 变为「回退后完成」，但未实测，不写进真实成绩。
+
+### 25.26 OPT-25 PlanSpec Agent 合并（完成，2026-11-27）
+
+**行为**：`plan` 阶段一次 LLM 调用同时产出 `AnalysisPlan` 与 `QuerySpec[]`；`query_plan` 阶段改为确定性校验/归一化，不再调用 LLM。每次 run 的 LLM 调用从 3 次降到 2 次。
+
+**架构变更（用户确认）**：`agent.md §3.1` 的「3 个 LLM 节点」改为「2 个：PlanSpec Agent、Report Writer」；docs/01、docs/02、docs/04 同步。QuerySpec 的 schema 校验、key/维度归一化仍是确定性逻辑。
+
+**问题证据**：真实评测 `llm_calls=50`（planner 18 / queryspec 17 / report 15）；P95 25,843 ms，其中 3 次串行调用约 21 s。合并后少一次往返。
+
+**实现**：
+
+| 位置 | 变更 |
+|---|---|
+| `domain/plan.py` | 新增 `PlanWithSpecs`（`plan` + `specs`），删除旧的 `QuerySpecList` |
+| `domain/plan_spec_agent.py` | 新组件：一次 `generate_json(purpose="plan_spec")`；plan/spec 校验；plan 有效但 specs 无效时只回退 specs；`validate_specs` 供 `query_plan` 复用；删除 `planner.py` / `queryspec_agent.py` |
+| `llm/prompts/plan_spec.md` | 合并 planner + queryspec 约束；删除旧 prompt 文件 |
+| `graph/nodes.py` | `plan` 持久化 `plan` + `query_specs`；`query_plan` 只做确定性校验；`plan_meta` 记 `spec_count` |
+| `graph/workflow.py` | 恢复时优先 `query_plan` payload，其次 `plan` payload |
+| `llm/mock.py` | 默认输出 `PlanWithSpecs` |
+| `scripts/run_eval.py` | 澄清用例改覆盖 `plan_spec_agent`；meter 统计 `plan_spec` / `report` 两类调用 |
+
+**测试**：
+
+- 新增 `tests/integration/test_plan_spec_stage.py`：`plan` 事件携带 specs，`query_plan` 复用同一份；
+- `tests/integration/test_resume_specs.py` 新增「plan 后崩溃 → 从 plan payload 恢复 region specs」，并验证恢复时不再调用 `plan()`；
+- `tests/unit/test_plan_spec_agent.py`：单次调用、fallback、澄清、key/维度归一化、重复 key/period 变更拒绝；
+- `tests/llm/test_live_deepseek.py`：Planner + QuerySpec 两条合并为一条 PlanSpec 真实用例。
+
+**实测**：
+
+```text
+pytest -q → 609 passed, 2 deselected (52.97s)
+run_eval → 20/20、12/12、P95 584 ms、residual 0
+llm_calls=36（plan_spec 18 / report 18；合并前 54）
+ruff / mypy → 通过
+```
+
+**已知限制**：
+
+- 合并后单次输出更大（plan + specs），schema 校验失败会整体回退；真实模型需配置 Key 后重测成功率与 P95；
+- 旧 run 的 `plan` payload 不含 specs（OPT-22 的 `query_plan` payload 有），恢复仍兼容；
+- `query_plan` 保留为独立阶段（UI/事件/恢复不变），只是不再调用 LLM；
+- 真实 P95 预期减少约一次调用，但未实测，不把 mock 数字当真实成绩。

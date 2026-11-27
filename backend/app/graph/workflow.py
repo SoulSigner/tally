@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from app.domain.stages import STAGE_QUERY_PLAN
+from app.domain.stages import STAGE_PLAN, STAGE_QUERY_PLAN
 from app.graph.build import build_analysis_graph
 from app.graph.nodes import StageDependencies, build_nodes
 from app.graph.state import AnalysisState
@@ -36,10 +36,14 @@ def build_state(
     evidence = deps.evidence.load(run.id)
     claims = deps.claims.load(run.id)
     report = deps.reports.load(run.id)
-    # `query_plan` is the only stage whose output cannot be recomputed without
-    # the LLM, so its completed event carries the full spec list for resumes.
+    # The LLM-produced specs are persisted by `plan` and re-emitted by
+    # `query_plan`; load the later stage first so a resume never re-calls the
+    # LLM for work it already paid for.
     query_plan_payload = service.latest_stage_payload(run.id, STAGE_QUERY_PLAN) or {}
     query_specs = query_plan_payload.get("query_specs")
+    if not isinstance(query_specs, list) or not query_specs:
+        plan_payload = service.latest_stage_payload(run.id, STAGE_PLAN) or {}
+        query_specs = plan_payload.get("query_specs")
     if not isinstance(query_specs, list):
         query_specs = []
     return AnalysisState(

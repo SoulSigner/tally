@@ -91,7 +91,7 @@ flowchart LR
 | 财务分析员 `analyst` | 发起对账、查看报告、导出 |
 | 平台管理员 `admin` | 查看审计、策略和评测；不跨租户执行分析 |
 | Worker | 后台执行分析任务，推进 LangGraph |
-| DeepSeek | 提供 Planner / QuerySpec / Report Writer 的生成能力 |
+| DeepSeek | 提供 PlanSpec / Report Writer 的生成能力 |
 | PostgreSQL | 业务数据、平台状态、审计和评测结果的唯一存储 |
 
 ### 2.2 系统边界
@@ -197,13 +197,12 @@ Infrastructure Layer
 | `repositories` | Infrastructure | SQLAlchemy / psycopg 数据访问 |
 | `eval` | Application | 标准题、对抗集、指标计算 |
 
-### 4.3 三个 LLM 节点 + 六个确定性组件
+### 4.3 两个 LLM 节点 + 六个确定性组件
 
 | 组件 | 类型 | 输出 |
 |---|---|---|
-| Planner | LLM | `AnalysisPlan` |
+| PlanSpec Agent | LLM（一次调用） | `AnalysisPlan` + `QuerySpec[]` |
 | Catalog Resolver | 确定性 | `ResolvedPlan` |
-| QuerySpec Agent | LLM | `QuerySpec[]` |
 | SQL Compiler | 确定性 | `CompiledQuery[]` |
 | Policy Guard | 确定性 | `PolicyDecision` |
 | Executor | 确定性 | `QueryEvidence[]` |
@@ -211,7 +210,8 @@ Infrastructure Layer
 | Verifier | 确定性、独立上下文 | `VerificationReport` |
 | Report Writer | LLM | `Report` |
 
-> 面试时重点解释：只有“计划、查询规格、报告表达”需要生成式能力；执行和验证必须是确定性的。
+> 2026-11-27（OPT-25）起 Planner 与 QuerySpec Agent 合并为 **PlanSpec Agent**：一次 LLM 调用同时产出计划与查询规格，减少一次往返。QuerySpec 的 schema 校验、key/维度归一化仍是确定性逻辑（`PlanSpecAgent.validate_specs`）。
+> 面试时重点解释：只有“计划+查询规格、报告表达”需要生成式能力；执行和验证必须是确定性的。
 
 ---
 
@@ -237,14 +237,12 @@ sequenceDiagram
     W->>DB: 更新 RUNNING + heartbeat
     W->>G: invoke(state)
 
-    G->>L: Planner: 问题 -> AnalysisPlan
-    L-->>G: AnalysisPlan(JSON)
-    G->>DB: 保存 plan + run_event
+    G->>L: PlanSpec Agent: 问题 -> AnalysisPlan + QuerySpec[]
+    L-->>G: plan + specs (JSON)
+    G->>DB: 保存 plan / specs + run_event
 
     G->>DB: Catalog Resolver 读取指标/规则
-    G->>L: QuerySpec Agent: 计划 -> QuerySpec[]
-    L-->>G: QuerySpec[]
-    G->>DB: 保存 query specs
+    G->>G: 校验/归一化 QuerySpec（不调用 LLM）
 
     G->>G: SQL Compiler 生成参数化 SQL
     G->>G: Policy Guard 检查 AST/成本/PII/租户
@@ -306,7 +304,7 @@ MVP **不启用 LangGraph checkpointer**。恢复依赖 Postgres 中的业务检
 
 MVP 不使用 `interrupt()`：
 
-- Planner 发现缺少期间、币种或口径时，返回 `NEEDS_CLARIFICATION`；
+- PlanSpec Agent 发现缺少期间、币种或口径时，返回 `NEEDS_CLARIFICATION`；
 - API 返回澄清问题和部分计划；
 - 用户回答后，前端调用 `POST /analyses`，带上 `parent_run_id` 和 `clarification`；
 - 创建新 run，继承必要的上下文，但从 `PLANNING` 重新开始。
@@ -561,7 +559,7 @@ snapshot_id = sha256(data_version | as_of | rule_version | tenant_id)
 }
 ```
 
-`period` 可选；缺省时由 Planner 从问题解析，不能解析则返回澄清。MVP 只支持 `2026-10`；其他期间返回澄清/超出范围，不静默查询。租户**只能**来自 JWT。
+`period` 可选；缺省时由 PlanSpec Agent 从问题解析，不能解析则返回澄清。MVP 只支持 `2026-10`；其他期间返回澄清/超出范围，不静默查询。租户**只能**来自 JWT。
 
 响应：
 
@@ -690,15 +688,15 @@ AnalysisState
 
 | 节点 | 输入 | 输出 | 失败处理 |
 |---|---|---|---|
-| `plan` | question, period, locale | `AnalysisPlan` | 缺信息 → 澄清；LLM 失败 → 重试 1 次 |
+| `plan` | question, period, locale | `AnalysisPlan` + `QuerySpec[]` | 缺信息 → 澄清；LLM 失败 → 确定性 fallback（plan + specs） |
 | `ground` | plan | `ResolvedPlan` | 指标/规则不存在 → 澄清或拒绝 |
-| `query_plan` | resolved plan | `QuerySpec[]` | schema 失败 → 重试 1 次 |
+| `query_plan` | plan 产出的 specs | 归一化 `QuerySpec[]` | schema 校验失败 → 确定性 fallback specs（不调用 LLM） |
 | `compile` | QuerySpec[] | `CompiledQuery[]` | 编译失败 → 失败终态 |
 | `govern` | CompiledQuery[] | `PolicyDecision` | 拒绝 → BLOCKED |
 | `execute` | allowed queries | `QueryEvidence[]` | 超时/成本 → 失败终态 |
 | `analyze` | evidence | claims + bridge | 数据不足 → VERIFICATION_FAILED |
 | `verify` | claims + evidence + definitions | `VerificationReport` | 失败 → VERIFICATION_FAILED |
-| `report` | verified claims | report | 数字越界 → 重新生成/失败 |
+| `report` | verified claims | report | 数字越界 → 重试一次 / 回退确定性模板 |
 
 ### 8.4 LLM Provider 适配
 
@@ -1164,13 +1162,13 @@ MVP 不做 Prometheus/Grafana；通过 `/eval/summary` 和 `run_events` 展示�
 
 **代价：** 查询类型受限于模板；复杂临时分析需要扩展 QuerySpec。
 
-### ADR-002：3 个 LLM 节点 + 6 个确定性组件
+### ADR-002：2 个 LLM 节点 + 6 个确定性组件
 
-**决策：** Planner、QuerySpec、Report Writer 用 LLM；其余确定性。
+**决策：** PlanSpec Agent（规划 + 查询规格）与 Report Writer 用 LLM；其余确定性。
 
-**理由：** 只有计划、规格和表达需要生成式能力；执行与验证必须可复现。
+**理由：** 只有计划+规格、表达需要生成式能力；执行与验证必须可复现。合并后每次 run 只需 2 次 LLM 调用（2026-11-27 OPT-25 前为 3 次）。
 
-**代价：** 不如“全自主 Agent”看起来炫，但更容易解释和评测。
+**代价：** 不如“全自主 Agent”看起来炫，但更容易解释和评测；合并后单次调用输出更大，schema 校验与 fallback 必须更严格。
 
 ### ADR-003：LangGraph 执行图 + 不启用 checkpointer
 

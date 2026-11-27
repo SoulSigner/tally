@@ -43,9 +43,10 @@ class ResolvedPlan(BaseModel):
     restricted_columns: list[str] = Field(default_factory=list)
 
 
-class QuerySpecList(BaseModel):
-    """LLM output envelope for the QuerySpec Agent."""
+class PlanWithSpecs(BaseModel):
+    """One-call output: the plan and the query specs it implies."""
 
     model_config = ConfigDict(extra="forbid")
 
-    specs: list[QuerySpec] = Field(min_length=1, max_length=10)
+    plan: AnalysisPlan
+    specs: list[QuerySpec] = Field(default_factory=list, max_length=10)

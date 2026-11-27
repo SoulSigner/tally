@@ -2,7 +2,8 @@
 
 收入对账与指标口径治理 Agent。财务确认收入与订单系统成交额对不上时，Tally 用**结构化 QuerySpec + 确定性 SQL 编译 + AST 策略门 + 只读角色/RLS + 独立 Verifier**，把差异拆成 5 类可复算的 bucket，并给出每个数字都能追溯到 SQL、快照和结果哈希的报告。
 
-> 核心不是“8 个自主 Agent”，而是 **3 个 LLM 决策节点 + 6 个确定性组件 + 独立验证 + 数据库层治理**。
+> 核心不是“8 个自主 Agent”，而是 **2 个 LLM 决策节点 + 6 个确定性组件 + 独立验证 + 数据库层治理**。
+> PlanSpec Agent 一次调用同时产出计划与查询规格；Report Writer 负责报告表达。
 
 ## 当前状态
 
@@ -10,12 +11,12 @@
 |---|---|
 | P1（第 1 周）数据与治理底座 | 完成（数据 / 角色 / RLS / SQL 管线） |
 | P2（第 2 周）后端与编排骨架 | 完成（API / 队列 / Worker / 阶段恢复） |
-| P3（第 3 周）Agent 与验证 | 完成（Planner / QuerySpec / Analyst / 独立 Verifier） |
+| P3（第 3 周）Agent 与验证 | 完成（PlanSpec / Analyst / 独立 Verifier） |
 | P4（第 4 周）报告与前端 | 完成（Report Writer / 报告 API / React 三页） |
 | P5（第 5 周）评测与加固 | 完成（20/20 标准题，12/12 拦截，P95 5.2s） |
 | P6（第 6 周）作品集与缓冲 | 完成（审计/截图/录屏/评测面板；真实 Key 与远端 CI 待外部验证） |
 
-后端测试 **610 passed**（含 3 条真实 DeepSeek 用例；默认 pytest 以 marker 排除 llm → 607），覆盖率 **92%**（`pytest --cov=app`）；前端 59 tests + build 通过。
+后端测试 **611 passed**（含 2 条真实 DeepSeek 用例；默认 pytest 以 marker 排除 llm → 609），覆盖率 **92%**（`pytest --cov=app`）；前端 59 tests + build 通过。
 
 
 
@@ -142,7 +143,7 @@ python -m app.scripts.run_eval
 | 合法查询误杀 | 0 |
 | claim 可追溯率 | 100%（140 claims） |
 | SQL 执行成功率 | 60/60 |
-| P95 端到端延迟 | 717 ms |
+| P95 端到端延迟 | 584 ms |
 
 > 以上为 `LLM_PROVIDER=mock` 的确定性链路结果（本地 PostgreSQL 16）。真实 DeepSeek 的延迟、token
 > 成本与模型质量必须配置 Key 后重新评测，不能把 mock 数字当作真实模型成绩。完整报告见
@@ -168,8 +169,10 @@ python -m app.scripts.run_eval --provider deepseek   # 写 eval/report-real.{jso
 
 > 未完成的 1 题是报告草稿把金额写坏（`-¥180…`），被数字白名单**拒绝**并进入
 > `VERIFICATION_FAILED`——安全门按设计工作。OPT-24 后该路径改为「带反馈重试一次 →
-> 确定性模板回退」，run 保持 `COMPLETED`；真实模型成绩需配置 Key 后重测，不能把预期当实测。真实模型结果与 mock 基线分开存放，互不覆盖。
-> 详见 `eval/report-real.md` 与 [开发文档 §25.20](docs/03-development.md)。
+> 确定性模板回退」，run 保持 `COMPLETED`；OPT-25 后每次 run 只调用 2 次 LLM
+> （PlanSpec + Report），上表 19/20、25.8s、50 次调用是合并前记录，真实数字需配置 Key 后重测。
+> 真实模型结果与 mock 基线分开存放，互不覆盖。详见 `eval/report-real.md` 与
+> [开发文档 §25.20](docs/03-development.md)。
 
 ## 演示录屏（真实运行，25 秒）
 

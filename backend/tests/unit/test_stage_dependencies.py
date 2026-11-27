@@ -25,7 +25,7 @@ def test_stage_dependencies_use_configured_budgets() -> None:
     assert deps.guard.max_queries_per_run == 4
     assert deps.executor.timeout_ms == 2500
     assert deps.executor.max_rows == 25
-    assert deps.queryspec_agent.max_queries == 4
+    assert deps.plan_spec_agent.max_queries == 4
     assert deps.verifier.guard.max_cost_units == 7.5
     assert deps.verifier.guard.max_queries_per_run == 4
 

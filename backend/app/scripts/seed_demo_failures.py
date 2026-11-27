@@ -8,7 +8,7 @@ Postgres, flagged `is_demo`:
 
 * `run_demo_blocked` — AST Guard / policy denied the query at `govern`;
 * `run_demo_verification_failed` — the verifier refused the numbers at `verify`;
-* `run_demo_clarification` — the planner needs the period/clarification at `plan`.
+* `run_demo_clarification` — the plan-spec agent needs the period/clarification at `plan`.
 
 They have no `query_evidence`, `claims` or `reports` rows: nothing was executed.
 The script is idempotent (it replaces the previous demo rows) and only talks to

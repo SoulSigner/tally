@@ -1,8 +1,8 @@
 """LLM provider protocol and shared result types.
 
-Only three nodes may call an LLM: Planner, QuerySpec Agent and Report Writer.
-Providers return validated Pydantic objects; no provider may execute SQL or
-return free-form text to the graph.
+Only two nodes may call an LLM: the PlanSpec Agent (plan + query specs) and the
+Report Writer. Providers return validated Pydantic objects; no provider may
+execute SQL or return free-form text to the graph.
 """
 
 from __future__ import annotations

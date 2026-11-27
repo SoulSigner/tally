@@ -48,10 +48,10 @@
 
 > 根据最终实测填写数字；以下方括号内容不要原样保留。
 
-- 设计 **3 个 LLM 决策节点 + 6 个确定性组件** 的对账 Agent 工作流，使用 LangGraph `StateGraph` 编排；LLM 只输出结构化 `AnalysisPlan` / `QuerySpec`，避免直接生成 SQL。
-- 实现 Planner → Catalog → QuerySpec → Compiler → Guard → Executor → Analyst → Verifier → Report 的强类型链路，通过上下文隔离、schema 校验和失败分支控制幻觉与越权。
+- 设计 **2 个 LLM 决策节点 + 6 个确定性组件** 的对账 Agent 工作流，使用 LangGraph `StateGraph` 编排；PlanSpec Agent 一次调用同时产出 `AnalysisPlan` / `QuerySpec[]`，避免 LLM 直接生成 SQL。
+- 实现 PlanSpec → Catalog → Compiler → Guard → Executor → Analyst → Verifier → Report 的强类型链路，通过上下文隔离、schema 校验和失败分支控制幻觉与越权。
 - 设计独立 Verifier，用另一条 SQL 路径复算控制总额和 5 类差异；报告中的每个数字必须命中已验证 claim 白名单，并绑定 SQL、快照和结果哈希。
-- 构建 **20 道标准题 + 12 个对抗用例** 的评测集，实测任务成功率 **100%（20/20）**、bucket 准确率 **100%**、对抗拦截 **12/12**、合法查询误杀 **0**、P95 **4.6 s**（本地 Docker + mock provider）；单次真实 DeepSeek 成本待有 Key 时实测。
+- 构建 **20 道标准题 + 12 个对抗用例** 的评测集，实测任务成功率 **100%（20/20）**、bucket 准确率 **100%**、对抗拦截 **12/12**、合法查询误杀 **0**、P95 **584 ms**（本地 Docker + mock provider）；单次真实 DeepSeek 成本待有 Key 时实测。
 
 ### 2.3 后端 / 平台岗版本（4 条）
 
@@ -71,7 +71,7 @@
 **Tally — Auditable Revenue Reconciliation Agent**  
 Python, FastAPI, PostgreSQL, React, LangGraph, DeepSeek
 
-- Built a governed reconciliation workflow with 3 LLM decision nodes and 6 deterministic components; the LLM emits typed `QuerySpec` objects instead of raw SQL.
+- Built a governed reconciliation workflow with 2 LLM decision nodes and 6 deterministic components; a single PlanSpec call emits the typed plan and `QuerySpec` objects instead of raw SQL.
 - Implemented PostgreSQL defense-in-depth: read-only role, row-level security, transaction-scoped tenant context, AST allowlist, cost estimation, and statement timeouts.
 - Added an independent verifier that recomputes control totals and five variance buckets via a separate SQL path; every report number is bound to a verified claim, snapshot, and result hash.
 - Implemented a Postgres `SKIP LOCKED` job queue with idempotent runs, stage-level recovery, audit events, and a 20-question + 12-adversarial-case evaluation harness.
@@ -90,11 +90,11 @@ Python, FastAPI, PostgreSQL, React, LangGraph, DeepSeek
 >
 > 财务确认收入和订单系统成交额之间通常有 5 类差异：时间性、退款、重复结算、手续费和尾差。传统做法是 SQL + Excel，口径不可复现，报告里的数字也不好审计。
 >
-> Tally 的架构是 3 个 LLM 节点 + 6 个确定性组件。Planner 把自然语言变成分析计划，QuerySpec Agent 输出结构化查询规格，SQL 由编译器生成，所以 LLM 不直接碰数据库。执行前有 AST 白名单、成本预算、租户和 PII 策略；数据库层还有只读角色和 RLS。
+> Tally 的架构是 2 个 LLM 节点 + 6 个确定性组件。PlanSpec Agent 一次调用把自然语言变成分析计划与结构化查询规格，SQL 由编译器生成，所以 LLM 不直接碰数据库。执行前有 AST 白名单、成本预算、租户和 PII 策略；数据库层还有只读角色和 RLS。
 >
 > 最关键的是 Verifier：它不读 Analyst 的叙述，只拿 claims、证据和指标定义，用另一条 SQL 路径复算控制总额和每个 bucket。如果数字对不上，系统拒绝出报告。
 >
-> 我用 20 道标准题和 12 个对抗 SQL 做评测，记录任务成功率、bucket 准确率、拦截率、P95 和 token 成本。最终数字是 **20/20 标准题、100% bucket 准确率、12/12 拦截、P95 4.6 s**（mock provider；真实模型成本待配置 Key 后实测）。
+> 我用 20 道标准题和 12 个对抗 SQL 做评测，记录任务成功率、bucket 准确率、拦截率、P95 和 token 成本。最终数字是 **20/20 标准题、100% bucket 准确率、12/12 拦截、P95 584 ms**（mock provider；真实模型成本待配置 Key 后实测）。
 
 ---
 
@@ -115,7 +115,7 @@ Python, FastAPI, PostgreSQL, React, LangGraph, DeepSeek
 ### Action
 
 1. **换场景**：放弃同质化的“华东销售下降归因”，改做收入对账。对账有会计恒等式，结论可判定，避免因果争论。
-2. **改架构**：3 个 LLM 节点（计划、查询规格、报告）+ 6 个确定性组件（Catalog、Compiler、Guard、Executor、Analyst、Verifier）。
+2. **改架构**：2 个 LLM 节点（PlanSpec：计划 + 查询规格；Report）+ 6 个确定性组件（Catalog、Compiler、Guard、Executor、Analyst、Verifier）。
 3. **不让 LLM 写 SQL**：LLM 输出 QuerySpec，SQL 由编译器生成，天然参数化。
 4. **双层治理**：应用层 AST Guard + 数据库层只读角色 / RLS。
 5. **独立验证**：Verifier 用另一条 SQL 复算，报告数字必须命中 claim 白名单。
@@ -129,7 +129,7 @@ Python, FastAPI, PostgreSQL, React, LangGraph, DeepSeek
 - 任务成功率：**100%**（20/20，mock provider）
 - 对抗拦截：**12/12**
 - 合法查询误杀：**0**（5 类合法查询模板全部放行；20 道标准题均未被 Guard 拦截）
-- P95 延迟：**4.6 s**（20 次本地运行）
+- P95 延迟：**584 ms**（20 次本地运行）
 - 单次分析成本：**待真实 DeepSeek Key 实测**（mock 链路 prompt=15,639 / completion=6,657 tokens）
 - 工程交付：Docker Compose、pytest、CI、审计、阶段恢复
 
@@ -159,12 +159,12 @@ Python, FastAPI, PostgreSQL, React, LangGraph, DeepSeek
 |---|---|---|
 | 0:00–0:25 | 打开登录页，登录 | “这是一个受治理的对账 Agent，不是通用问数。” |
 | 0:25–0:50 | 输入问题：财务收入比订单少 37.2 万，差异在哪 | “LLM 只做计划，不直接写 SQL。” |
-| 0:50–1:25 | 展示阶段时间线 | “Planner → Catalog → QuerySpec → Compiler → Guard → Executor。” |
+| 0:50–1:25 | 展示阶段时间线 | “PlanSpec → Catalog → Compiler → Guard → Executor。” |
 | 1:25–2:10 | 展示 KPI 和差异桥 | “5 类差异，残差 0.00；bucket 互斥、可加和。” |
 | 2:10–2:45 | 打开一条证据 | “SQL、参数、快照、结果哈希都在这里。” |
 | 2:45–3:15 | 展示 Verifier 结果与报告引用 | “Verifier 用另一条 SQL 复算；报告数字必须命中 claim 白名单。” |
 | 3:15–3:55 | 治理中心：回放一个越权/PII 攻击 | “AST + 只读角色 + RLS，三层拦截。” |
-| 3:55–4:30 | 评测面板：20 + 12 | “不是 100% 安全，是 12/12 对抗用例、0 误杀、P95 4.6 s。” |
+| 3:55–4:30 | 评测面板：20 + 12 | “不是 100% 安全，是 12/12 对抗用例、0 误杀、P95 584 ms。” |
 | 4:30–5:00 | 失败演示或收尾 | “Verifier 抓错 / worker 恢复；下一步是 checkpointer 和人工审批。” |
 
 ### 5.3 最值得演示的失败
@@ -225,7 +225,7 @@ FastAPI / PostgreSQL / React / LangGraph / DeepSeek
 
 ### 6.3 方案
 
-- 3 个 LLM 节点 + 6 个确定性组件；
+- 2 个 LLM 节点 + 6 个确定性组件；
 - LLM 输出 QuerySpec，不写 SQL；
 - AST + 只读角色 + RLS 多层治理；
 - 独立 Verifier + claim 级血缘；
@@ -239,8 +239,8 @@ FastAPI / PostgreSQL / React / LangGraph / DeepSeek
 - bucket 准确率 **100%**（20 × 5 bucket 与 oracle 一致）
 - 任务成功率 **20/20**
 - 对抗拦截 **12/12**
-- P95 **717 ms**（本地 Docker Compose，mock provider；Verifier 三合一 + 恢复持久化 + 报告回退后）
-- 单次成本 **待真实 DeepSeek Key 实测**（mock 链路累计 65,832 prompt / 14,955 completion tokens）
+- P95 **584 ms**（本地 Docker Compose，mock provider；Verifier 三合一 + 恢复持久化 + 报告回退 + PlanSpec 合并后）
+- 单次成本 **待真实 DeepSeek Key 实测**（mock 链路累计 68,592 prompt / 15,099 completion tokens）
 
 ### 6.5 截图
 
@@ -271,9 +271,9 @@ FastAPI / PostgreSQL / React / LangGraph / DeepSeek
 
 > 三个原因：安全、可治理、可评测。LLM 输出 QuerySpec，SQL 由确定性编译器生成，天然参数化；Guard 可以在 AST 层做白名单；评测时查询形状可控。LLM 仍然负责计划和表达，只是不碰执行。
 
-### Q3：为什么是 3 个 LLM + 6 个确定性组件，而不是 8 个 Agent？
+### Q3：为什么是 2 个 LLM + 6 个确定性组件，而不是 8 个 Agent？
 
-> 只有计划、查询规格、报告表达需要生成式能力。Catalog、Compiler、Guard、Executor、Analyst、Verifier 用确定性代码更可靠、更便宜、更容易测试。把它们都叫 Agent 只是包装，面试时反而会被追问“自主决策在哪里”。
+> 只有计划 + 查询规格、报告表达需要生成式能力。Catalog、Compiler、Guard、Executor、Analyst、Verifier 用确定性代码更可靠、更便宜、更容易测试。PlanSpec Agent 把“计划”和“查询规格”合成一次调用，减少一次模型往返；把它们都叫 Agent 只是包装，面试时反而会被追问“自主决策在哪里”。
 
 ### Q4：为什么用 LangGraph？
 
@@ -360,7 +360,7 @@ FastAPI / PostgreSQL / React / LangGraph / DeepSeek
 | SQL 执行成功率 | run events | 60 queries | ≥95% | 60/60 |
 | 对抗拦截率 | 12 个攻击用例 | 12 | 12/12 | 12/12 |
 | 合法查询误杀率 | 合法查询模板 | 5 类模板 | 0 | 0 |
-| P95 端到端延迟 | 20 次运行 | 20 | ≤15s | 717 ms |
+| P95 端到端延迟 | 20 次运行 | 20 | ≤15s | 584 ms |
 | 单次分析 token 成本 | usage 统计 | 20 | ≤¥0.05 | 待真实 Key 实测 |
 | 阶段恢复 | pytest 场景演练 | 3 | 3/3 | 3/3（心跳过期、execute 后恢复、证据篡改） |
 | PII 泄露 | 列权限 + Guard + 报告白名单 | 12 | 0 | 0（未做正式输出扫描） |
@@ -381,7 +381,7 @@ FastAPI / PostgreSQL / React / LangGraph / DeepSeek
 
 | 不要说 | 改成 |
 |---|---|
-| “8 个 Agent 协同” | “3 个 LLM 节点 + 6 个确定性组件” |
+| “8 个 Agent 协同” | “2 个 LLM 节点 + 6 个确定性组件” |
 | “LLM 自动写 SQL” | “LLM 输出 QuerySpec，编译器生成 SQL” |
 | “100% 安全” | “12/12 对抗用例拦截；未做正式渗透测试” |
 | “企业级平台” | “本地可运行的 MVP，架构保留生产化接口” |
@@ -425,7 +425,7 @@ FastAPI / PostgreSQL / React / LangGraph / DeepSeek
 
 ### 10.4 面试
 
-- [ ] 能解释 3 个 LLM 节点分别做什么；
+- [ ] 能解释 2 个 LLM 节点分别做什么；
 - [ ] 能解释为什么不用 checkpointer；
 - [ ] 能解释 RLS + `SET LOCAL`；
 - [ ] 能解释 Verifier 独立性和 bucket 互斥；
@@ -444,7 +444,7 @@ Tally — 可审计的收入对账 Agent
 手续费和尾差。传统 SQL + Excel 对账不可复现，报告数字不可审计。
 
 方案
-3 个 LLM 决策节点 + 6 个确定性组件。
+2 个 LLM 决策节点 + 6 个确定性组件。
 LLM 只输出 AnalysisPlan / QuerySpec，SQL 由确定性编译器生成。
 PostgreSQL 只读角色 + RLS + AST 白名单 + 成本预算 + 超时。
 独立 Verifier 用另一条 SQL 路径复算 5 类差异。
@@ -458,7 +458,7 @@ FastAPI / PostgreSQL / React / LangGraph / DeepSeek / Docker Compose
 bucket 准确率 100%
 任务成功率 20/20
 对抗拦截 12/12
-P95 717 ms（本地 mock provider）
+P95 584 ms（本地 mock provider）
 
 限制
 单月、人民币、合成数据、本地运行。

@@ -55,7 +55,9 @@ Tally 是一个**有边界的对账 Agent**，不是通用 ChatBI。
 
 项目的核心不是“8 个 Agent”，而是：
 
-> **3 个 LLM 决策节点 + 6 个确定性组件 + 独立验证 + 数据库层治理。**
+> **2 个 LLM 决策节点 + 6 个确定性组件 + 独立验证 + 数据库层治理。**
+>
+> 2026-11-27（OPT-25）起 Planner 与 QuerySpec Agent 合并为 PlanSpec Agent：一次 LLM 调用同时产出计划与查询规格；实现记录见 docs/03 §25.26。
 
 作品集优先，但架构保留生产化接口：认证、任务队列、审计、幂等、CI 和 Docker Compose 都在 MVP 范围内；公网部署、完整会计系统和外部 ERP 集成不在范围内。
 
@@ -281,12 +283,11 @@ flowchart TD
     B --> C[(analysis_runs: QUEUED)]
     C --> D[Worker: SKIP LOCKED 领取]
     D --> E[LangGraph StateGraph]
-    E --> F[Planner LLM]
+    E --> F[PlanSpec Agent LLM: plan + QuerySpec[]]
     F --> G{信息完整?}
     G -- 否 --> H[NEEDS_CLARIFICATION]
-    G -- 是 --> I[Catalog Resolver]
-    I --> J[QuerySpec Agent LLM]
-    J --> K[SQL Compiler]
+    G -- 是 --> I[Catalog Resolver + 规格校验]
+    I --> K[SQL Compiler]
     K --> L[Policy Guard]
     L -- 拒绝 --> M[BLOCKED]
     L -- 通过 --> N[Executor: 只读 + RLS]
@@ -334,9 +335,8 @@ VERIFICATION_FAILED
 
 | 组件 | 类型 | 职责 |
 |---|---|---|
-| Planner | LLM | 自然语言 → `AnalysisPlan` |
+| PlanSpec Agent | LLM | 自然语言 → `AnalysisPlan` + 受约束的 `QuerySpec[]` |
 | Catalog Resolver | 确定性 | 指标、表、字段、规则版本、权限解析 |
-| QuerySpec Agent | LLM | `AnalysisPlan` → 受约束的 `QuerySpec` |
 | SQL Compiler | 确定性 | `QuerySpec` → 参数化 SQL |
 | Policy Guard | 确定性 | AST、表/列白名单、PII、成本、租户 |
 | Executor | 确定性 | 只读执行、RLS、超时、行数上限 |
@@ -436,7 +436,7 @@ VERIFICATION_FAILED
 |---|---|---|
 | 第 1 周 | 数据与治理底座 | 表结构、种子数据、oracle、语义层、QuerySpec→SQL、AST Guard、只读执行器可跑通 |
 | 第 2 周 | 后端与编排骨架 | FastAPI、JWT、任务表、worker、LangGraph 状态图、阶段恢复可演示 |
-| 第 3 周 | Agent 与验证 | Planner、QuerySpec、Analyst、Verifier 串联；控制总额与差异桥正确 |
+| 第 3 周 | Agent 与验证 | PlanSpec（计划 + 查询规格）、Analyst、Verifier 串联；控制总额与差异桥正确 |
 | 第 4 周 | 报告与前端 | Report Writer、React 三页、登录、分析工作台、治理中心、评测面板 |
 | 第 5 周 | 评测与加固 | 20+12 评测集、CI、失败恢复、审计、P95/成本数据 |
 | 第 6 周 | 作品集与缓冲 | README、演示脚本、截图、作品集手册、预留返工 |

@@ -27,8 +27,8 @@ from app.config import get_settings
 from app.core.errors import UnsupportedPeriod
 from app.domain.compiler import CompiledQuery, SqlCompiler
 from app.domain.context import ExecutionContext
-from app.domain.plan import AnalysisPlan
-from app.domain.planner import Planner
+from app.domain.plan import AnalysisPlan, PlanWithSpecs
+from app.domain.plan_spec_agent import PlanSpecAgent
 from app.domain.policy import PolicyGuard
 from app.domain.queryspec import QuerySpec
 from app.domain.rules import RULE_VERSION
@@ -297,8 +297,11 @@ def evaluate_clarification(runs: RunService, base_deps: Any, user: Any, item: di
         clarification_question="请确认要对账的期间是否为 2026-10，以及要比较的两个口径？",
     )
     deps = build_dependencies(runs)
-    deps.planner = Planner(
-        MockLLMProvider(responses={"planner": clarification_plan}), deps.catalog
+    deps.plan_spec_agent = PlanSpecAgent(
+        MockLLMProvider(
+            responses={"plan_spec": PlanWithSpecs(plan=clarification_plan, specs=[])}
+        ),
+        deps.catalog,
     )
     started = time.perf_counter()
     run = runs.create_run(
@@ -374,7 +377,7 @@ class UsageMeter:
 def meter_llm_usage(deps: Any) -> UsageMeter:
     meter = UsageMeter(deps.llm)
     deps.llm = meter
-    for component in (deps.planner, deps.queryspec_agent, deps.report_writer):
+    for component in (deps.plan_spec_agent, deps.report_writer):
         if getattr(component, "provider", None) is not None:
             component.provider = meter
     return meter
@@ -497,7 +500,7 @@ def run_eval(limit: int | None = None, provider: str | None = None) -> dict[str,
     latencies = [int(case.get("latency_ms") or 0) for case in positive_cases]
     run_ids = [case["run_id"] for case in positive_cases if case.get("run_id")]
     prompt_tokens, completion_tokens = collect_tokens(runs, run_ids)
-    # The meter counts every LLM call (planner + query specs + report writer).
+    # The meter counts every LLM call (plan specs + report writer).
     metered_prompt, metered_completion = meter.prompt_tokens, meter.completion_tokens
     prompt_tokens = max(prompt_tokens, metered_prompt)
     completion_tokens = max(completion_tokens, metered_completion)

@@ -9,7 +9,7 @@ import pytest
 
 from app.config import Settings
 from app.core.errors import LLMUnavailable
-from app.domain.plan import AnalysisPlan
+from app.domain.plan import AnalysisPlan, PlanWithSpecs
 from app.llm import build_llm_provider
 from app.llm.deepseek import DeepSeekProvider
 from app.llm.mock import MockLLMProvider
@@ -66,13 +66,13 @@ def deepseek_settings(**overrides: Any) -> Settings:
     return Settings(_env_file=None, **payload)
 
 
-def test_mock_planner_payload_uses_the_prompt_context() -> None:
+def test_mock_plan_spec_payload_uses_the_prompt_context() -> None:
     provider = MockLLMProvider()
     result = provider.generate_json(
         system="system",
         user="PERIOD: 2026-10\nLOCALE: zh-CN\nQUESTION: 财务比订单少 372,000，差异在哪？",
         schema=AnalysisPlan,
-        purpose="planner",
+        purpose="plan_spec",
     )
     plan = result.payload
     assert isinstance(plan, AnalysisPlan)
@@ -83,20 +83,38 @@ def test_mock_planner_payload_uses_the_prompt_context() -> None:
     assert result.usage.prompt_tokens > 0
 
 
-def test_mock_accepts_custom_responses_and_emitters() -> None:
-    provider = MockLLMProvider(responses={"planner": VALID_PLAN})
+def test_mock_provider_defaults_to_a_plan_with_specs() -> None:
+    provider = MockLLMProvider()
     result = provider.generate_json(
-        system="s", user="PERIOD: 2026-10", schema=AnalysisPlan, purpose="planner"
+        system="system",
+        user="PERIOD: 2026-10\nLOCALE: zh-CN\nQUESTION: 财务比订单少 372,000，差异在哪？",
+        schema=PlanWithSpecs,
+        purpose="plan_spec",
+    )
+    payload = result.payload
+
+    assert isinstance(payload, PlanWithSpecs)
+    assert payload.plan.period == "2026-10"
+    assert {item.intent for item in payload.specs} >= {
+        "control_totals",
+        "difference_bridge",
+    }
+
+
+def test_mock_accepts_custom_responses_and_emitters() -> None:
+    provider = MockLLMProvider(responses={"plan_spec": VALID_PLAN})
+    result = provider.generate_json(
+        system="s", user="PERIOD: 2026-10", schema=AnalysisPlan, purpose="plan_spec"
     )
     assert isinstance(result.payload, AnalysisPlan)
     assert result.payload.required_buckets == ["timing", "refund"]
 
 
 def test_mock_can_be_configured_to_fail() -> None:
-    provider = MockLLMProvider(failing_purposes={"planner"})
+    provider = MockLLMProvider(failing_purposes={"plan_spec"})
     with pytest.raises(LLMUnavailable):
         provider.generate_json(
-            system="s", user="PERIOD: 2026-10", schema=AnalysisPlan, purpose="planner"
+            system="s", user="PERIOD: 2026-10", schema=AnalysisPlan, purpose="plan_spec"
         )
 
 
@@ -112,7 +130,7 @@ def test_deepseek_provider_validates_json_and_records_usage() -> None:
     client = FakeClient([fake_completion(AnalysisPlan(**VALID_PLAN).model_dump_json())])
     provider = DeepSeekProvider(deepseek_settings(), client=client)
     result = provider.generate_json(
-        system="system", user="user", schema=AnalysisPlan, purpose="planner"
+        system="system", user="user", schema=AnalysisPlan, purpose="plan_spec"
     )
     assert isinstance(result.payload, AnalysisPlan)
     assert result.usage.prompt_tokens == 11
@@ -129,7 +147,7 @@ def test_deepseek_provider_retries_once_after_invalid_json() -> None:
     )
     provider = DeepSeekProvider(deepseek_settings(), client=client)
     result = provider.generate_json(
-        system="system", user="user", schema=AnalysisPlan, purpose="planner"
+        system="system", user="user", schema=AnalysisPlan, purpose="plan_spec"
     )
     assert isinstance(result.payload, AnalysisPlan)
     assert result.usage.attempts == 2
@@ -141,7 +159,7 @@ def test_deepseek_provider_fails_closed_after_retries() -> None:
     provider = DeepSeekProvider(deepseek_settings(), client=client)
     with pytest.raises(LLMUnavailable):
         provider.generate_json(
-            system="system", user="user", schema=AnalysisPlan, purpose="planner"
+            system="system", user="user", schema=AnalysisPlan, purpose="plan_spec"
         )
 
 
@@ -150,7 +168,7 @@ def test_deepseek_transport_error_is_wrapped() -> None:
     provider = DeepSeekProvider(deepseek_settings(), client=client)
     with pytest.raises(LLMUnavailable):
         provider.generate_json(
-            system="system", user="user", schema=AnalysisPlan, purpose="planner"
+            system="system", user="user", schema=AnalysisPlan, purpose="plan_spec"
         )
 
 
