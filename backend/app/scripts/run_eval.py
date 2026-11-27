@@ -201,6 +201,15 @@ def run_standard_question(
     failures = check_positive_run(finished.status, run.id, item["kind"])
     plan_payload = runs.latest_stage_payload(run.id, "plan") or {}
     report_payload = runs.latest_stage_payload(run.id, "report") or {}
+    fallback = {
+        "plan": bool(plan_payload.get("used_fallback")),
+        "report": bool(report_payload.get("used_fallback")),
+    }
+    fallback_reason = None
+    if fallback["plan"]:
+        fallback_reason = plan_payload.get("llm_error_kind") or "unavailable"
+    elif fallback["report"]:
+        fallback_reason = report_payload.get("llm_error_kind") or "unavailable"
     return {
         "id": item["id"],
         "kind": item["kind"],
@@ -209,10 +218,8 @@ def run_standard_question(
         "latency_ms": latency_ms,
         "passed": not failures,
         "failures": failures,
-        "fallback": {
-            "plan": bool(plan_payload.get("used_fallback")),
-            "report": bool(report_payload.get("used_fallback")),
-        },
+        "fallback": fallback,
+        "fallback_reason": fallback_reason,
     }
 
 
@@ -369,13 +376,17 @@ def summarize_cases(cases: list[dict[str, Any]]) -> dict[str, Any]:
 
     fallback_by_stage = {"plan": 0, "report": 0}
     fallback_runs = 0
+    fallback_reasons: dict[str, int] = {}
     for case in completed:
         fallback = case.get("fallback") or {}
         used_plan = bool(fallback.get("plan"))
         used_report = bool(fallback.get("report"))
         fallback_by_stage["plan"] += 1 if used_plan else 0
         fallback_by_stage["report"] += 1 if used_report else 0
-        fallback_runs += 1 if (used_plan or used_report) else 0
+        if used_plan or used_report:
+            fallback_runs += 1
+            reason = str(case.get("fallback_reason") or "unknown")
+            fallback_reasons[reason] = fallback_reasons.get(reason, 0) + 1
 
     total = len(cases)
     return {
@@ -391,6 +402,7 @@ def summarize_cases(cases: list[dict[str, Any]]) -> dict[str, Any]:
         "fallback_runs": fallback_runs,
         "fallback_rate": fallback_runs / len(completed) if completed else 0.0,
         "fallback_by_stage": fallback_by_stage,
+        "fallback_reasons": fallback_reasons,
     }
 
 
@@ -493,6 +505,17 @@ def render_report(result: dict[str, Any]) -> str:
         f"- token：prompt={metrics['prompt_tokens']}，completion={metrics['completion_tokens']}",
         f"- LLM 调用：{result.get('llm_calls', 0)} 次" + (f"（{calls_text}）" if calls_text else ""),
         f"- fallback：plan={fallback_by_stage['plan']}，report={fallback_by_stage['report']}",
+        *(
+            [
+                "- fallback 原因："
+                + "、".join(
+                    f"{reason} {count}"
+                    for reason, count in (metrics.get("fallback_reasons") or {}).items()
+                )
+            ]
+            if metrics.get("fallback_reasons")
+            else []
+        ),
         f"- 成本：{_cost_text(result)}",
         "",
         "## 完成类（对账完成）",

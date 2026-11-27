@@ -70,6 +70,35 @@ def test_the_plan_stage_records_the_query_specs_it_produced(
     assert query_plan_payload["query_specs"] == specs
 
 
+def test_a_plan_fallback_persists_the_provider_error_kind(
+    runs: RunService, analyst: AuthUser, admin_conn: Any
+) -> None:
+    from app.core.errors import LLMUnavailable
+
+    class FailingProvider:
+        def generate_json(self, **kwargs: Any) -> Any:
+            raise LLMUnavailable(
+                "rate limited",
+                details={"kind": "rate_limit", "status": 429, "attempts": 2},
+            )
+
+    run = create_queued_run(runs, analyst, admin_conn)
+    deps = build_dependencies(runs)
+    deps.plan_spec_agent = PlanSpecAgent(FailingProvider(), deps.catalog)  # type: ignore[arg-type]
+    worker = AnalysisWorker(
+        runs=runs, deps=deps, worker_id=f"worker_plan_{uuid4().hex[:6]}"
+    )
+
+    assert worker.run_once() is True
+
+    payload = runs.latest_stage_payload(run.id, "plan")
+    assert payload is not None
+    assert payload["used_fallback"] is True
+    assert payload["llm_error_kind"] == "rate_limit"
+    assert payload["llm_status"] == 429
+    assert payload["llm_attempts"] == 2
+
+
 def test_a_run_makes_one_plan_spec_call_and_one_report_call(
     runs: RunService, analyst: AuthUser, admin_conn: Any
 ) -> None:

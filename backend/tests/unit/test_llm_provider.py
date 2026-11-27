@@ -61,9 +61,24 @@ def deepseek_settings(**overrides: Any) -> Settings:
         "deepseek_api_key": "sk-test",
         "llm_provider": "deepseek",
         "llm_max_retries": 1,
+        "llm_transport_retries": 0,
     }
     payload.update(overrides)
     return Settings(_env_file=None, **payload)
+
+
+class FakeStatusError(Exception):
+    def __init__(self, status_code: int) -> None:
+        super().__init__(f"status {status_code}")
+        self.status_code = status_code
+
+
+class FakeRateLimitError(FakeStatusError):
+    pass
+
+
+class FakeTimeoutError(Exception):
+    pass
 
 
 def test_mock_plan_spec_payload_uses_the_prompt_context() -> None:
@@ -155,7 +170,7 @@ def test_deepseek_provider_retries_once_after_invalid_json() -> None:
 
 
 def test_deepseek_provider_fails_closed_after_retries() -> None:
-    client = FakeClient(["bad", "still-bad"])
+    client = FakeClient([fake_completion("bad"), fake_completion("still-bad")])
     provider = DeepSeekProvider(deepseek_settings(), client=client)
     with pytest.raises(LLMUnavailable):
         provider.generate_json(
@@ -166,10 +181,108 @@ def test_deepseek_provider_fails_closed_after_retries() -> None:
 def test_deepseek_transport_error_is_wrapped() -> None:
     client = FakeClient([RuntimeError("network down")])
     provider = DeepSeekProvider(deepseek_settings(), client=client)
-    with pytest.raises(LLMUnavailable):
+    with pytest.raises(LLMUnavailable) as info:
         provider.generate_json(
             system="system", user="user", schema=AnalysisPlan, purpose="plan_spec"
         )
+
+    assert info.value.details["kind"] == "transport"
+    assert info.value.details["attempts"] == 1
+
+
+def test_deepseek_retries_rate_limits_and_records_the_kind(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sleeps: list[float] = []
+    monkeypatch.setattr("app.llm.deepseek.time.sleep", sleeps.append)
+    client = FakeClient(
+        [
+            FakeRateLimitError(429),
+            fake_completion(AnalysisPlan(**VALID_PLAN).model_dump_json()),
+        ]
+    )
+    provider = DeepSeekProvider(
+        deepseek_settings(llm_transport_retries=1, llm_retry_backoff_seconds=0.5),
+        client=client,
+    )
+
+    result = provider.generate_json(
+        system="system", user="user", schema=AnalysisPlan, purpose="plan_spec"
+    )
+
+    assert isinstance(result.payload, AnalysisPlan)
+    assert result.usage.attempts == 2
+    assert client.chat.completions.calls == 2
+    assert sleeps == [0.5]
+
+
+def test_deepseek_does_not_retry_authentication_errors() -> None:
+    client = FakeClient([FakeStatusError(401)])
+    provider = DeepSeekProvider(
+        deepseek_settings(llm_transport_retries=2), client=client
+    )
+
+    with pytest.raises(LLMUnavailable) as info:
+        provider.generate_json(
+            system="system", user="user", schema=AnalysisPlan, purpose="plan_spec"
+        )
+
+    assert info.value.details["kind"] == "auth"
+    assert info.value.details["status"] == 401
+    assert info.value.details["attempts"] == 1
+    assert client.chat.completions.calls == 1
+
+
+def test_deepseek_retry_exhaustion_keeps_the_status_and_attempts() -> None:
+    client = FakeClient([FakeStatusError(429), FakeStatusError(429)])
+    provider = DeepSeekProvider(
+        deepseek_settings(llm_transport_retries=1), client=client
+    )
+
+    with pytest.raises(LLMUnavailable) as info:
+        provider.generate_json(
+            system="system", user="user", schema=AnalysisPlan, purpose="plan_spec"
+        )
+
+    assert info.value.details["kind"] == "rate_limit"
+    assert info.value.details["status"] == 429
+    assert info.value.details["attempts"] == 2
+    assert client.chat.completions.calls == 2
+
+
+def test_deepseek_invalid_json_after_retries_is_labelled() -> None:
+    client = FakeClient([fake_completion("bad"), fake_completion("still-bad")])
+    provider = DeepSeekProvider(deepseek_settings(), client=client)
+
+    with pytest.raises(LLMUnavailable) as info:
+        provider.generate_json(
+            system="system", user="user", schema=AnalysisPlan, purpose="plan_spec"
+        )
+
+    assert info.value.details["kind"] == "invalid_json"
+    assert info.value.details["attempts"] == 2
+
+
+def test_deepseek_uses_a_larger_output_budget_for_plan_spec() -> None:
+    client = FakeClient([fake_completion(AnalysisPlan(**VALID_PLAN).model_dump_json())])
+    provider = DeepSeekProvider(
+        deepseek_settings(deepseek_max_tokens=512, deepseek_plan_max_tokens=2048),
+        client=client,
+    )
+
+    provider.generate_json(
+        system="system", user="user", schema=AnalysisPlan, purpose="plan_spec"
+    )
+
+    assert client.chat.completions.last_kwargs["max_tokens"] == 2048
+
+    text_client = FakeClient([fake_completion("# 报告")])
+    text_provider = DeepSeekProvider(
+        deepseek_settings(deepseek_max_tokens=512, deepseek_plan_max_tokens=2048),
+        client=text_client,
+    )
+    text_provider.generate_text(system="s", user="u", purpose="report")
+    assert text_client.chat.completions.last_kwargs["max_tokens"] == 512
 
 
 def test_deepseek_text_generation() -> None:

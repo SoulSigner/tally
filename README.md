@@ -16,7 +16,7 @@
 | P5（第 5 周）评测与加固 | 完成（20/20 标准题，12/12 拦截，P95 见下方实测） |
 | P6（第 6 周）作品集与缓冲 | 完成（审计/截图/录屏/评测面板；真实 Key 与远端 CI 待外部验证） |
 
-后端测试 **688 passed**（含 2 条真实 DeepSeek 用例；默认 pytest 以 marker 排除 llm → 686），覆盖率 **94%**（`pytest --cov=app`）；前端 67 tests + lint + build 通过。
+后端测试 **696 passed**（含 2 条真实 DeepSeek 用例；默认 pytest 以 marker 排除 llm → 694），覆盖率 **94%**（`pytest --cov=app`）；前端 67 tests + lint + build 通过。
 
 
 
@@ -152,9 +152,9 @@ python -m app.scripts.run_eval
 | 合法查询误杀 | 0 |
 | claim 可追溯率 | 100%（126 claims，18 次运行 × 7） |
 | SQL 执行成功率 | 54/54（18 次运行 × 3 条） |
-| P50 端到端延迟 | 535 ms |
-| P90 端到端延迟 | 567 ms |
-| P95 端到端延迟 | 577 ms |
+| P50 端到端延迟 | 523 ms |
+| P90 端到端延迟 | 575 ms |
+| P95 端到端延迟 | 603 ms |
 | LLM 调用次数 | 36（plan_spec 18 / report 18） |
 | fallback 率 | 100%（18/18） |
 
@@ -187,18 +187,18 @@ python -m app.scripts.run_eval --provider deepseek   # 写 eval/report-real.{jso
 | 对抗用例拦截 | 12/12 |
 | 未解释残差 | 0 分 |
 | claim 可追溯率 | 100%（126 claims） |
-| 端到端 P50 / P90 / P95 | **5,814 / 7,671 / 15,786 ms** |
-| token（成功调用计量） | prompt 26,337 / completion 13,700（19 次调用：plan_spec 11 / report 8） |
-| LLM fallback | 11/18 次运行（61.1%）：plan 7、report 11 |
+| 端到端 P50 / P90 / P95 | **7,191 / 12,804 / 13,842 ms** |
+| token（成功调用计量） | prompt 45,319 / completion 25,397（34 次调用：plan_spec 18 / report 16） |
+| LLM fallback | 4/18 次运行（22.2%）：plan 0、report 4（均为空回答） |
 | 成本 | 未配置单价（设置 `DEEPSEEK_PRICE_INPUT_PER_M_CNY` / `..._OUTPUT...` 后回填） |
 
-> 本轮全量 20 题第一次做到 **20/20**：Q02 走「数字重试 → 确定性模板回退」后 run 保持
-> `COMPLETED`，不再进入 `VERIFICATION_FAILED`。但真实模型仍不稳定：18 次完成运行中有
-> 11 次至少一处回退（plan 7 次、report 11 次），P95 **15,786 ms 仍超过 15s 目标**；
-> 该延迟包含真实调用、重试与回退路径，不能与 mock 的 577 ms 混为一谈。
+> 本轮全量 20 题继续 **20/20**；加入错误分类 + 瞬时重试 + PlanSpec 输出预算（2048 tokens）后，
+> plan fallback 从 **7/18 降到 0/18**，总 fallback 从 **11/18 降到 4/18**，P95 从 **15,786 ms
+> 降到 13,842 ms（回到 15s 目标内）**。剩余 4 次回退都是报告阶段空回答，走确定性模板后仍
+> `COMPLETED`；P50 升到 7.2s、completion token 升高，是本轮用更长输出预算换稳定性的代价。
 > 真实结果写 `eval/report-real.{json,md}`，不覆盖 mock 基线；mock 的 36 次调用与
-> 577 ms 不能当作真实模型成绩。详见 `eval/report-real.md` 与
-> [开发文档 §25.31](docs/03-development.md)。
+> 603 ms 不能当作真实模型成绩。详见 `eval/report-real.md` 与
+> [开发文档 §25.37](docs/03-development.md)。
 
 ## 演示录屏（真实运行，22 秒）
 

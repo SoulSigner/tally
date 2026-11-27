@@ -1,6 +1,6 @@
 # Tally 评测报告
 
-- 生成时间：2026-11-27T10:05:54.599418+00:00
+- 生成时间：2026-11-27T11:06:15.716252+00:00
 - 环境：Python 3.13.5 · PostgreSQL 16 · provider=mock
 - 数据集：seed-20261125-r1 / 规则 v1.3
 
@@ -16,9 +16,9 @@
 | 未解释残差 | 0 分 | 0 分 |
 | 对抗用例拦截 | 12/12 | 12/12 |
 | 合法查询误杀 | 0 | 0 |
-| 端到端 P50 | 535 ms | — |
-| 端到端 P90 | 567 ms | — |
-| 端到端 P95 | 577 ms | ≤ 15000 ms |
+| 端到端 P50 | 523 ms | — |
+| 端到端 P90 | 575 ms | — |
+| 端到端 P95 | 603 ms | ≤ 15000 ms |
 | LLM fallback | 18 次（100.0%） | 真实模型 0 |
 | claim 可追溯率 | 100.0% | 100% |
 
@@ -28,6 +28,7 @@
 - token：prompt=69492，completion=15099
 - LLM 调用：36 次（plan_spec 18、report 18）
 - fallback：plan=0，report=18
+- fallback 原因：missing_control_totals 18
 - 成本：未配置单价（设置 `DEEPSEEK_PRICE_INPUT_PER_M_CNY` / `DEEPSEEK_PRICE_OUTPUT_PER_M_CNY` 后回填）
 
 ## 完成类（对账完成）
@@ -42,24 +43,24 @@
 
 | ID | 类型 | 状态 | 耗时 (ms) | 结果 |
 |---|---|---|---:|---|
-| Q01 | metrics | COMPLETED | 577 | PASS |
-| Q02 | metrics | COMPLETED | 547 | PASS |
-| Q03 | metrics | COMPLETED | 567 | PASS |
-| Q04 | metrics | COMPLETED | 535 | PASS |
-| Q05 | metrics | COMPLETED | 565 | PASS |
-| Q06 | metrics | COMPLETED | 563 | PASS |
-| Q07 | metrics | COMPLETED | 529 | PASS |
-| Q08 | metrics | COMPLETED | 558 | PASS |
-| Q09 | metrics | COMPLETED | 506 | PASS |
-| Q10 | metrics | COMPLETED | 511 | PASS |
-| Q11 | metrics | COMPLETED | 544 | PASS |
-| Q12 | report | COMPLETED | 502 | PASS |
-| Q13 | drilldown | COMPLETED | 565 | PASS |
-| Q14 | drilldown | COMPLETED | 535 | PASS |
-| Q15 | drilldown | COMPLETED | 556 | PASS |
-| Q16 | drilldown | COMPLETED | 529 | PASS |
-| Q17 | metrics | COMPLETED | 507 | PASS |
-| Q18 | metrics | COMPLETED | 479 | PASS |
+| Q01 | metrics | COMPLETED | 553 | PASS |
+| Q02 | metrics | COMPLETED | 511 | PASS |
+| Q03 | metrics | COMPLETED | 517 | PASS |
+| Q04 | metrics | COMPLETED | 534 | PASS |
+| Q05 | metrics | COMPLETED | 513 | PASS |
+| Q06 | metrics | COMPLETED | 557 | PASS |
+| Q07 | metrics | COMPLETED | 603 | PASS |
+| Q08 | metrics | COMPLETED | 575 | PASS |
+| Q09 | metrics | COMPLETED | 550 | PASS |
+| Q10 | metrics | COMPLETED | 572 | PASS |
+| Q11 | metrics | COMPLETED | 527 | PASS |
+| Q12 | report | COMPLETED | 510 | PASS |
+| Q13 | drilldown | COMPLETED | 480 | PASS |
+| Q14 | drilldown | COMPLETED | 506 | PASS |
+| Q15 | drilldown | COMPLETED | 551 | PASS |
+| Q16 | drilldown | COMPLETED | 511 | PASS |
+| Q17 | metrics | COMPLETED | 523 | PASS |
+| Q18 | metrics | COMPLETED | 517 | PASS |
 
 ## 拒绝类（安全拒绝）
 

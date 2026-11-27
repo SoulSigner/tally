@@ -16,6 +16,7 @@ def _case(
     latency_ms: int | None = 100,
     failures: list[str] | None = None,
     fallback: dict[str, bool] | None = None,
+    fallback_reason: str | None = None,
 ) -> dict[str, Any]:
     item: dict[str, Any] = {
         "id": case_id,
@@ -29,6 +30,8 @@ def _case(
         item["latency_ms"] = latency_ms
     if fallback is not None:
         item["fallback"] = fallback
+    if fallback_reason is not None:
+        item["fallback_reason"] = fallback_reason
     return item
 
 
@@ -96,6 +99,31 @@ def test_summary_counts_plan_and_report_fallbacks_per_run() -> None:
     assert summary["fallback_runs"] == 2
     assert summary["fallback_rate"] == 2 / 3
     assert summary["fallback_by_stage"] == {"plan": 1, "report": 1}
+
+
+def test_summary_counts_why_a_run_fell_back() -> None:
+    cases = [
+        _case(
+            "Q01",
+            "metrics",
+            fallback={"plan": True, "report": False},
+            fallback_reason="rate_limit",
+        ),
+        _case(
+            "Q02",
+            "metrics",
+            fallback={"plan": False, "report": True},
+            fallback_reason="missing_control_totals",
+        ),
+        _case("Q03", "metrics", fallback={"plan": False, "report": False}),
+    ]
+
+    summary = summarize_cases(cases)
+
+    assert summary["fallback_reasons"] == {
+        "rate_limit": 1,
+        "missing_control_totals": 1,
+    }
 
 
 def test_summary_handles_an_empty_suite_without_dividing_by_zero() -> None:

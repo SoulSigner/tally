@@ -36,6 +36,15 @@ CANONICAL_KEYS: dict[str, str] = {
 DRILLDOWN_DIMENSIONS = ("channel", "region", "category", "segment", "period")
 
 
+def _optional_int(value: object) -> int | None:
+    if value is None:
+        return None
+    try:
+        return int(str(value))
+    except (TypeError, ValueError):
+        return None
+
+
 def fallback_specs(period: str) -> list[QuerySpec]:
     """The minimum query set that downstream deterministic stages require."""
     return [
@@ -68,6 +77,9 @@ class PlanSpecOutcome:
     specs: tuple[QuerySpec, ...] = ()
     used_fallback: bool = False
     llm_error: str | None = None
+    llm_error_kind: str | None = None
+    llm_error_status: int | None = None
+    llm_error_attempts: int | None = None
     usage: LLMUsage | None = None
 
 
@@ -99,14 +111,18 @@ class PlanSpecAgent:
                 purpose="plan_spec",
             )
         except LLMUnavailable as exc:
-            return self._fallback(question=question, period=period, locale=locale, error=exc.code)
+            return self._fallback(
+                question=question, period=period, locale=locale, error=exc
+            )
 
         payload = result.payload
         assert isinstance(payload, PlanWithSpecs)
         try:
             self._validate_plan(payload.plan, period=period)
         except LLMUnavailable as exc:
-            return self._fallback(question=question, period=period, locale=locale, error=exc.code)
+            return self._fallback(
+                question=question, period=period, locale=locale, error=exc
+            )
 
         if payload.plan.clarification_needed:
             # The plan stage stops before any query runs; specs are not needed.
@@ -121,6 +137,9 @@ class PlanSpecAgent:
                 specs=tuple(fallback_specs(period)),
                 used_fallback=True,
                 llm_error=exc.code,
+                llm_error_kind=str(exc.details.get("kind") or "invalid_specs"),
+                llm_error_status=_optional_int(exc.details.get("status")),
+                llm_error_attempts=_optional_int(exc.details.get("attempts")),
                 usage=result.usage,
             )
         return PlanSpecOutcome(plan=payload.plan, specs=specs, usage=result.usage)
@@ -204,11 +223,14 @@ class PlanSpecAgent:
         )
 
     def _fallback(
-        self, *, question: str, period: str, locale: str, error: str | None
+        self, *, question: str, period: str, locale: str, error: LLMUnavailable
     ) -> PlanSpecOutcome:
         return PlanSpecOutcome(
             plan=self.fallback_plan(question=question, period=period, locale=locale),
             specs=tuple(fallback_specs(period)),
             used_fallback=True,
-            llm_error=error,
+            llm_error=error.code,
+            llm_error_kind=str(error.details.get("kind") or "unavailable"),
+            llm_error_status=_optional_int(error.details.get("status")),
+            llm_error_attempts=_optional_int(error.details.get("attempts")),
         )

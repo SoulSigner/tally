@@ -84,6 +84,7 @@ def test_llm_report_with_verified_numbers_is_accepted() -> None:
 def test_generic_llm_text_falls_back_to_the_deterministic_report() -> None:
     outcome = write(MockLLMProvider())
     assert outcome.used_fallback is True
+    assert outcome.llm_error_kind == "missing_control_totals"
     assert "¥8,792,000.00" in outcome.markdown
     assert "残差为 0 分" in outcome.markdown
 
@@ -92,6 +93,7 @@ def test_provider_failure_falls_back() -> None:
     outcome = write(MockLLMProvider(failing_purposes={"report"}))
     assert outcome.used_fallback is True
     assert outcome.llm_error == "LLM_UNAVAILABLE"
+    assert outcome.llm_error_kind == "unavailable"
 
 
 def test_hallucinated_numbers_fall_back_to_the_deterministic_report() -> None:
@@ -101,6 +103,7 @@ def test_hallucinated_numbers_fall_back_to_the_deterministic_report() -> None:
     outcome = write(provider)
 
     assert outcome.used_fallback is True
+    assert outcome.llm_error_kind == "invalid_numbers"
     assert outcome.attempts == 2
     assert "¥999,999.99" in outcome.rejected_numbers
     assert "999,999.99" not in outcome.markdown

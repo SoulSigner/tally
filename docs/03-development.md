@@ -3917,7 +3917,72 @@ ruff check backend → All checks passed
 
 **已知限制**：
 
-- 截图来自本地 mock provider（P95 577 ms），真实模型的 P95 15.8s 不体现在截图里；
+- 截图来自本地 mock provider（P95 603 ms），真实模型的 P95 13.8s 不体现在截图里；
 - 01-login.png 与旧图相同（登录页未变），git 未产生 diff；
 - 评测页仍显示“标准题完成率 20/20”，没有展示 18+2 的拆分（API 已有字段，页面未改）；
 - `playwright-core` 是 `--no-save` 安装，截图脚本仍要求本机 Chrome；未把浏览器测试纳入 CI。
+
+### 25.37 OPT-42 真实模型稳定性：错误分类 + 瞬时重试 + PlanSpec 输出预算（完成，2026-11-27）
+
+**行为**：DeepSeek provider 把异常分类成 `rate_limit`/`timeout`/`connection`/`server`/`auth`/
+`bad_request`/`not_found`/`transport`，对瞬时可重试错误做指数退避；plan/report payload 记录
+`llm_error_kind`、`llm_status`、`llm_attempts`；PlanSpec 单独使用 2048 token 输出预算；
+评测报告增加 `fallback_reasons`，README/docs 回填第二轮真实评测。
+
+**问题证据**（第一轮真实评测 `eval/report-real.json`）：
+
+- 18 次完成运行中 **11 次 fallback（61.1%）**，plan 7 次、report 11 次；
+- Q12–Q18 连续 7 次 `LLM_UNAVAILABLE`，run_events 只有错误码，没有 429/超时/JSON 区分；
+- P95 **15,786 ms** 超过 15s；失败调用没有 token 记录；
+- `DEEPSEEK_MAX_TOKENS=1024` 对 PlanSpec（plan + 若干 spec）可能截断 JSON。
+
+**实现**：
+
+| 位置 | 变更 |
+|---|---|
+| `llm/deepseek.py` | `classify_transport_error()`；`generate_json` 区分 schema 重试与 transport 重试；`generate_text` 同样对瞬时错误退避；失败 details 带 `kind/status/attempts/retryable/error_type`；`_max_tokens(purpose)` |
+| `config.py` | `deepseek_plan_max_tokens=2048`、`llm_transport_retries=2`、`llm_retry_backoff_seconds=1.0`；`.env.example` 同步 |
+| `domain/plan_spec_agent.py` | `PlanSpecOutcome` 增加 `llm_error_kind/status/attempts`；fallback 保留 provider details |
+| `domain/report.py` | `ReportOutcome` 增加同样的字段；空回答/缺控制总额/数字不合法分别标记 `empty_answer`/`missing_control_totals`/`invalid_numbers` |
+| `graph/nodes.py` | plan/report stage payload 与结构化报告写入错误分类 |
+| `scripts/run_eval.py` | case 记录 `fallback_reason`；metrics 增加 `fallback_reasons`；Markdown 输出原因分布 |
+| 测试 | provider 新增 rate limit 重试、401 不重试、重试耗尽 details、invalid_json、预算 2048；PlanSpec/Report 字段；eval 原因聚合；plan stage payload 断言 |
+
+**TDD 证据**：
+
+```text
+RED（改动前）：
+pytest backend/tests/unit/test_llm_provider.py ... test_plan_spec_stage.py -q
+  → 12 failed（分类/重试/details/预算/payload 字段缺失）
+
+GREEN（改动后）：
+  → 46 passed（provider + plan + report + eval metrics），55 passed（含 integration）
+pytest -q --cov=app → 694 passed, 2 deselected (73.00s)；94%（4867 行 / 301 未覆盖）
+ruff check backend → All checks passed
+mypy → Success: no issues found in 43 source files
+```
+
+**真实评测对比**：
+
+| 指标 | 第一轮（OPT-31） | 第二轮（OPT-42） |
+|---|---:|---:|
+| 标准题 | 20/20 | **20/20** |
+| P50 / P90 / P95 | 5,814 / 7,671 / **15,786 ms** | 7,191 / 12,804 / **13,842 ms** |
+| 成功 LLM 调用 | 19（plan_spec 11 / report 8） | 34（plan_spec 18 / report 16） |
+| fallback | 11/18（plan 7、report 11） | **4/18（plan 0、report 4）** |
+| fallback 原因 | 未分类 | `empty_answer` 4 |
+| tokens（成功） | 26,337 / 13,700 | 45,319 / 25,397 |
+
+**结论**：
+
+- PlanSpec 输出预算 + 瞬时重试后，plan fallback 从 7 降到 0；总 fallback 从 61.1% 降到 22.2%；
+- P95 从 15.8s 降到 13.8s，回到 15s 目标内；
+- P50 从 5.8s 升到 7.2s、completion token 从 13.7k 升到 25.4k，是用更长输出预算换稳定性的代价；
+- 剩余 4 次都是 report 阶段空回答，确定性模板兜底后仍 `COMPLETED`；没有硬造“零回退”。
+
+**已知限制**：
+
+- 2048 token 预算会增加真实成本；未配置单价，成本仍无法换算；
+- 空回答（`empty_answer`）目前不重试，只回退模板；下一轮可单独做一次空回答重试；
+- 单次本机运行，P95/fallback 不可外推为服务端 SLA；token 只统计成功调用；
+- 未引入新的 LLM 节点、SSE、外部队列。

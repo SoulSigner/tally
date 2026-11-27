@@ -27,8 +27,8 @@
 
 ```powershell
 ruff check backend        # All checks passed
-pytest -q                 # 686 passed, 2 deselected（默认排除 llm）；含 2 条 llm 共 688
-pytest --cov=app          # 后端覆盖率 94%（4783 行 / 276 未覆盖）
+pytest -q                 # 694 passed, 2 deselected（默认排除 llm）；含 2 条 llm 共 696
+pytest --cov=app          # 后端覆盖率 94%（4867 行 / 301 未覆盖）
 cd frontend; npm run lint          # 0 problems
 cd frontend; npm run test:coverage # 67 passed；覆盖率门槛通过
 cd frontend; npm run build         # tsc --noEmit + vite build 成功
@@ -806,6 +806,39 @@ ruff check backend → All checks passed
 > 截图使用本地 mock provider，不体现真实模型 P95 15.8s；01-login.png 与旧图一致所以没有 diff；
 > 评测页仍显示聚合 20/20，未展示 18+2 拆分。`playwright-core` 为 `--no-save`，截图脚本未进 CI。
 
+### 2.43 迭代验证（OPT-42 真实模型稳定性，2026-11-27）
+
+```text
+pytest backend/tests/unit/test_llm_provider.py ... test_plan_spec_stage.py -q
+  → RED 12 failed → GREEN 55 passed
+pytest -q --cov=app → 694 passed, 2 deselected (73.00s)；94%（4867 行 / 301 未覆盖）
+ruff check backend → All checks passed
+mypy → Success: no issues found in 43 source files
+
+python -m app.scripts.run_eval --provider deepseek
+  → standard=20/20 positive=18/18 refusal=2/2 attacks=12/12
+    p50=7191ms p90=12804ms p95=13842ms residual=0
+  → llm_calls=34（plan_spec 18 / report 16）
+    fallback 4/18（22.2%，plan 0 / report 4，均为 empty_answer）
+    tokens prompt=45,319 / completion=25,397；cost_cny=null
+python -m app.scripts.run_eval
+  → 20/20、12/12、p50=523ms p90=575ms p95=603ms、llm_calls=36
+```
+
+关键断言：
+
+- provider 对 429/超时/连接/5xx 做指数退避重试，401/403/400 不重试；
+- 重试耗尽时 `LLMUnavailable.details` 保留 `kind/status/attempts/retryable`；
+- PlanSpec 使用 `DEEPSEEK_PLAN_MAX_TOKENS=2048`，report 仍用 1024；
+- plan fallback 的 `llm_error_kind/status/attempts` 写入 stage payload；
+- report fallback 区分 `empty_answer`、`missing_control_totals`、`invalid_numbers`；
+- eval metrics 的 `fallback_reasons` 可解释 4 次回退；报告 Markdown 输出原因分布；
+- 对比第一轮：plan fallback 7→0、总 fallback 11/18→4/18、P95 15,786→13,842 ms；
+  P50 5,814→7,191 ms、completion token 13,700→25,397（更长输出预算的代价）。
+
+> 剩余 4 次 report 空回答未重试，直接回退确定性模板；成本未配置单价。单次本机运行，
+> 不可外推为 SLA。
+
 ---
 
 ## 3. Definition of Done 对照
@@ -813,7 +846,7 @@ ruff check backend → All checks passed
 | 项 | 证据 | 状态 |
 |---|---|---|
 | 先写失败测试并确认 RED | 各阶段实现记录（P1 §20、P5 §23、恢复缺陷复现测试） | ✅ |
-| 最小实现转 GREEN | `pytest` 686 passed（默认）；后端覆盖率 94% | ✅ |
+| 最小实现转 GREEN | `pytest` 694 passed（默认）；后端覆盖率 94% | ✅ |
 | 回归测试 | 全量 pytest + 前端测试 | ✅ |
 | `ruff check` | All checks passed | ✅ |
 | 前端构建 | `npm run build` 成功（388.61 kB / gzip 123.71 kB） | ✅ |
@@ -828,8 +861,8 @@ ruff check backend → All checks passed
 
 ## 4. 已知限制（不夸大）
 
-1. **真实 DeepSeek 稳定性有限**：2026-11-27 全量 20/20，但 fallback 11/18（61.1%）、
-   P95 15,786 ms 仍超 15s；成本未配置单价，19 次成功调用的 token 不含失败请求。
+1. **真实 DeepSeek 稳定性有限**：2026-11-27 全量 20/20，fallback 4/18（22.2%，均为报告空回答）、
+   P95 13,842 ms 已回到 15s 目标内；成本未配置单价，34 次成功调用的 token 不含失败请求。
 2. **CI 远端未跑**：`.github/workflows/ci.yml` 已提交，本机无法访问 GitHub Actions；本地等价命令已固化。
 3. **安全表述**：只声称“12/12 对抗用例被 AST Guard 拦截 + 数据库层 RLS/只读角色”，不声称绝对安全；未做正式渗透测试。
 4. **审计 PII 扫描**：报告数字走白名单、PII 列无数据库权限，但未实现输出级 PII 正则扫描（Should-have）。

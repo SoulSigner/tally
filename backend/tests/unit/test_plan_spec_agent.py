@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from app.core.errors import ClarificationNeeded
+from app.core.errors import ClarificationNeeded, LLMUnavailable
 from app.domain.plan import AnalysisPlan, PlanWithSpecs
 from app.domain.plan_spec_agent import PlanSpecAgent
 from app.domain.queryspec import QuerySpec
@@ -79,6 +79,25 @@ def test_plan_spec_agent_uses_one_llm_call() -> None:
     }
     assert len(provider.calls) == 1
     assert provider.calls[0]["purpose"] == "plan_spec"
+
+
+def test_plan_fallback_persists_the_provider_error_details() -> None:
+    class FailingProvider:
+        def generate_json(self, **kwargs: object) -> object:
+            raise LLMUnavailable(
+                "rate limited",
+                details={"kind": "rate_limit", "status": 429, "attempts": 2},
+            )
+
+    outcome = PlanSpecAgent(FailingProvider()).plan(  # type: ignore[arg-type]
+        question=QUESTION, period="2026-10", locale="zh-CN"
+    )
+
+    assert outcome.used_fallback is True
+    assert outcome.llm_error == "LLM_UNAVAILABLE"
+    assert outcome.llm_error_kind == "rate_limit"
+    assert outcome.llm_error_status == 429
+    assert outcome.llm_error_attempts == 2
 
 
 def test_plan_spec_agent_falls_back_when_the_provider_fails() -> None:

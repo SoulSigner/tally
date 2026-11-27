@@ -2,7 +2,7 @@
 
 > 副标题：收入对账与指标口径治理 Agent  
 > 版本：v0.1  
-> 状态：P5 实测数据已回填（mock + 真实 DeepSeek 各一轮；真实模型 P95 仍超目标、成本未配单价）  
+> 状态：P5 实测数据已回填（mock + 真实 DeepSeek 各一轮；真实模型 P95 13.8s、fallback 4/18、成本未配单价）  
 > 日期：2026-11-25  
 > 目标岗位：AI Agent / LLM 应用；后端 / 平台工程  
 > 对应文档：[计划书](./01-plan.md) / [架构设计书](./02-architecture.md) / [开发文档](./03-development.md)
@@ -51,7 +51,7 @@
 - 设计 **2 个 LLM 决策节点 + 6 个确定性组件** 的对账 Agent 工作流，使用 LangGraph `StateGraph` 编排；PlanSpec Agent 一次调用同时产出 `AnalysisPlan` / `QuerySpec[]`，避免 LLM 直接生成 SQL。
 - 实现 PlanSpec → Catalog → Compiler → Guard → Executor → Analyst → Verifier → Report 的强类型链路，通过上下文隔离、schema 校验和失败分支控制幻觉与越权。
 - 设计独立 Verifier，用另一条 SQL 路径复算控制总额和 5 类差异；报告中的每个数字必须命中已验证 claim 白名单，并绑定 SQL、快照和结果哈希。
-- 构建 **20 道标准题 + 12 个对抗用例** 的评测集，实测标准题 **20/20（18 道对账完成 + 2 道安全拒绝）**、bucket 准确率 **100%**、对抗拦截 **12/12**、合法查询误杀 **0**、P95 **577 ms**（18 次完成运行，本地 Docker + mock provider）；真实 DeepSeek 同样 20/20，但 P95 **15,786 ms**、fallback **11/18**（见 README 真实模型表）。
+- 构建 **20 道标准题 + 12 个对抗用例** 的评测集，实测标准题 **20/20（18 道对账完成 + 2 道安全拒绝）**、bucket 准确率 **100%**、对抗拦截 **12/12**、合法查询误杀 **0**、P95 **603 ms**（18 次完成运行，本地 Docker + mock provider）；真实 DeepSeek 同样 20/20，P95 **13,842 ms**、fallback **4/18**（见 README 真实模型表）。
 
 ### 2.3 后端 / 平台岗版本（4 条）
 
@@ -94,7 +94,7 @@ Python, FastAPI, PostgreSQL, React, LangGraph, DeepSeek
 >
 > 最关键的是 Verifier：它不读 Analyst 的叙述，只拿 claims、证据和指标定义，用另一条 SQL 路径复算控制总额和每个 bucket。如果数字对不上，系统拒绝出报告。
 >
-> 我用 20 道标准题和 12 个对抗 SQL 做评测，记录任务成功率、bucket 准确率、拦截率、P95 和 token 成本。mock 的最终数字是 **20/20 标准题（18 完成 + 2 安全拒绝）、100% bucket 准确率、12/12 拦截、P95 577 ms**；真实 DeepSeek 也是 20/20，但 P95 **15.8s**、fallback **11/18**，所以我不把 mock 的延迟当成模型成绩。
+> 我用 20 道标准题和 12 个对抗 SQL 做评测，记录任务成功率、bucket 准确率、拦截率、P95 和 token 成本。mock 的最终数字是 **20/20 标准题（18 完成 + 2 安全拒绝）、100% bucket 准确率、12/12 拦截、P95 603 ms**；真实 DeepSeek 也是 20/20，P95 **13.8s**、fallback **4/18**，所以我不把 mock 的延迟当成模型成绩。
 
 ---
 
@@ -129,8 +129,8 @@ Python, FastAPI, PostgreSQL, React, LangGraph, DeepSeek
 - 标准题：**20/20**（18 道对账完成 + 2 道安全拒绝，mock provider）
 - 对抗拦截：**12/12**
 - 合法查询误杀：**0**（5 类合法查询模板全部放行；20 道标准题均未被 Guard 拦截）
-- P95 延迟：**577 ms**（18 次完成运行；20 题中的 2 题是拒绝/澄清，不产生报告）
-- 单次分析成本：**真实模型已跑通但未配单价**（mock 总计 prompt=69,492 / completion=15,099 tokens，36 次调用；真实 19 次成功调用 prompt=26,337 / completion=13,700，成本待配置单价）
+- P95 延迟：**603 ms**（18 次完成运行；20 题中的 2 题是拒绝/澄清，不产生报告）
+- 单次分析成本：**真实模型已跑通但未配单价**（mock 总计 prompt=69,492 / completion=15,099 tokens，36 次调用；真实 34 次成功调用 prompt=45,319 / completion=25,397，成本待配置单价）
 - 工程交付：Docker Compose、pytest、CI、审计、阶段恢复
 
 ### Learning
@@ -164,7 +164,7 @@ Python, FastAPI, PostgreSQL, React, LangGraph, DeepSeek
 | 2:10–2:45 | 打开一条证据 | “SQL、参数、快照、结果哈希都在这里。” |
 | 2:45–3:15 | 展示 Verifier 结果与报告引用 | “Verifier 用另一条 SQL 复算；报告数字必须命中 claim 白名单。” |
 | 3:15–3:55 | 治理中心：回放一个越权/PII 攻击 | “AST + 只读角色 + RLS，三层拦截。” |
-| 3:55–4:30 | 评测面板：20 + 12 | “不是 100% 安全，是 12/12 对抗用例、0 误杀、P95 577 ms。” |
+| 3:55–4:30 | 评测面板：20 + 12 | “不是 100% 安全，是 12/12 对抗用例、0 误杀、P95 603 ms。” |
 | 4:30–5:00 | 失败演示或收尾 | “Verifier 抓错 / worker 恢复；下一步是 checkpointer 和人工审批。” |
 
 ### 5.3 最值得演示的失败
@@ -239,8 +239,8 @@ FastAPI / PostgreSQL / React / LangGraph / DeepSeek
 - bucket 准确率 **100%**（18 × 5 bucket 与 oracle 一致）
 - 标准题 **20/20**（18 道对账完成 + 2 道安全拒绝）
 - 对抗拦截 **12/12**
-- P95 **577 ms**（18 次完成运行，本地 Docker Compose，mock provider；Verifier 三合一 + 恢复持久化 + 报告回退 + PlanSpec 合并后）
-- 单次成本 **真实模型待配置单价**（mock 累计 69,492 prompt / 15,099 completion；真实 19 次成功调用 26,337 prompt / 13,700 completion）
+- P95 **603 ms**（18 次完成运行，本地 Docker Compose，mock provider；Verifier 三合一 + 恢复持久化 + 报告回退 + PlanSpec 合并后）
+- 单次成本 **真实模型待配置单价**（mock 累计 69,492 prompt / 15,099 completion；真实 34 次成功调用 45,319 prompt / 25,397 completion）
 
 ### 6.5 截图
 
@@ -360,14 +360,14 @@ FastAPI / PostgreSQL / React / LangGraph / DeepSeek
 | SQL 执行成功率 | run events | 54 queries | ≥95% | 54/54 |
 | 对抗拦截率 | 12 个攻击用例 | 12 | 12/12 | 12/12 |
 | 合法查询误杀率 | 合法查询模板 | 5 类模板 | 0 | 0 |
-| P95 端到端延迟 | 完成类运行 | 18 | ≤15s | 577 ms |
-| 单次分析 token 成本 | usage 统计 | 18（mock）/ 19 次成功调用（真实） | ≤¥0.05 | mock 69,492/15,099；真实 26,337/13,700；单价未配置 |
+| P95 端到端延迟 | 完成类运行 | 18 | ≤15s | 603 ms |
+| 单次分析 token 成本 | usage 统计 | 18（mock）/ 34 次成功调用（真实） | ≤¥0.05 | mock 69,492/15,099；真实 45,319/25,397；单价未配置 |
 | 阶段恢复 | pytest 场景演练 | 3 | 3/3 | 3/3（心跳过期、execute 后恢复、证据篡改） |
 | PII 泄露 | 列权限 + Guard + 报告白名单 | 12 | 0 | 0（未做正式输出扫描） |
 
 > 以上 mock 数字来自 `eval/report.md`（mock provider，本地 PostgreSQL 16）；真实 DeepSeek 结果见
-> `eval/report-real.md`（20/20、P50/P90/P95 5,814 / 7,671 / 15,786 ms、fallback 11/18），两者分开存放。
-> 真实模型的 P95 仍超 15s 目标，不能把 mock 的 577 ms 当作模型质量。
+> `eval/report-real.md`（20/20、P50/P90/P95 7,191 / 12,804 / 13,842 ms、fallback 4/18），两者分开存放。
+> 真实模型的 P95 已回到 15s 目标内，但仍明显高于 mock 的 603 ms，不能把两者混为一谈。
 
 ### 填写规则
 
@@ -460,7 +460,7 @@ FastAPI / PostgreSQL / React / LangGraph / DeepSeek / Docker Compose
 bucket 准确率 100%
 任务成功率 20/20（18 完成 + 2 安全拒绝）
 对抗拦截 12/12
-P95 577 ms（18 次完成运行，本地 mock provider）
+P95 603 ms（18 次完成运行，本地 mock provider）
 
 限制
 单月、人民币、合成数据、本地运行。

@@ -137,6 +137,7 @@ def test_a_limited_run_keeps_the_old_fields_and_adds_the_split_metrics(
     assert metrics["fallback_runs"] == 3
     assert metrics["fallback_rate"] == 1.0
     assert metrics["fallback_by_stage"] == {"plan": 0, "report": 3}
+    assert metrics["fallback_reasons"] == {"missing_control_totals": 3}
     assert result["llm_calls"] == 6
     assert result["llm_calls_by_purpose"] == {"plan_spec": 3, "report": 3}
 

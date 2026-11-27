@@ -47,12 +47,17 @@ class Settings(BaseSettings):
     deepseek_base_url: str = "https://api.deepseek.com"
     deepseek_model: str = "deepseek-chat"
     deepseek_max_tokens: int = Field(default=1024, ge=64, le=8192)
+    # PlanSpec emits a plan plus several QuerySpec objects; 1024 was truncating
+    # some responses, so it gets its own (larger) budget.
+    deepseek_plan_max_tokens: int = Field(default=2048, ge=64, le=8192)
     # 单价用于评测成本回填；保持 0 表示未配置，评测报告不会编造金额。
     deepseek_price_input_per_m_cny: float = Field(default=0.0, ge=0)
     deepseek_price_output_per_m_cny: float = Field(default=0.0, ge=0)
     llm_provider: str = "mock"
     llm_timeout_seconds: int = Field(default=30, ge=1, le=120)
     llm_max_retries: int = Field(default=1, ge=0, le=3)
+    llm_transport_retries: int = Field(default=2, ge=0, le=5)
+    llm_retry_backoff_seconds: float = Field(default=1.0, gt=0, le=30)
 
     query_timeout_ms: int = Field(default=5000, ge=100, le=60000)
     max_queries_per_run: int = Field(default=10, ge=1, le=100)

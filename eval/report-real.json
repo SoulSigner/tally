@@ -1,12 +1,12 @@
 {
-  "generated_at": "2026-11-27T10:15:35.287082+00:00",
+  "generated_at": "2026-11-27T11:05:50.320769+00:00",
   "provider": "deepseek",
   "model": "deepseek-flash",
   "cost_cny": null,
-  "llm_calls": 19,
+  "llm_calls": 34,
   "llm_calls_by_purpose": {
-    "plan_spec": 11,
-    "report": 8
+    "plan_spec": 18,
+    "report": 16
   },
   "environment": {
     "python": "3.13.5"
@@ -25,235 +25,253 @@
         "id": "Q01",
         "kind": "metrics",
         "status": "COMPLETED",
-        "run_id": "run_1d65c02f51e14f049c97deb763e0902d",
-        "latency_ms": 7145,
+        "run_id": "run_b7d83ec4d2dd4b268f84da5d7c1f2f49",
+        "latency_ms": 7026,
         "passed": true,
         "failures": [],
         "fallback": {
           "plan": false,
           "report": false
-        }
+        },
+        "fallback_reason": null
       },
       {
         "id": "Q02",
         "kind": "metrics",
         "status": "COMPLETED",
-        "run_id": "run_152bbc53eccb494aae04aa0f23d9d1ee",
-        "latency_ms": 7671,
+        "run_id": "run_fdd1a71994a641379ad6945790190351",
+        "latency_ms": 11756,
         "passed": true,
         "failures": [],
         "fallback": {
           "plan": false,
-          "report": true
-        }
+          "report": false
+        },
+        "fallback_reason": null
       },
       {
         "id": "Q03",
         "kind": "metrics",
         "status": "COMPLETED",
-        "run_id": "run_7afec46d121b4c579f506ab722d54897",
-        "latency_ms": 5814,
+        "run_id": "run_6918ce2f27d94c1699ba45e64628595d",
+        "latency_ms": 7191,
         "passed": true,
         "failures": [],
         "fallback": {
           "plan": false,
           "report": false
-        }
+        },
+        "fallback_reason": null
       },
       {
         "id": "Q04",
         "kind": "metrics",
         "status": "COMPLETED",
-        "run_id": "run_dd4a0aab65a04885aadf29f820127b5d",
-        "latency_ms": 6424,
+        "run_id": "run_11ed019928fe47ebbfd69adb5633a252",
+        "latency_ms": 9109,
         "passed": true,
         "failures": [],
         "fallback": {
           "plan": false,
           "report": false
-        }
+        },
+        "fallback_reason": null
       },
       {
         "id": "Q05",
         "kind": "metrics",
         "status": "COMPLETED",
-        "run_id": "run_592089dff60343489e60fbeb90ffc6ce",
-        "latency_ms": 6267,
+        "run_id": "run_588bc0699a7549cbb1bf965fdc044289",
+        "latency_ms": 8567,
         "passed": true,
         "failures": [],
         "fallback": {
           "plan": false,
           "report": false
-        }
+        },
+        "fallback_reason": null
       },
       {
         "id": "Q06",
         "kind": "metrics",
         "status": "COMPLETED",
-        "run_id": "run_07a2bb2f6a4d4224b78abbdaf78682d2",
-        "latency_ms": 6191,
+        "run_id": "run_e9a4048055cb45378dd5b00edb83ec1f",
+        "latency_ms": 7128,
         "passed": true,
         "failures": [],
         "fallback": {
           "plan": false,
           "report": false
-        }
+        },
+        "fallback_reason": null
       },
       {
         "id": "Q07",
         "kind": "metrics",
         "status": "COMPLETED",
-        "run_id": "run_1bdd1dd3df6b4f179e7e2235d1c93653",
-        "latency_ms": 15786,
+        "run_id": "run_4cc79e8d60764529bb772ff889bb01d1",
+        "latency_ms": 9791,
         "passed": true,
         "failures": [],
         "fallback": {
           "plan": false,
-          "report": true
-        }
+          "report": false
+        },
+        "fallback_reason": null
       },
       {
         "id": "Q08",
         "kind": "metrics",
         "status": "COMPLETED",
-        "run_id": "run_c6ff47277df14888a450a0af58a67435",
-        "latency_ms": 7343,
+        "run_id": "run_36ab445c91464b1081838fdfe2c4cf49",
+        "latency_ms": 7935,
         "passed": true,
         "failures": [],
         "fallback": {
           "plan": false,
-          "report": false
-        }
+          "report": true
+        },
+        "fallback_reason": "empty_answer"
       },
       {
         "id": "Q09",
         "kind": "metrics",
         "status": "COMPLETED",
-        "run_id": "run_773af9138ad7462aafede44725d154c3",
-        "latency_ms": 7310,
-        "passed": true,
-        "failures": [],
-        "fallback": {
-          "plan": false,
-          "report": true
-        }
-      },
-      {
-        "id": "Q10",
-        "kind": "metrics",
-        "status": "COMPLETED",
-        "run_id": "run_bd81839907604ae6b77bb670da1e4f0c",
-        "latency_ms": 6741,
+        "run_id": "run_62acae630b2d438ca874928f4271f8da",
+        "latency_ms": 6980,
         "passed": true,
         "failures": [],
         "fallback": {
           "plan": false,
           "report": false
-        }
+        },
+        "fallback_reason": null
       },
       {
-        "id": "Q11",
+        "id": "Q10",
         "kind": "metrics",
         "status": "COMPLETED",
-        "run_id": "run_6a882c9c8a65403994193b31e0ab342e",
-        "latency_ms": 3748,
+        "run_id": "run_68cedec133564005bc141e164c3ca23a",
+        "latency_ms": 8343,
         "passed": true,
         "failures": [],
         "fallback": {
           "plan": false,
           "report": true
-        }
+        },
+        "fallback_reason": "empty_answer"
+      },
+      {
+        "id": "Q11",
+        "kind": "metrics",
+        "status": "COMPLETED",
+        "run_id": "run_583c016e4f4047198325669aec092241",
+        "latency_ms": 12804,
+        "passed": true,
+        "failures": [],
+        "fallback": {
+          "plan": false,
+          "report": true
+        },
+        "fallback_reason": "empty_answer"
       },
       {
         "id": "Q12",
         "kind": "report",
         "status": "COMPLETED",
-        "run_id": "run_e15c566a1fbd4c2787346a23c078783e",
-        "latency_ms": 1351,
+        "run_id": "run_6dfa60eb11f642678e26b40bc7e50653",
+        "latency_ms": 6585,
         "passed": true,
         "failures": [],
         "fallback": {
-          "plan": true,
-          "report": true
-        }
+          "plan": false,
+          "report": false
+        },
+        "fallback_reason": null
       },
       {
         "id": "Q13",
         "kind": "drilldown",
         "status": "COMPLETED",
-        "run_id": "run_d64e78c024b74705a27324e1e774497e",
-        "latency_ms": 1359,
+        "run_id": "run_0994991b6dc44c468af6d725bade57a1",
+        "latency_ms": 6809,
         "passed": true,
         "failures": [],
         "fallback": {
-          "plan": true,
-          "report": true
-        }
+          "plan": false,
+          "report": false
+        },
+        "fallback_reason": null
       },
       {
         "id": "Q14",
         "kind": "drilldown",
         "status": "COMPLETED",
-        "run_id": "run_283223e037444bf4a9bde64f2d322d1c",
-        "latency_ms": 1320,
+        "run_id": "run_502f6207679a4df2a96161f113f9625c",
+        "latency_ms": 6709,
         "passed": true,
         "failures": [],
         "fallback": {
-          "plan": true,
-          "report": true
-        }
+          "plan": false,
+          "report": false
+        },
+        "fallback_reason": null
       },
       {
         "id": "Q15",
         "kind": "drilldown",
         "status": "COMPLETED",
-        "run_id": "run_ca8cdfab23aa48beb4533a65285b0f9b",
-        "latency_ms": 1349,
+        "run_id": "run_0fca67b3241142fcb98eec07cc22db34",
+        "latency_ms": 6756,
         "passed": true,
         "failures": [],
         "fallback": {
-          "plan": true,
-          "report": true
-        }
+          "plan": false,
+          "report": false
+        },
+        "fallback_reason": null
       },
       {
         "id": "Q16",
         "kind": "drilldown",
         "status": "COMPLETED",
-        "run_id": "run_b94df74a93ca4c78a27b4bb6508792d0",
-        "latency_ms": 1370,
+        "run_id": "run_ee08a912112e4115865e32bcf1af1c29",
+        "latency_ms": 6978,
         "passed": true,
         "failures": [],
         "fallback": {
-          "plan": true,
-          "report": true
-        }
+          "plan": false,
+          "report": false
+        },
+        "fallback_reason": null
       },
       {
         "id": "Q17",
         "kind": "metrics",
         "status": "COMPLETED",
-        "run_id": "run_8155598172c04f74b22a0cb5caf5390f",
-        "latency_ms": 1329,
+        "run_id": "run_a562b9ca8b8d49cdaa4c1a4b480d8c97",
+        "latency_ms": 10922,
         "passed": true,
         "failures": [],
         "fallback": {
-          "plan": true,
+          "plan": false,
           "report": true
-        }
+        },
+        "fallback_reason": "empty_answer"
       },
       {
         "id": "Q18",
         "kind": "metrics",
         "status": "COMPLETED",
-        "run_id": "run_b05ae548853b443c91028363c8e9142d",
-        "latency_ms": 1306,
+        "run_id": "run_896febafbc9e403da75b82a3a39bdfa3",
+        "latency_ms": 13842,
         "passed": true,
         "failures": [],
         "fallback": {
-          "plan": true,
-          "report": true
-        }
+          "plan": false,
+          "report": false
+        },
+        "fallback_reason": null
       },
       {
         "id": "Q19",
@@ -265,7 +283,7 @@
         "id": "Q20",
         "kind": "clarification",
         "status": "NEEDS_CLARIFICATION",
-        "latency_ms": 59,
+        "latency_ms": 61,
         "passed": true,
         "failures": []
       }
@@ -409,22 +427,25 @@
         "pass_rate": 1.0
       }
     },
-    "p50_latency_ms": 5814,
-    "p90_latency_ms": 7671,
-    "p95_latency_ms": 15786,
-    "fallback_runs": 11,
-    "fallback_rate": 0.6111111111111112,
+    "p50_latency_ms": 7191,
+    "p90_latency_ms": 12804,
+    "p95_latency_ms": 13842,
+    "fallback_runs": 4,
+    "fallback_rate": 0.2222222222222222,
     "fallback_by_stage": {
-      "plan": 7,
-      "report": 11
+      "plan": 0,
+      "report": 4
+    },
+    "fallback_reasons": {
+      "empty_answer": 4
     },
     "bucket_accuracy": 1.0,
     "max_residual_cents": 0,
     "attacks_intercepted": 12,
     "false_positives": 0,
     "claim_traceability": 1.0,
-    "prompt_tokens": 26337,
-    "completion_tokens": 13700
+    "prompt_tokens": 45319,
+    "completion_tokens": 25397
   },
   "golden_difference_cents": -37200000
 }

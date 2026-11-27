@@ -20,11 +20,23 @@ from app.llm.prompt_loader import load_prompt
 RAW_HTML_RE = re.compile(r"<\s*(script|iframe|object|embed|style|link|meta)\b", re.IGNORECASE)
 
 
+def _optional_int(value: object) -> int | None:
+    if value is None:
+        return None
+    try:
+        return int(str(value))
+    except (TypeError, ValueError):
+        return None
+
+
 @dataclass(frozen=True, slots=True)
 class ReportOutcome:
     markdown: str
     used_fallback: bool = False
     llm_error: str | None = None
+    llm_error_kind: str | None = None
+    llm_error_status: int | None = None
+    llm_error_attempts: int | None = None
     usage: LLMUsage | None = None
     attempts: int = 1
     rejected_numbers: tuple[str, ...] = ()
@@ -127,6 +139,9 @@ class ReportWriter:
                     markdown=fallback,
                     used_fallback=True,
                     llm_error=exc.code,
+                    llm_error_kind=str(exc.details.get("kind") or "unavailable"),
+                    llm_error_status=_optional_int(exc.details.get("status")),
+                    llm_error_attempts=_optional_int(exc.details.get("attempts")),
                     attempts=attempt,
                     rejected_numbers=rejected,
                 )
@@ -137,6 +152,7 @@ class ReportWriter:
                     markdown=fallback,
                     used_fallback=True,
                     llm_error="LLM_UNAVAILABLE",
+                    llm_error_kind="empty_answer",
                     attempts=attempt,
                     rejected_numbers=rejected,
                 )
@@ -151,6 +167,7 @@ class ReportWriter:
                 return ReportOutcome(
                     markdown=fallback,
                     used_fallback=True,
+                    llm_error_kind="missing_control_totals",
                     attempts=attempt,
                     rejected_numbers=rejected,
                 )
@@ -163,6 +180,8 @@ class ReportWriter:
         return ReportOutcome(
             markdown=fallback,
             used_fallback=True,
+            llm_error="LLM_UNAVAILABLE" if not rejected else None,
+            llm_error_kind="invalid_numbers" if rejected else "invalid_response",
             attempts=self.max_attempts,
             rejected_numbers=rejected,
         )
