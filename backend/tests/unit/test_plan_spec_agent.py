@@ -190,19 +190,54 @@ def test_plan_spec_agent_normalizes_unsupported_drilldown_dimensions() -> None:
     assert drill.group_by == ["channel"]
 
 
-def test_plan_spec_agent_rejects_duplicate_canonical_keys() -> None:
-    duplicated = [
-        spec("a", "control_totals"),
-        spec("b", "control_totals"),
-        spec("bridge", "difference_bridge"),
-    ]
-    provider = provider_with(specs=duplicated)
+def test_plan_spec_agent_keeps_the_first_of_duplicate_drilldowns() -> None:
+    # A real DeepSeek response asked for both channel and category drilldowns;
+    # both normalize to `drill_channel`, so the deterministic rule is first-wins
+    # instead of failing the whole run.
+    provider = provider_with(
+        specs=[
+            *core_specs(),
+            spec("drill_channel", "drilldown", group_by=["channel"]),
+            spec("drill_category", "drilldown", group_by=["category"]),
+            QuerySpec(
+                query_key="samples_timing",
+                intent="samples",
+                period="2026-10",
+                filters={"bucket": "timing"},
+                expected_grain="one_row",
+            ),
+        ]
+    )
 
     outcome = PlanSpecAgent(provider).plan(
         question=QUESTION, period="2026-10", locale="zh-CN"
     )
 
-    assert outcome.used_fallback is True
+    assert outcome.used_fallback is False
+    assert [item.query_key for item in outcome.specs] == [
+        "control_totals",
+        "bridge",
+        "drill_channel",
+        "samples_timing",
+    ]
+    drill = next(item for item in outcome.specs if item.intent == "drilldown")
+    assert drill.group_by == ["channel"]
+
+
+def test_plan_spec_agent_dedupes_repeated_core_queries() -> None:
+    provider = provider_with(
+        specs=[
+            spec("control_totals", "control_totals"),
+            spec("control_totals_again", "control_totals"),
+            spec("bridge", "difference_bridge"),
+        ]
+    )
+
+    outcome = PlanSpecAgent(provider).plan(
+        question=QUESTION, period="2026-10", locale="zh-CN"
+    )
+
+    assert outcome.used_fallback is False
     assert [item.query_key for item in outcome.specs] == [
         "control_totals",
         "bridge",

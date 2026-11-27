@@ -24,6 +24,7 @@
 - `intent` 只能是 control_totals / difference_bridge / drilldown / samples；
 - 必须包含一条 `control_totals` 和一条 `difference_bridge`；
 - 最多 5 条 QuerySpec；`query_key` 使用小写蛇形命名且唯一；
+- 每个 intent 最多一条；**最多一条 drilldown**（多个维度会被保留第一条）；
 - 严格按 intent 约束字段形状：
   - control_totals：`group_by` 必须为空数组，`filters` 必须为空对象；
   - difference_bridge：`group_by` 必须为空数组，`filters` 必须为空对象；

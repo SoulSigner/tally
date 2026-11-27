@@ -126,21 +126,30 @@ class PlanSpecAgent:
         return PlanSpecOutcome(plan=payload.plan, specs=specs, usage=result.usage)
 
     def validate_specs(self, specs: list[QuerySpec], *, period: str) -> list[QuerySpec]:
-        """Normalize keys/dimensions and enforce the QuerySpec contract."""
+        """Normalize keys/dimensions, drop redundant specs, enforce the contract.
+
+        Multiple drilldowns all normalize to `drill_channel`; downstream stages
+        consume exactly one, so the first one wins deterministically instead of
+        failing the whole run.
+        """
         if not specs:
             raise LLMUnavailable("plan spec agent returned no queries")
-        if len(specs) > self.max_queries:
+        normalized: list[QuerySpec] = []
+        seen: set[str] = set()
+        for raw in specs:
+            candidate = self._normalize(raw)
+            if candidate.query_key in seen:
+                continue
+            seen.add(candidate.query_key)
+            normalized.append(candidate)
+        if len(normalized) > self.max_queries:
             raise LLMUnavailable("plan spec agent returned too many queries")
-        normalized = [self._normalize(spec) for spec in specs]
-        keys = [spec.query_key for spec in normalized]
-        if len(keys) != len(set(keys)):
-            raise LLMUnavailable("plan spec agent returned duplicate query keys")
         intents = {spec.intent for spec in normalized}
         if not set(REQUIRED_INTENTS) <= intents:
             raise LLMUnavailable("plan spec agent dropped a required query")
         if any(spec.period != period for spec in normalized):
             raise LLMUnavailable("plan spec agent changed the period")
-        if "drill_channel" not in keys and len(normalized) < self.max_queries:
+        if "drill_channel" not in seen and len(normalized) < self.max_queries:
             normalized.append(
                 QuerySpec(
                     query_key="drill_channel",

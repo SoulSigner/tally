@@ -1,4 +1,4 @@
-﻿# Tally 验收与验证报告
+# Tally 验收与验证报告
 
 > 版本：v1.0  
 > 日期：2026-11-26  
@@ -27,8 +27,8 @@
 
 ```powershell
 ruff check backend        # All checks passed
-pytest -q                 # 609 passed（默认排除 llm）；含 2 条 llm 共 611
-pytest --cov=app          # 后端覆盖率 92%（3865/4188 行）
+pytest -q                 # 610 passed（默认排除 llm）；含 2 条 llm 共 612
+pytest --cov=app          # 后端覆盖率 92%（3869/4192 行）
 cd frontend; npm test     # 59 passed
 cd frontend; npm run build# tsc --noEmit + vite build 成功
 ```
@@ -51,7 +51,7 @@ globex-demo: gross=38020346 recognized=37871885 difference=-148461 residual=0
 ### 2.3 评测（`eval/report.md` / `report.json`）
 
 ```text
-standard=20/20  attacks=12/12  p95=584ms  residual=0
+standard=20/20  attacks=12/12  p95=576ms  residual=0
 bucket 准确率=100%  claim 可追溯=100%(140)  SQL 成功=60/60  误杀=0
 provider=mock（真实 DeepSeek 成本未实测）
 ```
@@ -521,10 +521,11 @@ ruff / mypy                                            → 通过
 
 ```text
 pytest backend/tests/integration/test_plan_spec_stage.py -q → 2 passed
-pytest backend/tests/unit/test_plan_spec_agent.py test_llm_provider.py test_prompt_loader.py -q → 28 passed
-pytest -q                                              → 609 passed, 2 deselected (52.97s)
-pytest --cov=app                                       → 92%（3865/4188 行）
-python -m app.scripts.run_eval                         → 20/20、12/12、p95=584ms、residual=0
+pytest backend/tests/unit/test_plan_spec_agent.py -q → 14 passed
+pytest -m llm -q（LLM_PROVIDER=deepseek）→ 2 passed (9.89s)
+pytest -q                                              → 610 passed, 2 deselected (55.75s)
+pytest --cov=app                                       → 92%（3869/4192 行）
+python -m app.scripts.run_eval                         → 20/20、12/12、p95=576ms、residual=0
 llm_calls=36（plan_spec 18 / report 18；合并前 54）
 ruff / mypy                                            → 通过
 ```
@@ -534,10 +535,13 @@ ruff / mypy                                            → 通过
 - `plan` 阶段事件携带完整 `query_specs`，`query_plan` payload 与其一致；
 - 每次 run 只发生 `plan_spec` + `report` 两次 LLM 调用（`provider.calls` 精确断言）；
 - plan 后崩溃（ground 失败）→ 恢复从 `plan` payload 取 specs，不重新调用 `plan()`，region 证据仍为 `r-*`；
+- 真实 DeepSeek 会返回 **两条 drilldown**（channel + category）：归一化后按 canonical key 去重、first-wins，
+  不再整单回退；PlanSpec 与 Report 两条真实 smoke 均通过；
 - 澄清用例：PlanSpec 返回 `clarification_needed=true` 且 specs 为空，run 进入 `NEEDS_CLARIFICATION`；
 - 架构不变量已更新：`agent.md` 由 3 个 LLM 节点改为 2 个（PlanSpec、Report）。
 
-> 真实 DeepSeek 未重跑；mock 调用数 54 → 36，真实 P95 预期少一次 LLM 往返，但未实测。
+> 全量 20 题真实 DeepSeek 评测未重跑（本次只跑 2 条真实 smoke）；mock 调用数 54 → 36，
+> 真实 P95 预期少一次 LLM 往返，但未实测。
 
 ---
 
@@ -546,7 +550,7 @@ ruff / mypy                                            → 通过
 | 项 | 证据 | 状态 |
 |---|---|---|
 | 先写失败测试并确认 RED | 各阶段实现记录（P1 §20、P5 §23、恢复缺陷复现测试） | ✅ |
-| 最小实现转 GREEN | `pytest` 609 passed（默认）；后端覆盖率 92% | ✅ |
+| 最小实现转 GREEN | `pytest` 610 passed（默认）；后端覆盖率 92% | ✅ |
 | 回归测试 | 全量 pytest + 前端测试 | ✅ |
 | `ruff check` | All checks passed | ✅ |
 | 前端构建 | `npm run build` 成功 | ✅ |

@@ -1,4 +1,4 @@
-﻿# Tally 开发文档
+# Tally 开发文档
 
 > 副标题：收入对账与指标口径治理 Agent  
 > 版本：v0.1  
@@ -3347,7 +3347,7 @@ ruff / mypy → 通过
 | 位置 | 变更 |
 |---|---|
 | `domain/plan.py` | 新增 `PlanWithSpecs`（`plan` + `specs`），删除旧的 `QuerySpecList` |
-| `domain/plan_spec_agent.py` | 新组件：一次 `generate_json(purpose="plan_spec")`；plan/spec 校验；plan 有效但 specs 无效时只回退 specs；`validate_specs` 供 `query_plan` 复用；删除 `planner.py` / `queryspec_agent.py` |
+| `domain/plan_spec_agent.py` | 新组件：一次 `generate_json(purpose="plan_spec")`；plan/spec 校验；plan 有效但 specs 无效时只回退 specs；`validate_specs` 归一化后按 canonical key **去重（first-wins）**，供 `query_plan` 复用；删除 `planner.py` / `queryspec_agent.py` |
 | `llm/prompts/plan_spec.md` | 合并 planner + queryspec 约束；删除旧 prompt 文件 |
 | `graph/nodes.py` | `plan` 持久化 `plan` + `query_specs`；`query_plan` 只做确定性校验；`plan_meta` 记 `spec_count` |
 | `graph/workflow.py` | 恢复时优先 `query_plan` payload，其次 `plan` payload |
@@ -3358,21 +3358,23 @@ ruff / mypy → 通过
 
 - 新增 `tests/integration/test_plan_spec_stage.py`：`plan` 事件携带 specs，`query_plan` 复用同一份；
 - `tests/integration/test_resume_specs.py` 新增「plan 后崩溃 → 从 plan payload 恢复 region specs」，并验证恢复时不再调用 `plan()`；
-- `tests/unit/test_plan_spec_agent.py`：单次调用、fallback、澄清、key/维度归一化、重复 key/period 变更拒绝；
-- `tests/llm/test_live_deepseek.py`：Planner + QuerySpec 两条合并为一条 PlanSpec 真实用例。
+- `tests/unit/test_plan_spec_agent.py`：单次调用、fallback、澄清、key/维度归一化、重复 drilldown 去重（first-wins）、period 变更拒绝；
+- `tests/llm/test_live_deepseek.py`：Planner + QuerySpec 两条合并为一条 PlanSpec 真实用例；真实模型会返回
+  channel + category 两条 drilldown，去重后第一条生效。
 
 **实测**：
 
 ```text
-pytest -q → 609 passed, 2 deselected (52.97s)
-run_eval → 20/20、12/12、P95 584 ms、residual 0
+pytest -q → 610 passed, 2 deselected (55.75s)
+pytest -m llm -q（LLM_PROVIDER=deepseek）→ 2 passed (9.89s)
+run_eval → 20/20、12/12、P95 576 ms、residual 0
 llm_calls=36（plan_spec 18 / report 18；合并前 54）
 ruff / mypy → 通过
 ```
 
 **已知限制**：
 
-- 合并后单次输出更大（plan + specs），schema 校验失败会整体回退；真实模型需配置 Key 后重测成功率与 P95；
+- 合并后单次输出更大（plan + specs），schema 校验失败会整体回退；真实模型已跑 2 条 smoke，但全量 20 题未重测；
 - 旧 run 的 `plan` payload 不含 specs（OPT-22 的 `query_plan` payload 有），恢复仍兼容；
 - `query_plan` 保留为独立阶段（UI/事件/恢复不变），只是不再调用 LLM；
 - 真实 P95 预期减少约一次调用，但未实测，不把 mock 数字当真实成绩。

@@ -322,7 +322,7 @@ OPT-01 心跳续期
 | 容器 | 仅 API healthcheck | **api + worker 均 healthy**，JSON 日志、worker drain 实测 |
 | 提交 | `6c1066a` | 本轮 26 个 commit（`52a78f1` → `0ca9099`） |
 
-> 第二轮 OPT-21/22/23/24/25 后：mock P95 **584 ms**、后端 **609 passed**（默认，另 2 条 llm）；见 §11。
+> 第二轮 OPT-21/22/23/24/25 后：mock P95 **576 ms**、后端 **610 passed**（默认，另 2 条 llm）；见 §11。
 
 未完成项均因外部条件：真实 DeepSeek Key、可推送的远端仓库。
 
@@ -358,6 +358,7 @@ OPT-01 心跳续期
 | 2026-11-26 | v1.5 | OPT-23 完成（compose 默认启动 reaper，崩溃 run 自动回收；部署契约 + 崩溃→回收→完成集成用例）；回归 598 passed |
 | 2026-11-27 | v1.6 | OPT-24 完成（数字白名单 NFKC/万·亿/小数/科学计数 + CJK 边界；报告未知数字带反馈重试一次，仍失败回退确定性模板；PII/HTML 仍硬拒）；回归 607 passed、评测 20/20、P95 717ms |
 | 2026-11-27 | v1.7 | OPT-25 完成（Planner + QuerySpec 合并为 PlanSpec Agent，一次调用产出 plan + specs；query_plan 改为确定性校验；架构不变量 3→2 个 LLM 节点）；回归 609 passed、评测 20/20、P95 584ms、llm_calls 54→36 |
+| 2026-11-27 | v1.8 | OPT-25 补丁：真实 DeepSeek 会返回两条 drilldown，归一化后按 canonical key 去重（first-wins）而非整单回退；真实 PlanSpec + Report smoke 2 passed；回归 610 passed、评测 20/20、P95 576ms |
 
 ---
 
@@ -372,7 +373,7 @@ OPT-01 心跳续期
 | OPT-22 | 恢复一致性：QuerySpec 写入 stage payload，修复 resume 丢 LLM 查询规格 | P0 | **完成**（query_plan payload 存完整 specs + `build_state` 回填；region 恢复用例；见 docs/03 §25.22、docs/05 §2.29） |
 | OPT-23 | compose 部署 reaper，崩溃的 run 可自动回收 | P0 | **完成**（默认启动 `reaper` 服务，同镜像 + 依赖 db/api healthy + restart；崩溃→回收→第二 worker 完成用例；见 docs/03 §25.24、docs/05 §2.30） |
 | OPT-24 | 数字白名单 NFKC/万·亿归一 + 报告失败回退模板 | P0 | **完成**（NFKC/单位/小数/科学计数 + CJK 边界；未知数字先反馈重试一次再回退模板；见 docs/03 §25.25、docs/05 §2.31） |
-| OPT-25 | planner + queryspec 合并为一次 LLM 调用（**需先确认架构不变量**） | P1 | **完成**（PlanSpec Agent 一次调用产出 plan + specs；query_plan 改为确定性校验；2 次 LLM/run；见 docs/03 §25.26、docs/05 §2.32） |
+| OPT-25 | planner + queryspec 合并为一次 LLM 调用（**需先确认架构不变量**） | P1 | **完成**（PlanSpec Agent 一次调用产出 plan + specs；query_plan 改为确定性校验；重复 drilldown first-wins；2 次 LLM/run；见 docs/03 §25.26、docs/05 §2.32） |
 | OPT-26 | 前端切 run 串台 / 轮询降载 / gzip + immutable 缓存 | P1 | 未开始 |
 | OPT-27 | 安全默认值：JWT 启动校验、`/audit` 强制租户、登录失败审计 | P1 | 未开始 |
 | OPT-28 | 索引 0010（heartbeat/parent_run_id/updated_at/tenant+created+id）+ purge 分批 | P2 | 未开始 |
