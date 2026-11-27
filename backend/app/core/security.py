@@ -25,6 +25,7 @@ ADMIN_SCOPES: tuple[str, ...] = (
     "analysis:write",
     "platform:audit",
     "platform:eval",
+    "platform:ops",
 )
 
 _password_hash = PasswordHash.recommended()

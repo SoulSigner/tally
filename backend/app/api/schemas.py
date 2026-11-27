@@ -231,3 +231,19 @@ class EvalSummaryResponse(BaseModel):
     attacks: EvalAttackSummary | None = None
     false_positives: list[dict[str, Any]] = Field(default_factory=list)
     failures: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class OpsMetricsResponse(BaseModel):
+    generated_at: str
+    queued: int
+    delayed: int
+    oldest_queued_age_s: float
+    runs_by_status: dict[str, int]
+    stage_latency_ms: dict[str, float | int]
+    llm_calls: int
+    prompt_tokens: int
+    completion_tokens: int
+    fallback_rate: float
+    workers: list[dict[str, Any]] = Field(default_factory=list)
+    reaper: dict[str, Any] | None = None
+    audit_chain_ok: bool

@@ -27,8 +27,8 @@
 
 ```powershell
 ruff check backend        # All checks passed
-pytest -q                 # 663 passed, 2 deselected（默认排除 llm）；含 2 条 llm 共 665
-pytest --cov=app          # 后端覆盖率 94%（4576 行 / 260 未覆盖）
+pytest -q                 # 668 passed, 2 deselected（默认排除 llm）；含 2 条 llm 共 670
+pytest --cov=app          # 后端覆盖率 94%（4662 行 / 274 未覆盖）
 cd frontend; npm run lint          # 0 problems
 cd frontend; npm run test:coverage # 67 passed；覆盖率门槛通过
 cd frontend; npm run build         # tsc --noEmit + vite build 成功
@@ -727,6 +727,34 @@ Chrome headless --dump-dom → #root 内渲染出登录页（CSP 未拦 module s
 > CSP 直接强制，没有先跑 Report-Only；headless Chrome 只验证了首屏登录页，登录后的报告/证据
 > 页面未做完整浏览器回归。`style-src 'unsafe-inline'` 是给两个 inline 宽度样式用的，script 未放开。
 
+### 2.40 迭代验证（OPT-33 ops 指标端点，2026-11-27）
+
+```text
+pytest backend/tests/integration/test_ops_metrics.py -q → 5 passed
+pytest -q --cov=app → 668 passed, 2 deselected (70.99s)；94%（4662 行 / 274 未覆盖）
+ruff check backend → All checks passed
+GET /api/v1/ops/metrics（admin）→ 200
+匿名 → 401；analyst → 403 FORBIDDEN
+```
+
+响应字段（本地测试库示例）：`queued=0`、`delayed=0`、`oldest_queued_age_s=0.0`、
+`runs_by_status`、`stage_latency_ms={p50:13.0,p95:205.4,samples:37}`、`llm_calls=4`、
+`prompt_tokens=10924`、`completion_tokens=3184`、`fallback_rate=0.4`、`workers=[...]`、
+`reaper=null`、`audit_chain_ok=true`。
+
+关键断言：
+
+- admin 需要 `platform:ops`；JWT 角色 scope 列表已加该 scope，analyst 不包含；
+- 队列/状态/延迟/LLM 全部按 `tenant_id` 过滤：acme 与 globex 各建 1 条 QUEUED，
+  两个快照各自 `queued=1`；
+- 缓存按 tenant 键、10s TTL：同一租户不重复聚合，换租户重新聚合，过期后重建；
+- 响应不含 `question`、`@acme.test`、`SELECT`；
+- `audit_chain_ok` 复用 `AuditService.verify_chain()`，返回 bool；
+- `stage_latency_ms.samples` 为 int（schema 用 `float | int`，避免 37 变 37.0）。
+
+> `audit_chain_ok` 每次缓存过期全表校验；阶段延迟窗口 24h；worker 列表在 OPT-35 前仍读
+> 旧的单 key，`reaper` 为 null。治理页暂未加图表（先 API + 文档）。
+
 ---
 
 ## 3. Definition of Done 对照
@@ -734,7 +762,7 @@ Chrome headless --dump-dom → #root 内渲染出登录页（CSP 未拦 module s
 | 项 | 证据 | 状态 |
 |---|---|---|
 | 先写失败测试并确认 RED | 各阶段实现记录（P1 §20、P5 §23、恢复缺陷复现测试） | ✅ |
-| 最小实现转 GREEN | `pytest` 663 passed（默认）；后端覆盖率 94% | ✅ |
+| 最小实现转 GREEN | `pytest` 668 passed（默认）；后端覆盖率 94% | ✅ |
 | 回归测试 | 全量 pytest + 前端测试 | ✅ |
 | `ruff check` | All checks passed | ✅ |
 | 前端构建 | `npm run build` 成功（388.61 kB / gzip 123.71 kB） | ✅ |

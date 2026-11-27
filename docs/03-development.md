@@ -3733,3 +3733,82 @@ Chrome headless（--dump-dom --virtual-time-budget=5000）打开 http://127.0.0.
 - 请求体上限为 1 MB，缓冲实现假设没有文件上传/流式上传；若未来加大文件接口需改成流式计数；
 - 未加 HSTS（本地 HTTP）、未做 Permissions-Policy；PG 只在本机 compose 有 loopback 绑定，
   生产网络隔离仍需部署层保证。
+
+### 25.34 OPT-33 可观测性：ops 指标端点（完成，2026-11-27）
+
+**行为**：新增 admin-only `GET /api/v1/ops/metrics`（scope `platform:ops`），返回租户范围的
+队列深度、`runs_by_status`、阶段 P50/P95、LLM 调用/token/fallback、worker/reaper 心跳与
+审计链状态；进程内 10 s TTL 缓存；不返回问题原文、SQL、邮箱等 PII。
+
+**问题证据**：
+
+- 只有 JSON 日志与 `/healthz`、`/readyz`；看不到队列深度、各阶段耗时、LLM token/降级率、
+  run 结局分布、审计链是否健康；
+- 排查真实评测 fallback 时只能手工查 `run_events`，没有统一的只读视图。
+
+**实现**：
+
+| 位置 | 变更 |
+|---|---|
+| `services/ops.py` | `OpsMetricsService.snapshot(tenant_id)`：队列/状态/阶段延迟/LLM 聚合；`_poll_markers()` 解析 `worker_last_poll*` 与 `reaper_last_poll`；10 s TTL，按 tenant 缓存 |
+| `api/routes/ops.py` | `GET /ops/metrics`，`require_scope("platform:ops")`；模块级单例复用缓存 |
+| `api/schemas.py` | `OpsMetricsResponse`（队列、状态、延迟、token、fallback、workers/reaper、audit） |
+| `core/security.py` | `ADMIN_SCOPES` 增加 `platform:ops`（analyst 没有） |
+| `main.py` | 注册 ops router |
+| 测试 | `test_ops_metrics.py` 5 条：admin/analyst/匿名权限、字段与无 PII、租户隔离（acme/globex 各 1 条 QUEUED）、按 tenant 缓存、TTL 过期 |
+
+**聚合口径**：
+
+```sql
+-- queue: status='QUEUED'，available_at <= now() 为 queued，> now() 为 delayed
+-- status: GROUP BY status（tenant_id 过滤）
+-- latency: run_events stage_completed，最近 24h，percentile_cont(0.5/0.95)
+-- llm: plan/report stage_completed，最近 24h；model 非空算调用；
+--      prompt_tokens 来自 plan，completion_tokens 来自 plan+report；
+--      fallback_rate = used_fallback=true / 全部 plan+report 事件
+```
+
+**实测**：
+
+```text
+pytest backend/tests/integration/test_ops_metrics.py -q → 5 passed
+pytest -q --cov=app → 668 passed, 2 deselected (70.99s)；94%（4662 行 / 274 未覆盖）
+ruff check backend → All checks passed
+
+GET /api/v1/ops/metrics（admin）→ 200
+```
+
+示例响应（本地测试库）：
+
+```json
+{
+  "queued": 0,
+  "delayed": 0,
+  "oldest_queued_age_s": 0.0,
+  "runs_by_status": {"COMPLETED": 3, "EXECUTING": 2, "FAILED": 5, "...": "..."},
+  "stage_latency_ms": {"p50": 13.0, "p95": 205.4, "samples": 37},
+  "llm_calls": 4,
+  "prompt_tokens": 10924,
+  "completion_tokens": 3184,
+  "fallback_rate": 0.4,
+  "workers": [{"worker_id": "worker_loop", "last_poll": "...", "age_s": 21.3}],
+  "reaper": null,
+  "audit_chain_ok": true
+}
+```
+
+**关键断言**：
+
+- 匿名 401、analyst 403（`FORBIDDEN`）、admin 200；
+- 响应包含全部文档字段；`stage_latency_ms` 的 `samples` 是 int；
+- 两个租户各建 1 条 QUEUED run，各自 `queued == 1`，互不串；
+- 同一租户 10s 内只聚合一次，换租户重新聚合，TTL 过期后重建；
+- 响应文本不含 `question`、`@acme.test`、`SELECT`。
+
+**已知限制**：
+
+- `audit_chain_ok` 每次缓存过期都要全表校验；审计表变大后应改为增量/采样；
+- 阶段延迟只统计最近 24h，且包含 mock 与真实 run，不区分 provider；
+- worker 列表在 OPT-35 前仍读旧的单 key，多 worker 会互相覆盖；
+- `reaper` 在 OPT-35 前为 null（reaper 还没写心跳）；
+- 只提供 API，没有治理页图表；Prometheus 仍不引入。

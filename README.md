@@ -16,7 +16,7 @@
 | P5（第 5 周）评测与加固 | 完成（20/20 标准题，12/12 拦截，P95 见下方实测） |
 | P6（第 6 周）作品集与缓冲 | 完成（审计/截图/录屏/评测面板；真实 Key 与远端 CI 待外部验证） |
 
-后端测试 **665 passed**（含 2 条真实 DeepSeek 用例；默认 pytest 以 marker 排除 llm → 663），覆盖率 **94%**（`pytest --cov=app`）；前端 67 tests + lint + build 通过。
+后端测试 **670 passed**（含 2 条真实 DeepSeek 用例；默认 pytest 以 marker 排除 llm → 668），覆盖率 **94%**（`pytest --cov=app`）；前端 67 tests + lint + build 通过。
 
 
 
@@ -164,6 +164,10 @@ python -m app.scripts.run_eval
 > `python -m app.scripts.check_eval_thresholds` 校验这些门槛，用
 > `python -m app.scripts.check_doc_numbers` 校验本表数字。
 > 评测面板通过 `GET /api/v1/eval/summary`（admin / `platform:eval`）读取该 JSON，页面不使用示例数字。
+
+运维指标：`GET /api/v1/ops/metrics`（admin / `platform:ops`）返回队列深度、`runs_by_status`、
+阶段 P50/P95、LLM token/fallback、worker/reaper 心跳与审计链状态；按租户统计，10 s TTL 缓存，
+不含问题原文或 PII。实现见 [开发文档 §25.34](docs/03-development.md)。
 
 ### 真实 DeepSeek 评测（`deepseek-flash`）
 

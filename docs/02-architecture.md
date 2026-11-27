@@ -544,6 +544,7 @@ snapshot_id = sha256(data_version | as_of | rule_version | tenant_id)
 | GET | `/catalog/metrics` | auth | 语义层指标列表 |
 | GET | `/audit` | admin | 审计查询，分页/筛选；只能读 JWT 所属租户，不能跨租户分析或读审计 |
 | GET | `/eval/summary` | admin | 评测摘要 |
+| GET | `/ops/metrics` | admin / `platform:ops` | 运维指标：队列、run 状态、阶段延迟、LLM token/fallback、worker/reaper 心跳、审计链；租户范围 |
 | GET | `/healthz` | public | 存活 |
 | GET | `/readyz` | public | 依赖就绪 |
 
@@ -1001,7 +1002,7 @@ payload 只存摘要，不存原始 PII。
 - claim 验证通过率；
 - 评测通过率。
 
-MVP 不做 Prometheus/Grafana；通过 `/eval/summary` 和 `run_events` 展示。
+MVP 不做 Prometheus/Grafana；通过 `/eval/summary`、`/ops/metrics` 和 `run_events` 展示。
 
 ### 12.4 健康检查
 
