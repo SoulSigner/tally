@@ -362,6 +362,7 @@ OPT-01 心跳续期
 | 2026-11-27 | v1.9 | OPT-26 完成（切 run 报告/证据不串台；隐藏页暂停 + 指数退避；`/assets` immutable + gzip、shell no-cache；登录 `/governance`/`/evaluation` 深链；拒绝外部 next）；回归 613 passed、前端 66 passed、build 388.61 kB/gzip 123.71 kB |
 | 2026-11-27 | v1.10 | OPT-27 完成（非本地环境强制强 JWT_SECRET；`/audit` 强制本租户、跨租户 403；登录失败/限流写 DENY 审计且不含密码/邮箱）；回归 621 passed |
 | 2026-11-27 | v1.11 | OPT-28 完成（迁移 0010 七个性能索引含 partial；purge 分批每批 500 + `--batch-size`；可回滚/重建）；回归 625 passed、覆盖率 92% |
+| 2026-11-27 | v1.12 | 写入 OPT-29 起后续计划（§12：基线/排期/7 张任务卡/条件任务/决策/DoD/风险），**未启动任务** |
 
 ---
 
@@ -383,4 +384,230 @@ OPT-01 心跳续期
 | OPT-29 | 评测口径（按 kind、fallback 率、P50/P90）+ CI 指标门槛 + 文档数字单一来源 | P2 | 未开始 |
 | OPT-30 | Docker 前端多阶段构建 + ESLint/覆盖率门槛 | P2 | 未开始 |
 
-> OPT-29 及之后的任务卡尚未细化到「TDD 用例 + 验收命令」，启动前先补任务卡再动代码。
+> OPT-29 及之后的任务卡见 §12；§11 只保留状态。
+>
+> **§12 状态：仅计划，未启动任何任务。**
+
+---
+
+## 12. 后续计划（OPT-29 起，2026-11-27 制定，未启动）
+
+> 本节是任务卡，不是承诺。启动前先确认 §12.6 的决策项；每项仍按 `agent.md` 的
+> RED → GREEN 流程执行，完成后回写 §11 状态、docs/03 实现记录与 docs/05 验证证据。
+
+### 12.1 当前基线（2026-11-27，HEAD `65f3ec5`）
+
+| 项 | 当前值 |
+|---|---|
+| 后端测试 | **627 passed**（默认 625 + 2 条 `llm`） |
+| 后端覆盖率 | **92%**（3927/4251） |
+| 前端测试 / 构建 | **66 passed**；JS 388.61 kB / gzip 123.71 kB（17 files） |
+| 评测（mock） | 20/20、12/12、P95 **576 ms**、`llm_calls=36`（plan_spec 18 / report 18） |
+| 评测（真实 DeepSeek） | 合并后仅 2 条 live smoke 通过；**全量 20 题未重跑**，`report-real.*` 仍是 OPT-24/25 前的 19/20、25,843 ms |
+| 迁移 | HEAD `0010_perf_indexes`（7 索引 + 冗余索引清理） |
+| 部署 | compose `db/api/worker/reaper`；无远端 CI 运行记录 |
+| 已知债务 | 文档数字多处手写、前端无 lint/覆盖率门槛、无 metrics 端点、platform 表无 RLS、JWT 无法撤销、快照语义偏名义、reaper 无 healthcheck、个别时序测试偶发 |
+
+### 12.2 计划原则
+
+1. **不扩大既定 scope**：单期间、单币种、本地部署；不引入 Redis/Celery/Kafka/K8s/SSE，不新增 LLM 节点。
+2. **先可信度，再功能**：真实评测、CI 门槛、文档一致性优先于新页面/新指标。
+3. **每项先写失败测试**；验收必须有命令与真实输出，不能只改文档。
+4. **可回滚**：数据库改动走 Alembic 且验证 downgrade；行为改动保留 fallback/开关。
+5. **数字单一来源**：能机器校验的数字不重复手写；不能校验的标注测量时间与 commit。
+6. **外部依赖显式阻塞**：DeepSeek Key、可推送 git remote 未就绪时，不把预期写成实测。
+
+### 12.3 排期总览
+
+| 阶段 | 任务 | 主题 | 估算 |
+|---|---|---|---|
+| Wave A（必做） | OPT-29 / OPT-31 / OPT-32 | 评测可信度 → 真实复测 → 作品集数字冻结 | 约 18 h（含外部 Key） |
+| Wave B（工程收口） | OPT-30 / OPT-33 / OPT-34 / OPT-35 | 前端可复现构建与 lint、观测、安全头、worker 扩展 | 约 25 h |
+| Wave C（按余力） | OPT-36 / OPT-39 | 快照语义、前端懒加载与包体预算 | 约 10 h |
+| 条件任务 | OPT-37 / OPT-38 | platform RLS、JWT 撤销（需决策） | 约 12 h |
+| 外部/可选 | OPT-40 / OPT-41 | 远端 CI 首跑、依赖漏洞扫描 | 约 4 h |
+
+> 推荐顺序：**OPT-29 → OPT-31（有 Key）→ OPT-32**；Key 未就绪时先做 **OPT-30 → OPT-34**。
+> Wave A 完成前不要刷新截图/录屏，否则数字还会变。
+
+### 12.4 任务卡（Wave A / B）
+
+#### OPT-29 评测口径、CI 指标门槛与文档数字单一来源
+
+- **优先级**：P0 ｜ **估算**：8 h ｜ **依赖**：无
+- **现状证据**：
+  - `run_eval.py` 的 `completion_rate = passed / total`，Q19（不支持期间）与 Q20（澄清）通过也算“完成”，20/20 与真实对账完成率混在一起；
+  - 报告只有 P95，没有 P50/P90、fallback 率、按 kind 拆分；
+  - CI 的评测步骤是 `run_eval --limit 3`，不校验任何指标，回归不会失败；
+  - README、docs/04、docs/05 手写 P95/测试数/拦截数，已经出现过 4,640/5,218/556/717/584/576 多个版本。
+- **目标行为**：
+  1. `eval/report.json` 增加 `metrics.positive_total/positive_passed/refusal_total/refusal_passed`、`fallback_runs/fallback_rate`、`p50/p90/p95`、按 kind 的通过率；保留现有字段以免前端评测页破坏。
+  2. 报告 Markdown 分“完成类 / 拒绝类 / 对抗类”三张表，明确 `20/20` 中哪些是安全拒绝而非对账完成。
+  3. 新增 `app/scripts/check_eval_thresholds.py`：读取 `report.json`，标准题未全过、对抗未全拦、误杀 > 0、残差 ≠ 0、P95 超阈值（mock 2000 ms）任一命中即 exit 1；CI 用完整 mock 评测（不用 `--limit 3`）并调用它。
+  4. 新增 `app/scripts/check_doc_numbers.py`：校验 README 中可机器读取的数字（P95、20/20、12/12、llm_calls）与 `eval/report.json` 一致；测试数允许人工同步，但脚本输出提示。
+  5. 顺手治理两个偶发测试：`test_heartbeat_keeps_a_long_stage_alive` 与 `test_an_unreadable_marker_is_unhealthy` 在高负载下偶发；先复现，再修线程 join/状态清理，不做无依据的放宽。
+- **TDD**：
+  - unit：`percentile`（P50/P90/P95）、按 kind 汇总、fallback 率、混入拒绝题时的完成率；
+  - unit：threshold 脚本对正常/被篡改 JSON 的 exit code；doc-check 脚本对临时 README 的通过/失败；
+  - integration/eval：`run_eval --limit 3` 返回新字段且旧字段仍在。
+- **验收命令**：
+  ```powershell
+  pytest backend/tests/unit/test_eval_metrics.py backend/tests/unit/test_eval_thresholds.py -q
+  $env:PYTHONPATH="backend"; python -m app.scripts.run_eval
+  python -m app.scripts.check_eval_thresholds
+  python -m app.scripts.check_doc_numbers
+  pytest -q
+  ```
+- **风险**：JSON schema 变化影响 `EvaluationPage`；新增指标要向后兼容；全量 mock 评测进 CI 会增加约 40–60 s。
+
+#### OPT-30 Docker 前端多阶段构建 + ESLint + 前端覆盖率门槛
+
+- **优先级**：P1 ｜ **估算**：8 h ｜ **依赖**：无
+- **现状证据**：
+  - [Dockerfile](../Dockerfile) 只 `COPY frontend/dist`，而 `frontend/dist` 被 `.gitignore` 忽略；干净 clone 直接 `docker compose build` 会失败，README 要求先手工 `npm ci && npm run build`；
+  - 仓库没有 ESLint/Prettier 配置，`package.json` 无 `lint` 脚本；
+  - CI 前端只跑 `npm test` + `npm run build`，无覆盖率门槛、无 lint。
+- **目标行为**：
+  1. Dockerfile 改多阶段：`node:20-slim` 里 `npm ci && npm run build`，最终镜像只拷贝 `dist`；`.dockerignore` 调整；`docker build` 从干净源码可复现。
+  2. 加 ESLint flat config（typescript-eslint + react-hooks + jsx-a11y），`npm run lint`；先修现有违规，不一次性引入大量风格规则。
+  3. 加 `@vitest/coverage-v8` 与 `npm run test:coverage`，阈值按实测基线设定（建议 lines/functions ≥70%，branches 先不设或 ≥60%）。
+  4. CI 前端 job：`npm ci` → `npm run lint` → `npm run test:coverage` → `npm run build`；加 npm 缓存。
+- **TDD/验证**：
+  - Dockerfile 契约测试（检查 `FROM node`、`npm run build`、最终 stage `COPY --from`）；
+  - ESLint 用一条明确违规的临时 fixture 验证规则生效（测试后删除或放 `frontend/tests/fixtures`）；
+  - 覆盖率命令与阈值在 `vitest.config.ts` 中可验证。
+- **验收命令**：
+  ```powershell
+  docker build -t tally-api:test .        # 不需要预先 frontend/dist
+  cd frontend; npm ci; npm run lint; npm run test:coverage; npm run build
+  ```
+- **风险**：Node/npm 源不可用时构建失败（保留本机构建回退说明）；ESLint 首次接入可能暴露很多问题，需拆分提交；覆盖率基线要先测量再定阈值。
+
+#### OPT-31 真实 DeepSeek 全量复测（外部 Key）
+
+- **优先级**：P0（外部依赖）｜ **估算**：4 h + Key ｜ **依赖**：`DEEPSEEK_API_KEY`、预算
+- **现状证据**：`eval/report-real.*` 仍是 OPT-24/25 前数据（19/20、P95 25,843 ms、50 次调用）；合并后只跑过 2 条 live smoke（9.89 s）。
+- **目标行为**：
+  1. `run_eval --provider deepseek` 跑完 20 题；预期 Q02 因「数字重试→模板回退」变为完成，真实完成率与 P95 以实测为准。
+  2. 记录 `llm_calls`（预期 2/run）、tokens、fallback 率、P50/P90/P95；配置 `DEEPSEEK_PRICE_INPUT/OUTPUT_PER_M_CNY` 后回填 `cost_cny`。
+  3. 真实结果继续写 `report-real.*`，不覆盖 mock 基线；README/docs/04 的真实表只引用这次结果，若未达预期如实记录失败案例。
+- **TDD/验证**：
+  - `llm` 标记用例保持 2 条（PlanSpec、Report）；如加评测脚本测试，必须默认跳过；
+  - 手工命令与输出写入 docs/05 的迭代验证小节（编号顺延）；
+  - 检查 `report-real.json` 的 `provider`、`llm_calls_by_purpose`、`cost_cny` 不为空/不伪造。
+- **风险**：模型输出波动、Key 限流/欠费、成本；失败时保留失败样本，不静默重试。
+
+#### OPT-32 作品集、截图与录屏刷新（数字冻结后）
+
+- **优先级**：P0 ｜ **估算**：6 h ｜ **依赖**：OPT-29、OPT-31
+- **现状证据**：截图/录屏生成于早期（3 LLM 节点、P95 4.6 s）；`docs/04` 与 README 已改文案，但图片仍可能显示旧阶段/旧数字；`screenshots.mjs`/`demo-gif.mjs` 依赖本机 Chrome 路径。
+- **目标行为**：
+  1. 按当前代码重新 seed/eval，跑 `frontend/scripts/screenshots.mjs` 与录屏脚本，替换 7 张截图与 demo GIF/MP4。
+  2. 更新 README 图片说明、docs/04 的演示脚本/数字、docs/05 §2.7 的产物尺寸。
+  3. 检查所有对外数字（2 LLM、576 ms、627/66、迁移 0010）只有一处来源或互相一致；检查图片链接无 404。
+- **TDD/验证**：
+  - 新增文档链接检查脚本（当前无）；
+  - `python -m app.scripts.check_doc_numbers`（OPT-29 产出）通过；
+  - 手工核对录屏里不出现旧版“Planner → QuerySpec”文案。
+- **风险**：截图脚本依赖 Chrome/FFmpeg 本机路径；录屏耗时可重跑；不要用旧截图充数。
+
+#### OPT-33 可观测性：ops 指标端点
+
+- **优先级**：P1 ｜ **估算**：8 h ｜ **依赖**：无
+- **现状证据**：只有 JSON 日志与 `/healthz`、`/readyz`；看不到队列深度、各阶段耗时、LLM token/降级率、run 结局分布。
+- **目标行为**：
+  1. admin-only `GET /api/v1/ops/metrics`（或 `/api/v1/eval/ops`）返回 JSON：`queued`、`delayed`、`oldest_queued_age_s`、`runs_by_status`、`stage_latency_ms{p50,p95}`、`llm_calls/tokens/fallback_rate`、`workers`/`reaper` 最近心跳、`audit_chain_ok`。
+  2. 查询复用现有索引；短 TTL 缓存（如 10 s）避免每次全表聚合；不返回 PII/问题原文。
+  3. 治理页或评测页增加只读指标区（可选，优先 API + 文档）。
+- **TDD**：integration 断言字段/权限/租户范围/无 PII；unit 测缓存与空库；注入一条失败 run 验证 `runs_by_status`。
+- **验收**：`GET` 200（admin）、403（analyst）、401（匿名）；空库不报错；文档记录字段含义。
+- **风险**：聚合查询成本；先加索引（0010 已覆盖部分）；必要时用 `run_events` 采样而非全量。
+
+#### OPT-34 安全收口：响应头、请求体上限、DB 端口
+
+- **优先级**：P1 ｜ **估算**：4 h ｜ **依赖**：无
+- **现状证据**：无 CSP/`X-Content-Type-Options`/`Referrer-Policy`/`frame-ancestors`；无请求体大小上限；compose 把 5432 发布到 `0.0.0.0`。
+- **目标行为**：
+  1. 安全响应头中间件（CSP 兼容当前 Vite 产物；`nosniff`、`Referrer-Policy`、`X-Frame-Options: DENY` 或 `frame-ancestors 'none'`）。
+  2. 请求体上限（如 1 MB）→ 413，避免无界 JSON；不破坏现有 2 KB question。
+  3. compose db 端口改 `127.0.0.1:5432:5432`；`.env.example` 标注生产口令必须覆盖。
+- **TDD**：TestClient 断言头存在、`/` 与 `/api` 都有；超大 body 413；compose 契约测试。
+- **验收**：`curl -I`/TestClient 头正确；浏览器正常加载；`docker compose config` 通过。
+- **风险**：CSP 可能挡住内联样式（先检查 `global.css`/React 注入）；可先 `Content-Security-Policy-Report-Only` 再强制。
+
+#### OPT-35 Worker 水平扩展 + 健康标记 + reaper 健康检查
+
+- **优先级**：P2 ｜ **估算**：5 h ｜ **依赖**：OPT-23（reaper 已部署）
+- **现状证据**：单 worker 串行；`worker_last_poll` 是单 key，多 worker 会互相覆盖；reaper 无 healthcheck，hang 不会被发现。
+- **目标行为**：
+  1. worker 健康标记改为 `worker_last_poll:{worker_id}`；`check()` 接受任意一个新鲜标记；旧单 key 兼容一个版本。
+  2. reaper 每轮写 `reaper_last_poll`，新增 `python -m app.workers.reaper_healthcheck`（或复用 healthcheck CLI 的 `--reaper`）；compose healthcheck。
+  3. 文档写明 `docker compose up --scale worker=2`；测试两个 worker 各自健康、杀一个另一个仍健康。
+- **TDD**：integration 两个 marker + 一旧一新鲜；reaper marker 超时 unhealthy；compose 契约。
+- **验收**：`docker compose up --scale worker=2` 两实例 healthy；kill 一个后服务继续；`docker compose ps` reaper healthy。
+- **风险**：DB 连接池 × worker 数；健康标记写放大（每轮一次，可接受）。
+
+### 12.5 条件任务 / 候选（需决策或外部条件）
+
+| ID | 任务 | 优先级 | 触发条件 | 估算 |
+|---|---|---|---|---|
+| OPT-36 | 快照语义：稳定 `snapshot_id` + run 级 reader 事务 | P2 | 想强化“同一快照”叙事时 | 6 h |
+| OPT-37 | platform 表 RLS（应用层 WHERE 之外的 DB 防线） | P3 | 明确要讲“DB 层租户隔离覆盖 platform”时 | 8 h |
+| OPT-38 | JWT 撤销/登出黑名单 + active/role 回查 | P3 | 安全叙事需要“登出即失效”时 | 4 h |
+| OPT-39 | 前端路由级懒加载 + 包体预算（拆 react-markdown） | P2 | 首屏性能成为演示重点时 | 4 h |
+| OPT-40 | 远端 CI 首跑（GitHub Actions 绿色 + 徽章） | P0（外部） | 仓库配置 remote 后 | 2 h |
+| OPT-41 | 依赖漏洞扫描（pip-audit / npm audit）进 CI | P2 | 想补供应链安全叙事时 | 2 h |
+
+**OPT-36 要点**：`snapshot_id` 改为 `(tenant,data_version,rule_version,period)` 的稳定哈希；executor 在 run 级复用一个 `REPEATABLE READ READ ONLY` 连接/事务，而不是每条 SQL 新建连接；测试两条查询看到同一快照、resume 不改变 snapshot_id。
+
+**OPT-37 要点**：`platform.*` 目前靠应用层 `WHERE tenant_id`；加 RLS 需要 app 角色在事务内 `SET LOCAL app.tenant_id`，worker/admin 路径要显式上下文；先写跨租户集成测试，再迁移；风险高，建议单独一轮。
+
+**OPT-38 要点**：`users.token_version` 或 `revoked_jti` 表；logout 递增/插入；`get_current_user` 每请求回查（60 s 缓存）；测试登出后旧 token 401、角色变更即时生效。
+
+**OPT-39 要点**：`React.lazy` 三页 + `ReportPanel` 懒加载；Vite 手动 chunk；CI 增加 gzip 体积预算（如首屏 <100 kB）；不要引入大型 UI 框架。
+
+### 12.6 启动前需要确认的决策
+
+| # | 问题 | 影响 | 建议默认 |
+|---|---|---|---|
+| Q1 | DeepSeek Key/预算何时可用 | OPT-31、OPT-32 | Key 到位再跑；先做 29/30 |
+| Q2 | 可观测性用 JSON 端点还是 Prometheus 依赖 | OPT-33 | JSON 端点，零新依赖 |
+| Q3 | CSP 是否直接强制，还是先 Report-Only | OPT-34 | 先 Report-Only 一轮，再强制 |
+| Q4 | worker 扩展用 `--scale` 还是 compose `deploy.replicas` | OPT-35 | 文档化 `--scale`，不引入 Swarm |
+| Q5 | platform 表是否要 RLS | OPT-37 | 默认文档化限制，不加 RLS |
+| Q6 | 是否接受 JWT 每请求回查/撤销表 | OPT-38 | 若做，用 `token_version` + 60s 缓存 |
+| Q7 | 是否接受路由懒加载带来的 Suspense 改动 | OPT-39 | 接受；设包体预算 |
+| Q8 | 远端仓库/CI 何时可用 | OPT-40 | 外部阻塞，保持本地等价命令 |
+
+### 12.7 明确不做（除非重新决策）
+
+- SSE/WebSocket（Q6 维持轮询）；
+- Redis/Celery/Kafka/K8s/多实例限流存储；
+- 第二期间、多币种、公网部署、完整会计系统；
+- 让 LLM 直接写 SQL、新增 LLM 节点/“8 个 Agent”叙事；
+- 为通过 lint/覆盖率而弱化断言或删除测试；
+- 把 mock 的 576 ms / 20/20 写成真实模型成绩。
+
+### 12.8 每项任务的通用完成清单
+
+```text
+[ ] 复述行为与验收标准
+[ ] 先写最小失败测试，确认 RED（失败原因是功能缺失）
+[ ] 最小实现 → GREEN
+[ ] 回归：ruff + mypy + pytest（+ frontend lint/test/build；+ security/integration）
+[ ] 数据库变更：alembic upgrade + downgrade 验证
+[ ] 更新 docs/03 实现记录、docs/05 验证证据、docs/06 §11 状态、README 数字
+[ ] 若有评测/性能变化：重跑 run_eval，更新 report.json / report-real
+[ ] commit message 含 OPT-xx；最终回复附 TDD Evidence
+```
+
+### 12.9 风险与回滚
+
+- **OPT-29**：schema 字段只增不删；前端评测页读取旧字段时保持兼容。
+- **OPT-30**：Docker 构建依赖 npm registry；保留本地 `npm ci && npm run build` 回退；ESLint/覆盖率阈值先按基线设置，不为了绿而删规则。
+- **OPT-31**：真实模型波动/费用；失败样本如实保留，不静默重试；结果写独立文件。
+- **OPT-33**：聚合查询可能变慢；加 TTL 缓存/索引，必要时降级为采样。
+- **OPT-34**：CSP 可能破坏页面；先 Report-Only，确认无违规再强制。
+- **OPT-35**：连接池随 worker 数放大；调整 `pool_size`/`max_overflow` 并压测。
+- **OPT-36**：长事务增加 WAL/锁风险；只覆盖 reader 查询，不跨 LLM 调用。
+- **OPT-37/38**：涉及认证/权限边界，必须单独评审、独立提交，不与功能混在一起。
