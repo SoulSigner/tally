@@ -53,6 +53,14 @@ function percent(value: number | undefined): string {
   return value === undefined ? "—" : `${(value * 100).toFixed(1)}%`;
 }
 
+function count(
+  metrics: EvalSummary["metrics"] | undefined,
+  key: string,
+): number | undefined {
+  const value = metrics?.[key];
+  return typeof value === "number" ? value : undefined;
+}
+
 export default function EvaluationPage() {
   const [summary, setSummary] = useState<EvalSummary | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -82,6 +90,17 @@ export default function EvaluationPage() {
   }, []);
 
   const metrics = summary?.metrics;
+  const positiveTotal = count(metrics, "positive_total");
+  const positivePassed = count(metrics, "positive_passed");
+  const refusalTotal = count(metrics, "refusal_total");
+  const refusalPassed = count(metrics, "refusal_passed");
+  const p50 = count(metrics, "p50_latency_ms");
+  const p90 = count(metrics, "p90_latency_ms");
+  const hasSplit =
+    positiveTotal !== undefined &&
+    positivePassed !== undefined &&
+    refusalTotal !== undefined &&
+    refusalPassed !== undefined;
 
   return (
     <div className="stack">
@@ -117,6 +136,9 @@ export default function EvaluationPage() {
               <strong className="num">{percent(metrics.completion_rate)}</strong>
               <span>
                 标准题完成率（{summary.standard?.passed}/{summary.standard?.total}）
+                {hasSplit
+                  ? ` · 完成类 ${positivePassed}/${positiveTotal} · 拒绝类 ${refusalPassed}/${refusalTotal}`
+                  : ""}
               </span>
             </article>
             <article className="stat">
@@ -170,6 +192,24 @@ export default function EvaluationPage() {
                   <td className="num">{percent(metrics.completion_rate)}</td>
                   <td>≥ 95%</td>
                 </tr>
+                {hasSplit && (
+                  <>
+                    <tr>
+                      <th scope="row">完成类通过率</th>
+                      <td className="num">
+                        {positivePassed}/{positiveTotal}
+                      </td>
+                      <td>100%</td>
+                    </tr>
+                    <tr>
+                      <th scope="row">拒绝类通过率</th>
+                      <td className="num">
+                        {refusalPassed}/{refusalTotal}
+                      </td>
+                      <td>全部通过</td>
+                    </tr>
+                  </>
+                )}
                 <tr>
                   <th scope="row">bucket 金额准确率</th>
                   <td className="num">{percent(metrics.bucket_accuracy)}</td>
@@ -202,6 +242,20 @@ export default function EvaluationPage() {
                   <td className="num">{metrics.p95_latency_ms} ms</td>
                   <td>≤ 15,000 ms</td>
                 </tr>
+                {p50 !== undefined && (
+                  <tr>
+                    <th scope="row">P50 延迟</th>
+                    <td className="num">{p50} ms</td>
+                    <td>—</td>
+                  </tr>
+                )}
+                {p90 !== undefined && (
+                  <tr>
+                    <th scope="row">P90 延迟</th>
+                    <td className="num">{p90} ms</td>
+                    <td>—</td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </section>

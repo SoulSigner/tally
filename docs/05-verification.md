@@ -30,7 +30,7 @@ ruff check backend        # All checks passed
 pytest -q                 # 694 passed, 2 deselected（默认排除 llm）；含 2 条 llm 共 696
 pytest --cov=app          # 后端覆盖率 94%（4867 行 / 301 未覆盖）
 cd frontend; npm run lint          # 0 problems
-cd frontend; npm run test:coverage # 67 passed；覆盖率门槛通过
+cd frontend; npm run test:coverage # 69 passed；覆盖率门槛通过
 cd frontend; npm run build         # tsc --noEmit + vite build 成功
 ```
 
@@ -91,7 +91,7 @@ verification=PASSED residual=0（15 项检查；现为 16 项，含渠道核对�
 ### 2.7 界面与录屏
 
 - 7 张真实截图（2026-11-27 重拍）：`docs/screenshots/01-login.png` … `07-evaluation.png`
-- 22 秒真实录屏（2026-11-27 重录）：`docs/screenshots/demo.gif`（2.19 MiB）/ `demo.mp4`（0.72 MiB）
+- 22 秒真实录屏（2026-11-27 重录）：`docs/screenshots/demo.gif`（2.12 MiB）/ `demo.mp4`（0.72 MiB）
 - 生成脚本：`frontend/scripts/screenshots.mjs`、`frontend/scripts/demo-gif.mjs`、
   `scripts/demo_media.py`
 
@@ -798,7 +798,7 @@ ruff check backend → All checks passed
   不再出现测试残留的“对账测试/心跳续期”等 run；
 - 报告页金额（¥8,792,000 → ¥8,420,000，差额 -¥372,000）、五类 bucket、残差 0、
   独立验证通过；治理页 12 个对抗用例与审计事件；评测页 P95 603 ms（mock）；
-- 演示录屏 22s，MP4 0.72 MiB、GIF 2.19 MiB（OPT-42 后复拍，评测页为 603 ms）；
+- 演示录屏 22s，MP4 0.72 MiB、GIF 2.12 MiB（OPT-42 后复拍，评测页为 603 ms）；
 - link checker：相对链接/图片缺失 → exit 1；http(s)/mailto/锚点忽略；code fence/inline code
   不误报；真实仓库 README/agent.md/docs 0 个 404；
 - CI backend job 增加 `python -m app.scripts.check_doc_links`。
@@ -839,6 +839,28 @@ python -m app.scripts.run_eval
 > 剩余 4 次 report 空回答未重试，直接回退确定性模板；成本未配置单价。单次本机运行，
 > 不可外推为 SLA。
 
+### 2.44 迭代验证（OPT-43 评测页完成/拒绝拆分，2026-11-27）
+
+```text
+npx vitest run src/pages/EvaluationPage.test.tsx → RED 1 failed | 1 passed → GREEN 2 passed
+npm run lint → 0 problems
+npm run test:coverage → 69 passed（19 files）
+  All files 74.95% lines / 75.00% branches / 77.01% functions
+npm run build → 389.58 kB / gzip 123.93 kB
+```
+
+关键断言：
+
+- 有 `positive_*`/`refusal_*` 字段时，首卡显示“完成类 18/18 · 拒绝类 2/2”，
+  指标表增加完成类/拒绝类通过率与 P50/P90（523/575 ms）；
+- 没有拆分字段的旧报告仍显示“标准题完成率（20/20）”，不出现“完成类”，不崩溃；
+- 截图复拍后评测页显示 603 ms、18/18、2/2、P50 523、P90 575；demo 88 帧 / 21.9s，
+  GIF 2.12 MiB / MP4 0.72 MiB；
+- 前端测试 67→69，覆盖率 66.28/74.43/72.09 → 74.95/75.00/77.01。
+
+> 仅改评测页展示，不改 API schema；嵌套的 `by_kind`/`fallback_reasons` 仍未进 UI。
+> 首屏 bundle 增加 0.97 kB。
+
 ---
 
 ## 3. Definition of Done 对照
@@ -849,8 +871,8 @@ python -m app.scripts.run_eval
 | 最小实现转 GREEN | `pytest` 694 passed（默认）；后端覆盖率 94% | ✅ |
 | 回归测试 | 全量 pytest + 前端测试 | ✅ |
 | `ruff check` | All checks passed | ✅ |
-| 前端构建 | `npm run build` 成功（388.61 kB / gzip 123.71 kB） | ✅ |
-| 前端 lint / 覆盖率 | `npm run lint` 0 problems；`npm run test:coverage` 67 passed、门槛通过 | ✅ |
+| 前端构建 | `npm run build` 成功（389.58 kB / gzip 123.93 kB） | ✅ |
+| 前端 lint / 覆盖率 | `npm run lint` 0 problems；`npm run test:coverage` 69 passed、门槛通过 | ✅ |
 | PostgreSQL 集成测试 | 真实 PG 16：RLS、队列、恢复、API | ✅ |
 | 安全测试 | 12/12 拦截、0 误杀、PII 列拒绝 | ✅ |
 | 无 PII/密钥进入日志/快照 | 审计与日志字段检查、列权限、报告白名单 | ✅（未做正式输出扫描） |

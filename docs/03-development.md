@@ -3986,5 +3986,53 @@ mypy → Success: no issues found in 43 source files
 - 空回答（`empty_answer`）目前不重试，只回退模板；下一轮可单独做一次空回答重试；
 - 单次本机运行，P95/fallback 不可外推为服务端 SLA；token 只统计成功调用；
 - 未引入新的 LLM 节点、SSE、外部队列；
-- OPT-42 后已复拍评测页并重录 demo：87 帧 / 20.9s，`demo.gif` 2.19 MiB、`demo.mp4` 0.72 MiB，
+- OPT-42 后已复拍评测页并重录 demo：88 帧 / 21.9s，`demo.gif` 2.12 MiB、`demo.mp4` 0.72 MiB，
   评测页改为 603 ms（mock）；`demo-gif` 的时长与体积以 `docs/05 §2.7` 为准。
+
+### 25.38 OPT-43 评测页完成/拒绝拆分与 P50/P90（完成，2026-11-27）
+
+**行为**：评测页读取 OPT-29 已产出的 `positive_total/positive_passed`、`refusal_total/refusal_passed`、
+`p50_latency_ms`、`p90_latency_ms`，把“标准题 20/20”展示成“完成类 18/18 · 拒绝类 2/2”，
+并在指标表增加 P50/P90；旧报告没有这些字段时退回原展示，不报错。
+
+**问题证据**：
+
+- 页面只显示 `completion_rate` 与 `standard.passed/total`，仍然把 18 道对账完成和
+  2 道安全拒绝合并成 20/20；OPT-29 的拆分只进了 JSON/Markdown，没有进 UI；
+- `EvaluationPage` 无组件测试，覆盖率约 4%，改动没有回归保护。
+
+**实现**：
+
+| 位置 | 变更 |
+|---|---|
+| `frontend/src/pages/EvaluationPage.tsx` | `count()` 读取扁平 metrics；首卡增加“完成类 X/Y · 拒绝类 Z/W”；指标表增加完成类/拒绝类通过率、P50/P90；无拆分字段时保持旧文案 |
+| `frontend/src/pages/EvaluationPage.test.tsx` | 2 条：有拆分时显示 18/18、2/2、P50/P90；旧报告无拆分字段时仍显示 `标准题完成率（20/20）` |
+| 截图/录屏 | 复拍 7 张 + 重录 88 帧 / 21.9s；评测页显示 603 ms、完成类 18/18、拒绝类 2/2、P50 523 / P90 575 |
+
+**TDD 证据**：
+
+```text
+RED（改动前）：
+npx vitest run src/pages/EvaluationPage.test.tsx → 1 failed | 1 passed
+  失败：找不到 /完成类 18\/18/
+
+GREEN（改动后）：
+npx vitest run src/pages/EvaluationPage.test.tsx → 2 passed
+npm run lint → 0 problems
+npm run test:coverage → 69 passed（19 files）
+  All files 74.95% lines / 75.00% branches / 77.01% functions
+npm run build → 389.58 kB / gzip 123.93 kB
+```
+
+**说明**：
+
+- 覆盖率从 66.28/74.43/72.09 提升到 74.95/75.00/77.01，因为新增的评测页测试覆盖了原先
+  4% 的页面；门槛保持 65/70，未借机收紧；
+- 首屏 bundle 增加 0.97 kB（388.61 → 389.58 kB），来自新增展示逻辑；
+- 旧报告兼容逻辑用第二条测试锁定，避免旧 `eval/report.json` 让页面崩溃。
+
+**已知限制**：
+
+- 只改了评测页，不改变 API schema；`by_kind`/`fallback_reasons` 等嵌套字段仍不进 UI；
+- P50/P90 只在有字段时显示，没有做图表；
+- 截图仍是 mock provider 的数字（603 ms），不体现真实模型 13.8s。

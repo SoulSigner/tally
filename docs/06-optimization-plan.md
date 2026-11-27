@@ -323,7 +323,7 @@ OPT-01 心跳续期
 | 提交 | `6c1066a` | 本轮 26 个 commit（`52a78f1` → `0ca9099`） |
 
 > 第二轮 OPT-21…OPT-35 + OPT-32/OPT-42 后：mock P50/P90/P95 **523/575/603 ms**、
-> 后端 **694 passed**（默认，另 2 条 llm）、覆盖率 **94%**、前端 **67 passed** + lint/coverage；
+> 后端 **694 passed**（默认，另 2 条 llm）、覆盖率 **94%**、前端 **69 passed** + lint/coverage；
 > 真实 DeepSeek 20/20、P95 13,842 ms；见 §11。
 
 未完成项均因外部条件：真实 DeepSeek Key、可推送的远端仓库。
@@ -373,6 +373,7 @@ OPT-01 心跳续期
 | 2026-11-27 | v1.18 | OPT-35 完成（worker marker 改 per-worker + 旧 key 只读兼容；reaper 每轮写 `reaper_last_poll` + `reaper_healthcheck` + compose healthcheck；两 worker/杀一个用例；本机未跑 `--scale`）；回归 678 passed、覆盖率 94% |
 | 2026-11-27 | v1.19 | OPT-32 完成（干净 seed 后重拍 7 张截图、22s demo GIF/MP4；README/docs/05 时长与说明更新；`check_doc_links` + 8 条测试进 CI）；回归 686 passed、覆盖率 94%；Wave A/B 全部完成 |
 | 2026-11-27 | v1.20 | OPT-42 完成（provider 错误分类 + 瞬时重试 + PlanSpec 2048 token；plan fallback 7→0、总 fallback 11/18→4/18、P95 15,786→13,842 ms；fallback_reasons 进报告）；回归 694 passed、覆盖率 94% |
+| 2026-11-27 | v1.21 | OPT-43 完成（评测页显示完成类 18/18 · 拒绝类 2/2 + P50/P90，旧报告兼容；前端 69 passed、页面覆盖率 4%→75%；截图/录屏复拍）；bundle 388.61→389.58 kB |
 
 ---
 
@@ -399,10 +400,11 @@ OPT-01 心跳续期
 | OPT-35 | Worker 水平扩展 + reaper 健康检查 | P2 | **完成**（`worker_last_poll:<worker_id>` 多标记 + 旧 key 只读兼容；reaper 每轮 `reaper_last_poll` + `reaper_healthcheck` + compose healthcheck；两个 worker/杀一个用例；本机未跑 `--scale`；见 docs/03 §25.35、docs/05 §2.41） |
 | OPT-32 | 作品集、截图与录屏刷新（数字冻结后） | P0 | **完成**（干净 seed 后重拍 7 张截图 + 22s demo GIF/MP4；README/docs/05 时长与说明更新；新增 `check_doc_links` 并进 CI；见 docs/03 §25.36、docs/05 §2.42） |
 | OPT-42 | 真实模型稳定性：错误分类 + 瞬时重试 + PlanSpec 输出预算 | P0 | **完成**（plan fallback 7→0、总 fallback 11/18→4/18、P95 15,786→13,842 ms；错误 kind/status/attempts 写入 payload；`fallback_reasons`；见 docs/03 §25.37、docs/05 §2.43） |
+| OPT-43 | 评测页完成/拒绝拆分 + P50/P90 | P1 | **完成**（UI 显示完成类 18/18 · 拒绝类 2/2、P50 523 / P90 575；旧报告兼容；前端 69 tests、页面覆盖率 4%→75%；截图/录屏复拍；见 docs/03 §25.38、docs/05 §2.44） |
 
 > OPT-36 起为条件/候选任务，见 §12.5；§11 只保留状态。
 >
-> **§12 状态：Wave A/B（OPT-29/30/31/32/33/34/35）+ OPT-42 完成；OPT-36 起未启动。**
+> **§12 状态：Wave A/B（OPT-29/30/31/32/33/34/35）+ OPT-42/43 完成；OPT-36 起未启动。**
 
 ---
 
@@ -417,7 +419,7 @@ OPT-01 心跳续期
 |---|---|
 | 后端测试 | **696 passed**（默认 694 + 2 条 `llm`） |
 | 后端覆盖率 | **94%**（4867 行，301 行未覆盖） |
-| 前端测试 / 构建 | **67 passed**（含 ESLint 配置 meta test）+ lint 0 problems + coverage 门槛；JS 388.61 kB / gzip 123.71 kB（17 files） |
+| 前端测试 / 构建 | **69 passed**（含 ESLint 配置 meta test + 评测页拆分）+ lint 0 problems + coverage 门槛；JS 389.58 kB / gzip 123.93 kB（17 files） |
 | 评测（mock） | **20/20（完成类 18/18 + 拒绝类 2/2）**、12/12、P50 **523 ms** / P90 **575 ms** / P95 **603 ms**、`llm_calls=36`（plan_spec 18 / report 18）、fallback report 18（mock 模板回退） |
 | 评测（真实 DeepSeek） | **20/20（完成类 18/18 + 拒绝类 2/2）**、12/12、P50 **7,191** / P90 **12,804** / P95 **13,842 ms**、34 次成功调用（plan_spec 18 / report 16）、fallback 4/18（22.2%；plan 0、report 4，均为 `empty_answer`）；P95 已回到 15s 目标内 |
 | 迁移 | HEAD `0010_perf_indexes`（7 索引 + 冗余索引清理） |
@@ -605,6 +607,18 @@ OPT-01 心跳续期
 - **结果**：20/20；plan fallback 0；report fallback 4（空回答）；P95 13.8s；P50 7.2s、
   completion token 25.4k（更长预算的代价）；成本仍因未配单价留空。
 - **风险**：2048 token 提高成本；空回答未重试；单次本机测量不可外推。
+
+#### OPT-43 评测页完成/拒绝拆分与 P50/P90
+
+> 状态：**已完成**（2026-11-27）；UI 显示完成类 18/18 · 拒绝类 2/2、P50 523 / P90 575；
+> 旧报告无拆分字段时兼容；前端 69 tests，评测页覆盖率 4%→75%；截图/录屏已复拍。
+> 见 docs/03 §25.38、docs/05 §2.44。
+
+- **优先级**：P1 ｜ **估算**：3 h ｜ **依赖**：OPT-29（API 已有拆分字段）、OPT-42（新基线）
+- **现状证据**：页面只显示 `completion_rate` 与 `20/20`，把 18 道对账完成和 2 道安全拒绝混在一起；
+  `EvaluationPage` 无组件测试。
+- **结果**：首卡与指标表拆分展示；P50/P90 只在字段存在时显示；旧报告回退原文案。
+- **风险**：仅展示层，嵌套 `by_kind`/`fallback_reasons` 仍未进 UI；bundle +0.97 kB。
 
 ### 12.5 条件任务 / 候选（需决策或外部条件）
 
