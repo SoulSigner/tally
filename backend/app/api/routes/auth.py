@@ -16,6 +16,7 @@ from app.api.schemas import (
 )
 from app.core.errors import AuthError, RateLimited
 from app.core.rate_limit import get_login_limiter
+from app.services.audit import AuditService
 from app.services.auth import AuthService
 
 router = APIRouter(tags=["auth"])
@@ -46,6 +47,13 @@ def login(
     key = _login_key(request, payload.email)
     decision = limiter.peek(key)
     if not decision.allowed:
+        AuditService().record(
+            tenant_id="unknown",
+            action="security.rate_limited",
+            resource="auth.login",
+            decision="DENY",
+            detail={"scope": "auth.login"},
+        )
         raise RateLimited(retry_after_seconds=decision.retry_after_seconds)
     try:
         result = service.login(payload.email, payload.password)

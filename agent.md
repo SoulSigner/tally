@@ -121,6 +121,9 @@ TDD Evidence
 - 应用层 Guard 不是唯一防线；数据库层 RLS 必须存在。
 - AST 检查使用 `sqlglot`，禁止用正则替代 SQL 结构检查。
 - 原始 PII 不进入 LLM prompt、日志、报告、错误信息。
+- 非 `development/local/test` 环境必须覆盖 `JWT_SECRET`（≥32 字符）；默认开发密钥不得用于非本地环境。
+- 审计查询只能读 JWT 所属租户；跨租户审计需要独立的平台角色/scope，当前不提供。
+- 登录失败与登录限流必须写 DENY 审计；审计不得记录密码或原始邮箱。
 - 前端不接触 DeepSeek Key、数据库 URL、JWT secret。
 - 报告 Markdown 禁止 raw HTML / `dangerouslySetInnerHTML`。
 

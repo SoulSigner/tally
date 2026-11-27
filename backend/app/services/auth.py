@@ -72,6 +72,24 @@ class AuthService:
             digest = row["password_hash"] if row is not None else _DUMMY_HASH
             password_ok = verify_password(password, digest)
             if row is None or not row["active"] or not password_ok:
+                record_audit(
+                    session,
+                    tenant_id=str(row["tenant_id"]) if row is not None else "unknown",
+                    actor_id=str(row["id"]) if row is not None else None,
+                    action="auth.login_failed",
+                    resource="auth",
+                    decision="DENY",
+                    detail={
+                        "reason": (
+                            "unknown_user"
+                            if row is None
+                            else "inactive"
+                            if not row["active"]
+                            else "bad_credentials"
+                        )
+                    },
+                )
+                session.commit()
                 raise AuthError("邮箱或密码不正确")
             user = AuthUser(
                 id=str(row["id"]),

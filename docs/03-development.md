@@ -1,4 +1,4 @@
-﻿# Tally 开发文档
+# Tally 开发文档
 
 > 副标题：收入对账与指标口径治理 Agent  
 > 版本：v0.1  
@@ -1384,7 +1384,7 @@ class LLMProvider(Protocol):
 - 角色不足 → 403；
 - `admin` token 额外带 `scope=["platform:audit", "platform:eval"]`；
 - `/audit`、`/eval/summary` 要求对应 scope；
-- 分析接口始终绑定 token 的 tenant，跨租户审计不能返回业务明细。
+- 分析接口与审计查询都绑定 token 的 tenant；跨租户 run/审计一律 403 或不可见。
 
 ### 10.3 创建分析
 
@@ -1437,7 +1437,7 @@ class LLMProvider(Protocol):
 
 - `admin` 可用；
 - 支持 `tenant_id`、`run_id`、`decision`、`from`、`to`、`cursor`；
-- 跨租户只在审计/评测接口允许；
+- 只能读 JWT 所属租户；跨租户 `tenant_id` 返回 403（评测摘要是平台级静态结果，无租户业务数据）；
 - 返回只读字段，不含 PII。
 
 ### 10.8 OpenAPI
@@ -2346,10 +2346,10 @@ docker compose --profile seed run --rm seed
 
 | 项 | 状态 | 证据 |
 |---|---|---|
-| 审计查询 API | 完成 | `GET /api/v1/audit`，仅 `platform:audit` scope；支持 tenant/run/action/decision/from/to/before_id |
-| 审计写入 | 完成 | 登录、创建任务、完成、阻断/失败、读取报告均写 `audit_events` |
+| 审计查询 API | 完成 | `GET /api/v1/audit`，仅 `platform:audit` scope；支持 tenant/run/action/decision/from/to/before_id（OPT-27 起强制本租户） |
+| 审计写入 | 完成 | 登录/登录失败/限流、创建任务、完成、阻断/失败、读取报告均写 `audit_events` |
 | 治理页审计表 | 完成 | 最近 20 条：时间、租户、动作、决定、run；非 admin 显示权限提示 |
-| 审计测试 | 完成 | `test_audit_api.py`：权限、过滤、分页游标、跨租户审计 |
+| 审计测试 | 完成 | `test_audit_api.py`：权限、过滤、分页游标、跨租户审计 403（OPT-27） |
 
 ### 24.2 审计覆盖点
 
@@ -3419,3 +3419,43 @@ ruff / mypy → 通过
 - 缓存策略只覆盖 `/assets`；`index.html` 由 SPA fallback 返回 `no-cache`；
 - 轮询仍是 1s 基础间隔（终态停止），没有改为 SSE（docs/06 Q6 维持不做）；
 - 登录深链白名单是静态列表，新增页面需同步。
+
+### 25.28 OPT-27 安全默认值（完成，2026-11-27）
+
+**行为**：
+
+1. **JWT 启动校验**：空 `JWT_SECRET` 在所有环境都被拒绝；非 `development/local/test` 环境必须换掉默认开发密钥且长度 ≥32，否则 `Settings` 启动即 `ValidationError`。
+2. **审计强制本租户**：`GET /api/v1/audit` 的 `tenant_id` 参数只能等于 JWT 租户；传其他租户返回 403，查询永远按 `user.tenant_id` 过滤。
+3. **登录失败留痕**：密码错误 / 账号停用 / 未知邮箱写 `auth.login_failed`（`DENY`）；登录被限流写 `security.rate_limited`（`resource=auth.login`）。审计只记原因类型，不记密码或原始邮箱。
+
+**问题证据**：
+
+- `config.py` 的默认 JWT 密钥是公开串，且 `app_env` 从未参与校验；用默认串可签出任意租户的 admin token；
+- `/audit` 把 query 参数原样传给 `AuditService.list`，acme admin 可读 globex 审计；
+- 登录失败只 `limiter.hit`，不写审计；被限流也不写审计，暴力破解在唯一可信账本里不可见。
+
+**实现**：
+
+| 位置 | 变更 |
+|---|---|
+| `config.py` | `DEFAULT_DEV_JWT_SECRET` / `LOCAL_APP_ENVS`；`_jwt_secret_is_safe_outside_local` 校验空值、默认值、长度 |
+| `api/routes/audit.py` | `tenant_id` 与 JWT 不一致 → `ForbiddenError`；查询固定 `user.tenant_id` |
+| `services/auth.py` | 失败分支写 `auth.login_failed`（已知用户带 tenant/actor，未知邮箱用 `unknown`），不写邮箱/密码 |
+| `api/routes/auth.py` | 登录限流写 `security.rate_limited`（`resource=auth.login`） |
+| 测试 | `test_config.py` +5；`test_auth_audit.py` 新增 2；`test_audit_api.py` 跨租户改为 403；限流测试补审计断言 |
+
+**实测**：
+
+```text
+pytest backend/tests/unit/test_config.py -q → 17 passed
+pytest test_audit_api.py test_auth_audit.py test_rate_limit_integration.py -q → 29 passed
+pytest -q → 621 passed, 2 deselected (52.97s)
+ruff / mypy → 通过
+```
+
+**已知限制**：
+
+- 未知邮箱的失败审计使用 `tenant_id="unknown"`，租户 admin 看不到；要跨租户查看需要独立的平台角色/scope（未实现）；
+- 每次登录失败多一次审计事务；暴力破解仍受进程内限流约束（单实例，已知限制）；
+- compose 的 `APP_ENV=local` 仍使用默认开发密钥（本地演示）；生产部署必须设置 `APP_ENV=production` 并覆盖 `JWT_SECRET`；
+- 未做 JWT 撤销/登出黑名单、安全响应头（CSP/HSTS 等），不在本任务范围。

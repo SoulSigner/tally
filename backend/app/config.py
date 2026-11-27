@@ -21,6 +21,8 @@ DEFAULT_READER_DATABASE_URL = (
 DEFAULT_ADMIN_DATABASE_URL = (
     "postgresql+psycopg://tally_admin:dev_admin_password@localhost:5432/tally"
 )
+DEFAULT_DEV_JWT_SECRET = "dev-only-jwt-secret-change-me-0123456789"
+LOCAL_APP_ENVS = frozenset({"development", "local", "test"})
 
 
 class Settings(BaseSettings):
@@ -38,7 +40,7 @@ class Settings(BaseSettings):
     reader_database_url: str = DEFAULT_READER_DATABASE_URL
     admin_database_url: str = DEFAULT_ADMIN_DATABASE_URL
 
-    jwt_secret: SecretStr = SecretStr("dev-only-jwt-secret-change-me-0123456789")
+    jwt_secret: SecretStr = SecretStr(DEFAULT_DEV_JWT_SECRET)
     jwt_ttl_minutes: int = Field(default=30, ge=1, le=1440)
 
     deepseek_api_key: SecretStr = SecretStr("")
@@ -69,6 +71,24 @@ class Settings(BaseSettings):
         if "tally_admin" in value:
             raise ValueError("READER_DATABASE_URL must not use the tally_admin role")
         return value
+
+    @model_validator(mode="after")
+    def _jwt_secret_is_safe_outside_local(self) -> Settings:
+        secret = self.jwt_secret.get_secret_value()
+        if not secret.strip():
+            raise ValueError("JWT_SECRET must not be empty")
+        if self.app_env.strip().lower() in LOCAL_APP_ENVS:
+            return self
+        if secret == DEFAULT_DEV_JWT_SECRET:
+            raise ValueError(
+                "JWT_SECRET must be changed when APP_ENV is not development/local/test"
+            )
+        if len(secret) < 32:
+            raise ValueError(
+                "JWT_SECRET must be at least 32 characters when APP_ENV is not"
+                " development/local/test"
+            )
+        return self
 
     @model_validator(mode="after")
     def _heartbeat_must_beat_before_the_reaper(self) -> Settings:

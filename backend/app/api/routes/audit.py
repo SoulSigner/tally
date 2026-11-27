@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, Query
 
 from app.api.deps import CurrentUser, require_scope
 from app.api.schemas import AuditEventPayload, AuditListResponse
+from app.core.errors import ForbiddenError
 from app.services.audit import AuditService
 
 router = APIRouter(tags=["audit"])
@@ -26,8 +27,12 @@ def list_audit(
     before_id: Annotated[int | None, Query(ge=1)] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
 ) -> AuditListResponse:
+    if tenant_id is not None and tenant_id != user.tenant_id:
+        # A tenant admin must not read another tenant's audit trail. A future
+        # platform-wide role would need its own scope and endpoint.
+        raise ForbiddenError("cross-tenant audit access is not allowed")
     events = AuditService().list(
-        tenant_id=tenant_id,
+        tenant_id=user.tenant_id,
         run_id=run_id,
         decision=decision,
         action=action,

@@ -9,7 +9,7 @@ from __future__ import annotations
 import pytest
 from pydantic import SecretStr, ValidationError
 
-from app.config import Settings
+from app.config import DEFAULT_DEV_JWT_SECRET, Settings
 
 
 def make_settings(**overrides: object) -> Settings:
@@ -44,6 +44,32 @@ def test_secrets_are_masked_in_repr() -> None:
     assert isinstance(settings.jwt_secret, SecretStr)
     assert "super-secret-value" not in repr(settings)
     assert "super-secret-value" not in str(settings.jwt_secret)
+
+
+def test_non_local_env_rejects_the_default_jwt_secret() -> None:
+    with pytest.raises(ValidationError, match="JWT_SECRET"):
+        make_settings(app_env="production")
+
+
+def test_non_local_env_rejects_a_short_jwt_secret() -> None:
+    with pytest.raises(ValidationError, match="JWT_SECRET"):
+        make_settings(app_env="production", jwt_secret="short")
+
+
+def test_non_local_env_accepts_a_long_custom_secret() -> None:
+    settings = make_settings(app_env="production", jwt_secret="x" * 32)
+    assert settings.app_env == "production"
+
+
+def test_local_envs_keep_the_development_secret() -> None:
+    for app_env in ("development", "local", "test"):
+        settings = make_settings(app_env=app_env)
+        assert settings.jwt_secret.get_secret_value() == DEFAULT_DEV_JWT_SECRET
+
+
+def test_an_empty_jwt_secret_is_rejected_even_locally() -> None:
+    with pytest.raises(ValidationError, match="JWT_SECRET"):
+        make_settings(jwt_secret="")
 
 
 def test_env_variables_override_defaults(monkeypatch: pytest.MonkeyPatch) -> None:

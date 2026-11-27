@@ -41,7 +41,9 @@ def login(client: TestClient, email: str, password: str = DEMO_PASSWORD) -> dict
     return {"Authorization": f"Bearer {response.json()['access_token']}"}
 
 
-def test_repeated_login_failures_are_throttled_with_retry_after(client: TestClient) -> None:
+def test_repeated_login_failures_are_throttled_with_retry_after(
+    client: TestClient, admin_conn: Any
+) -> None:
     get_login_limiter().configure(limit=2, window_seconds=60)
 
     first = client.post(
@@ -62,6 +64,15 @@ def test_repeated_login_failures_are_throttled_with_retry_after(client: TestClie
     assert blocked.status_code == 429
     assert blocked.json()["error"]["code"] == "RATE_LIMITED"
     assert int(blocked.headers["Retry-After"]) > 0
+
+    audits = admin_conn.execute(
+        "SELECT decision, detail_json FROM platform.audit_events"
+        " WHERE action = 'security.rate_limited' AND resource = 'auth.login'"
+        " ORDER BY id DESC"
+    ).fetchall()
+    assert audits, "the login rate-limit denial must be audited"
+    assert audits[0][0] == "DENY"
+    assert "wrong-password" not in str(audits[0][1])
 
 
 def test_a_successful_login_clears_the_failure_counter(client: TestClient) -> None:

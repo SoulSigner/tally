@@ -89,7 +89,7 @@ flowchart LR
 | 参与者 | 说明 |
 |---|---|
 | 财务分析员 `analyst` | 发起对账、查看报告、导出 |
-| 平台管理员 `admin` | 查看审计、策略和评测；不跨租户执行分析 |
+| 平台管理员 `admin` | 查看本租户审计、策略和评测；不跨租户执行分析或读审计 |
 | Worker | 后台执行分析任务，推进 LangGraph |
 | DeepSeek | 提供 PlanSpec / Report Writer 的生成能力 |
 | PostgreSQL | 业务数据、平台状态、审计和评测结果的唯一存储 |
@@ -542,7 +542,7 @@ snapshot_id = sha256(data_version | as_of | rule_version | tenant_id)
 | GET | `/analyses/{id}/report` | owner/tenant admin | 报告 Markdown / JSON |
 | GET | `/analyses/{id}/evidence/{query_id}` | owner/tenant admin | 证据抽屉 |
 | GET | `/catalog/metrics` | auth | 语义层指标列表 |
-| GET | `/audit` | admin | 审计查询，分页/筛选；仅审计/评测可跨租户，不能跨租户分析 |
+| GET | `/audit` | admin | 审计查询，分页/筛选；只能读 JWT 所属租户，不能跨租户分析或读审计 |
 | GET | `/eval/summary` | admin | 评测摘要 |
 | GET | `/healthz` | public | 存活 |
 | GET | `/readyz` | public | 依赖就绪 |
@@ -1076,7 +1076,7 @@ MVP 不做 Prometheus/Grafana；通过 `/eval/summary` 和 `run_events` 展示�
 |---|---|
 | `DATABASE_URL` | app_role 连接 |
 | `READER_DATABASE_URL` | reader_role 连接 |
-| `JWT_SECRET` | JWT 签名 |
+| `JWT_SECRET` | JWT 签名；非 `development/local/test` 必须覆盖为 ≥32 字符，否则启动失败 |
 | `DEEPSEEK_API_KEY` | 服务端 Key |
 | `DEEPSEEK_BASE_URL` | OpenAI-compatible endpoint |
 | `DEEPSEEK_MODEL` | 默认 `deepseek-chat` |

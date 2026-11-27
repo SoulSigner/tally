@@ -124,7 +124,7 @@ def test_audit_pagination_returns_a_cursor(
     )
 
 
-def test_admin_can_audit_cross_tenant_activity(
+def test_admin_cannot_audit_another_tenants_activity(
     client: TestClient,
     admin_headers: dict[str, str],
     globex_headers: dict[str, str],
@@ -134,7 +134,15 @@ def test_admin_can_audit_cross_tenant_activity(
     response = client.get(
         f"/api/v1/audit?tenant_id=globex-demo&run_id={run_id}", headers=admin_headers
     )
+
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "FORBIDDEN"
+
+
+def test_admin_can_audit_its_own_tenant(
+    client: TestClient, admin_headers: dict[str, str]
+) -> None:
+    response = client.get("/api/v1/audit?tenant_id=acme-retail&limit=5", headers=admin_headers)
+
     assert response.status_code == 200
-    events = response.json()["events"]
-    assert events
-    assert {event["tenant_id"] for event in events} == {"globex-demo"}
+    assert all(event["tenant_id"] == "acme-retail" for event in response.json()["events"])

@@ -1,4 +1,4 @@
-﻿# Tally 验收与验证报告
+# Tally 验收与验证报告
 
 > 版本：v1.0  
 > 日期：2026-11-26  
@@ -27,8 +27,8 @@
 
 ```powershell
 ruff check backend        # All checks passed
-pytest -q                 # 613 passed（默认排除 llm）；含 2 条 llm 共 615
-pytest --cov=app          # 后端覆盖率 92%（3879/4202 行）
+pytest -q                 # 621 passed（默认排除 llm）；含 2 条 llm 共 623
+pytest --cov=app          # 后端覆盖率 92%（3900/4223 行）
 cd frontend; npm test     # 66 passed
 cd frontend; npm run build# tsc --noEmit + vite build 成功
 ```
@@ -564,6 +564,26 @@ ruff / mypy                → 通过
 
 > 构建产物 JS 388.61 kB / gzip 123.71 kB；本轮未做路由级懒加载，`react-markdown` 仍在主 chunk（约 43%）。
 
+### 2.34 迭代验证（OPT-27 安全默认值，2026-11-27）
+
+```text
+pytest backend/tests/unit/test_config.py -q → 17 passed
+pytest test_audit_api.py test_auth_audit.py test_rate_limit_integration.py -q → 29 passed
+pytest -q                  → 621 passed, 2 deselected (52.97s)
+pytest --cov=app           → 92%（3900/4223 行）
+ruff / mypy                → 通过
+```
+
+关键断言：
+
+- `APP_ENV=production` + 默认 JWT 密钥 / 短密钥 / 空密钥 → `ValidationError`；`development/local/test` 保留开发密钥；
+- acme admin 请求 `/audit?tenant_id=globex-demo` → 403；本租户查询仍 200 且只返回本租户；
+- 错误密码与未知邮箱写 `auth.login_failed`（`DENY`），detail 不含邮箱或密码；未知邮箱使用 `tenant_id=unknown`；
+- 登录限流写 `security.rate_limited`（`resource=auth.login`），detail 不含密码；
+- 既有审计链/篡改检测用例仍通过（新增失败审计也进入哈希链）。
+
+> 本次不改分析链路，`run_eval` 未重跑，仍为 20/20、12/12、P95 576 ms。
+
 ---
 
 ## 3. Definition of Done 对照
@@ -571,7 +591,7 @@ ruff / mypy                → 通过
 | 项 | 证据 | 状态 |
 |---|---|---|
 | 先写失败测试并确认 RED | 各阶段实现记录（P1 §20、P5 §23、恢复缺陷复现测试） | ✅ |
-| 最小实现转 GREEN | `pytest` 613 passed（默认）；后端覆盖率 92% | ✅ |
+| 最小实现转 GREEN | `pytest` 621 passed（默认）；后端覆盖率 92% | ✅ |
 | 回归测试 | 全量 pytest + 前端测试 | ✅ |
 | `ruff check` | All checks passed | ✅ |
 | 前端构建 | `npm run build` 成功 | ✅ |
