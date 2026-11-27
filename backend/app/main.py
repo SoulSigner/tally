@@ -8,6 +8,9 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.gzip import GZipMiddleware
+from starlette.responses import Response
+from starlette.types import Scope
 
 from app.api.errors import register_error_handlers
 from app.api.routes import analyses, audit, auth, catalog, eval, health
@@ -15,6 +18,16 @@ from app.core.request_context import RequestIdMiddleware
 
 FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 RESERVED_PREFIXES = ("api/", "healthz", "readyz", "docs", "openapi.json", "redoc")
+
+
+class ImmutableStaticFiles(StaticFiles):
+    """Vite emits content-hashed filenames, so assets can be cached forever."""
+
+    async def get_response(self, path: str, scope: Scope) -> Response:
+        response = await super().get_response(path, scope)
+        if response.status_code == 200:
+            response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        return response
 
 # Windows maps .js to text/plain in the registry, which makes browsers reject
 # ES module scripts served by Starlette's StaticFiles. Pin the asset MIME types.
@@ -36,7 +49,11 @@ def _mount_frontend(app: FastAPI) -> None:
         return
     assets_dir = FRONTEND_DIST / "assets"
     if assets_dir.is_dir():
-        app.mount("/assets", StaticFiles(directory=assets_dir), name="assets")
+        app.mount(
+            "/assets",
+            ImmutableStaticFiles(directory=assets_dir),
+            name="assets",
+        )
 
     @app.get("/{full_path:path}", include_in_schema=False)
     def spa_fallback(full_path: str) -> FileResponse:
@@ -45,7 +62,8 @@ def _mount_frontend(app: FastAPI) -> None:
         index = FRONTEND_DIST / "index.html"
         if not index.is_file():
             raise HTTPException(status_code=404, detail="Frontend not built")
-        return FileResponse(index)
+        # The shell must be revalidated so a deploy is picked up immediately.
+        return FileResponse(index, headers={"Cache-Control": "no-cache"})
 
 
 def create_app() -> FastAPI:
@@ -55,6 +73,7 @@ def create_app() -> FastAPI:
         description="收入对账与指标口径治理 Agent",
     )
     app.add_middleware(RequestIdMiddleware)
+    app.add_middleware(GZipMiddleware, minimum_size=500)
     register_error_handlers(app)
     app.include_router(health.router)
     app.include_router(auth.router, prefix="/api/v1")

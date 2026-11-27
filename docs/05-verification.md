@@ -1,4 +1,4 @@
-# Tally 验收与验证报告
+﻿# Tally 验收与验证报告
 
 > 版本：v1.0  
 > 日期：2026-11-26  
@@ -27,9 +27,9 @@
 
 ```powershell
 ruff check backend        # All checks passed
-pytest -q                 # 610 passed（默认排除 llm）；含 2 条 llm 共 612
-pytest --cov=app          # 后端覆盖率 92%（3869/4192 行）
-cd frontend; npm test     # 59 passed
+pytest -q                 # 613 passed（默认排除 llm）；含 2 条 llm 共 615
+pytest --cov=app          # 后端覆盖率 92%（3879/4202 行）
+cd frontend; npm test     # 66 passed
 cd frontend; npm run build# tsc --noEmit + vite build 成功
 ```
 
@@ -543,6 +543,27 @@ ruff / mypy                                            → 通过
 > 全量 20 题真实 DeepSeek 评测未重跑（本次只跑 2 条真实 smoke）；mock 调用数 54 → 36，
 > 真实 P95 预期少一次 LLM 往返，但未实测。
 
+### 2.33 迭代验证（OPT-26 前端状态隔离 / 轮询 / 静态缓存，2026-11-27）
+
+```text
+cd frontend; npm test      → 66 passed（17 files）
+cd frontend; npm run build → 成功；JS 388.61 kB / gzip 123.71 kB
+pytest backend/tests/unit/test_static_assets.py -q → 3 passed
+pytest -q                  → 613 passed, 2 deselected (53.19s)
+pytest --cov=app           → 92%（3879/4202 行）
+ruff / mypy                → 通过
+```
+
+关键断言：
+
+- 切 run 后旧报告 / 旧 SQL 不再渲染（`ReportPanel`、`EvidenceDrawer` 组件测试）；
+- 轮询在 `runId` 变化时立即清空旧 `detail`；隐藏页不发请求、可见后立即恢复；失败按 2s → 4s 退避；
+- `/assets` 哈希文件带 `Cache-Control: immutable` + `max-age=31536000` 且 gzip 压缩；
+  SPA shell 为 `no-cache`；不存在的资源不会冒充 immutable；
+- 登录 `next=/governance` 登录后进入治理页；`next=https://...` 被拒绝并回落到 `/analysis`。
+
+> 构建产物 JS 388.61 kB / gzip 123.71 kB；本轮未做路由级懒加载，`react-markdown` 仍在主 chunk（约 43%）。
+
 ---
 
 ## 3. Definition of Done 对照
@@ -550,7 +571,7 @@ ruff / mypy                                            → 通过
 | 项 | 证据 | 状态 |
 |---|---|---|
 | 先写失败测试并确认 RED | 各阶段实现记录（P1 §20、P5 §23、恢复缺陷复现测试） | ✅ |
-| 最小实现转 GREEN | `pytest` 610 passed（默认）；后端覆盖率 92% | ✅ |
+| 最小实现转 GREEN | `pytest` 613 passed（默认）；后端覆盖率 92% | ✅ |
 | 回归测试 | 全量 pytest + 前端测试 | ✅ |
 | `ruff check` | All checks passed | ✅ |
 | 前端构建 | `npm run build` 成功 | ✅ |

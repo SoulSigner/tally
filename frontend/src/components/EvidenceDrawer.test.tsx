@@ -56,6 +56,23 @@ describe("EvidenceDrawer", () => {
     expect(screen.getByText(/"tenant_id": "acme-retail"/)).toBeInTheDocument();
   });
 
+  it("clears the previous evidence when the selected query changes", async () => {
+    vi.spyOn(api, "getEvidence")
+      .mockResolvedValueOnce(EVIDENCE)
+      .mockReturnValueOnce(new Promise(() => undefined));
+    const { rerender } = render(
+      <EvidenceDrawer runId="run_1" queryKey="control_totals" onClose={() => undefined} />,
+    );
+    expect(await screen.findByText(/FROM analytics.orders/)).toBeInTheDocument();
+
+    rerender(
+      <EvidenceDrawer runId="run_1" queryKey="samples_timing" onClose={() => undefined} />,
+    );
+
+    expect(screen.queryByText(/FROM analytics.orders/)).not.toBeInTheDocument();
+    expect(screen.getByText("samples_timing")).toBeInTheDocument();
+  });
+
   it("calls onClose from the close button", async () => {
     vi.spyOn(api, "getEvidence").mockResolvedValue(EVIDENCE);
     const onClose = vi.fn();

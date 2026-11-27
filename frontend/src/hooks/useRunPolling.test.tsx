@@ -1,4 +1,4 @@
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { api } from "../api/client";
@@ -39,9 +39,69 @@ function detail(status: RunDetail["run"]["status"]): RunDetail {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.useRealTimers();
+  Reflect.deleteProperty(document, "visibilityState");
 });
 
 describe("useRunPolling", () => {
+  it("clears the previous run while the next one loads", async () => {
+    vi.spyOn(api, "getRun").mockImplementation((runId) =>
+      runId === "run_1" ? Promise.resolve(detail("COMPLETED")) : new Promise(() => undefined),
+    );
+    const { result, rerender } = renderHook(
+      ({ runId }: { runId: string }) => useRunPolling(runId, 10),
+      { initialProps: { runId: "run_1" } },
+    );
+    await waitFor(() => expect(result.current.detail).not.toBeNull());
+
+    rerender({ runId: "run_2" });
+
+    expect(result.current.detail).toBeNull();
+    expect(result.current.loading).toBe(true);
+  });
+
+  it("does not poll while the tab is hidden", async () => {
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      value: "hidden",
+    });
+    const spy = vi.spyOn(api, "getRun").mockResolvedValue(detail("RUNNING"));
+
+    renderHook(() => useRunPolling("run_test", 10));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(spy).not.toHaveBeenCalled();
+
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      value: "visible",
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+
+    await waitFor(() => expect(spy).toHaveBeenCalled());
+  });
+
+  it("backs off exponentially after a failed request", async () => {
+    vi.useFakeTimers();
+    const spy = vi.spyOn(api, "getRun").mockRejectedValue(new Error("网络错误"));
+    const { result } = renderHook(() => useRunPolling("run_test", 1000));
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(result.current.error).toBe("网络错误");
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    expect(spy).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    expect(spy).toHaveBeenCalledTimes(2);
+  });
+
   it("stops polling once the run reaches a terminal state", async () => {
     const spy = vi.spyOn(api, "getRun").mockResolvedValue(detail("COMPLETED"));
     const { result } = renderHook(() => useRunPolling("run_test", 10));

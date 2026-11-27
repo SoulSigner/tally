@@ -1,5 +1,5 @@
 import { Copy, Download, FileText, Printer } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
@@ -18,27 +18,49 @@ export default function ReportPanel({ runId, reportUrl }: ReportPanelProps) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const requestSeq = useRef(0);
+
+  useEffect(() => {
+    // Switching runs must not keep showing (or copy/download) the old report.
+    requestSeq.current += 1;
+    setReport(null);
+    setOpen(false);
+    setError(null);
+    setCopied(false);
+    setLoading(false);
+  }, [runId]);
+
+  const currentReport = report?.run_id === runId ? report : null;
 
   const loadReport = async (): Promise<void> => {
+    const requestId = ++requestSeq.current;
     setLoading(true);
     setError(null);
     try {
       const payload = await api.getReport(runId);
+      if (requestId !== requestSeq.current) {
+        return;
+      }
       setReport(payload);
       setOpen(true);
     } catch (requestError) {
+      if (requestId !== requestSeq.current) {
+        return;
+      }
       setError(requestError instanceof Error ? requestError.message : "报告加载失败");
     } finally {
-      setLoading(false);
+      if (requestId === requestSeq.current) {
+        setLoading(false);
+      }
     }
   };
 
   const copyMarkdown = async (): Promise<void> => {
-    if (!report) {
+    if (!currentReport) {
       return;
     }
     try {
-      await navigator.clipboard.writeText(report.markdown);
+      await navigator.clipboard.writeText(currentReport.markdown);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1500);
     } catch {
@@ -47,14 +69,14 @@ export default function ReportPanel({ runId, reportUrl }: ReportPanelProps) {
   };
 
   const downloadMarkdown = (): void => {
-    if (!report) {
+    if (!currentReport) {
       return;
     }
-    const blob = new Blob([report.markdown], { type: "text/markdown;charset=utf-8" });
+    const blob = new Blob([currentReport.markdown], { type: "text/markdown;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `${report.run_id}-report.md`;
+    link.download = `${currentReport.run_id}-report.md`;
     link.click();
     URL.revokeObjectURL(url);
   };
@@ -74,13 +96,13 @@ export default function ReportPanel({ runId, reportUrl }: ReportPanelProps) {
           <button
             type="button"
             className="button button--primary"
-            onClick={report ? () => setOpen((value) => !value) : loadReport}
+            onClick={currentReport ? () => setOpen((value) => !value) : loadReport}
             disabled={!reportUrl || loading}
           >
             <FileText size={16} aria-hidden="true" />
-            {loading ? "加载中…" : open ? "收起报告" : "查看报告"}
+            {loading ? "加载中…" : currentReport && open ? "收起报告" : "查看报告"}
           </button>
-          {report && (
+          {currentReport && (
             <>
               <button type="button" className="button button--ghost" onClick={copyMarkdown}>
                 <Copy size={16} aria-hidden="true" />
@@ -103,9 +125,9 @@ export default function ReportPanel({ runId, reportUrl }: ReportPanelProps) {
         </div>
       </header>
       {error && <StateView kind="error" title="报告加载失败" message={error} />}
-      {report && open && (
+      {currentReport && open && (
         <article className="report markdown">
-          <Markdown remarkPlugins={[remarkGfm]}>{report.markdown}</Markdown>
+          <Markdown remarkPlugins={[remarkGfm]}>{currentReport.markdown}</Markdown>
         </article>
       )}
     </section>

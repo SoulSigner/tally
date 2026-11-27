@@ -20,12 +20,16 @@ export default function EvidenceDrawer({ runId, queryKey, onClose }: EvidenceDra
   useFocusTrap(drawerRef, Boolean(queryKey));
 
   useEffect(() => {
+    // A different query (or run) must never render the previous SQL while the
+    // new request is in flight.
+    setEvidence(null);
+    setError(null);
     if (!queryKey) {
+      setLoading(false);
       return;
     }
     let cancelled = false;
     setLoading(true);
-    setError(null);
     api
       .getEvidence(runId, queryKey)
       .then((payload) => {
@@ -62,6 +66,10 @@ export default function EvidenceDrawer({ runId, queryKey, onClose }: EvidenceDra
     return null;
   }
 
+  // The effect clears stale state, but a render can still happen before it
+  // runs; never show another query's SQL even for one frame.
+  const current = evidence?.query_key === queryKey ? evidence : null;
+
   return (
     <aside
       ref={drawerRef}
@@ -83,46 +91,46 @@ export default function EvidenceDrawer({ runId, queryKey, onClose }: EvidenceDra
       <div className="drawer__body">
         {loading && <StateView kind="loading" title="正在读取证据" />}
         {error && <StateView kind="error" title="证据加载失败" message={error} />}
-        {evidence && (
+        {current && (
           <>
             <dl className="evidence-meta">
               <div>
                 <dt>用途</dt>
-                <dd>{evidence.purpose}</dd>
+                <dd>{current.purpose}</dd>
               </div>
               <div>
                 <dt>返回行数</dt>
-                <dd className="num">{evidence.row_count ?? "—"}</dd>
+                <dd className="num">{current.row_count ?? "—"}</dd>
               </div>
               <div>
                 <dt>耗时</dt>
-                <dd className="num">{evidence.latency_ms ?? "—"} ms</dd>
+                <dd className="num">{current.latency_ms ?? "—"} ms</dd>
               </div>
               <div>
                 <dt>快照</dt>
                 <dd>
-                  <code>{evidence.snapshot_id}</code>
+                  <code>{current.snapshot_id}</code>
                 </dd>
               </div>
               <div>
                 <dt>SQL hash</dt>
                 <dd>
-                  <code>{evidence.sql_hash}</code>
+                  <code>{current.sql_hash}</code>
                 </dd>
               </div>
               <div>
                 <dt>结果 hash</dt>
                 <dd>
-                  <code>{evidence.result_hash}</code>
+                  <code>{current.result_hash}</code>
                 </dd>
               </div>
             </dl>
             <h3>参数化 SQL</h3>
-            <pre className="code-block">{evidence.sql}</pre>
+            <pre className="code-block">{current.sql}</pre>
             <h3>参数</h3>
-            <pre className="code-block">{JSON.stringify(evidence.params, null, 2)}</pre>
+            <pre className="code-block">{JSON.stringify(current.params, null, 2)}</pre>
             <h3>结果摘要</h3>
-            <pre className="code-block">{JSON.stringify(evidence.result, null, 2)}</pre>
+            <pre className="code-block">{JSON.stringify(current.result, null, 2)}</pre>
           </>
         )}
       </div>

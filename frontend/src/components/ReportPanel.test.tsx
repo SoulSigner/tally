@@ -39,6 +39,28 @@ describe("ReportPanel", () => {
     expect(screen.getByText("报告未就绪")).toBeInTheDocument();
   });
 
+  it("does not keep the previous run's report after switching runs", async () => {
+    vi.spyOn(api, "getReport").mockResolvedValue({
+      run_id: "run_1",
+      markdown: "# 2026-10 旧报告\n\n- 旧数字：-¥372,000.00",
+      structured: {},
+      claim_refs: ["C0"],
+      rule_version: "v1.3",
+      snapshot_id: "snap",
+    });
+    const { rerender } = render(
+      <ReportPanel runId="run_1" reportUrl="/api/v1/analyses/run_1/report" />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /查看报告/ }));
+    expect(await screen.findByText(/旧数字/)).toBeInTheDocument();
+
+    rerender(<ReportPanel runId="run_2" reportUrl="/api/v1/analyses/run_2/report" />);
+
+    expect(screen.queryByText(/旧数字/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /查看报告/ })).toBeEnabled();
+  });
+
   it("exposes a print action that uses the print stylesheet", async () => {
     vi.spyOn(api, "getReport").mockResolvedValue({
       run_id: "run_1",

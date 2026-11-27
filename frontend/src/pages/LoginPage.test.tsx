@@ -95,6 +95,40 @@ describe("LoginPage", () => {
     );
   });
 
+  it("honors a governance deep link after login", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse(LOGIN_PAYLOAD)));
+    renderLogin("/login?next=%2Fgovernance");
+
+    fireEvent.change(screen.getByLabelText("邮箱"), {
+      target: { value: "analyst@acme.test" },
+    });
+    fireEvent.change(screen.getByLabelText("密码"), {
+      target: { value: "tally-demo-2026" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "登录" }));
+
+    await waitFor(() =>
+      expect(screen.getByTestId("location")).toHaveTextContent("/governance"),
+    );
+  });
+
+  it("ignores an external next target", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse(LOGIN_PAYLOAD)));
+    renderLogin("/login?next=https%3A%2F%2Fevil.test%2Fanalysis");
+
+    fireEvent.change(screen.getByLabelText("邮箱"), {
+      target: { value: "analyst@acme.test" },
+    });
+    fireEvent.change(screen.getByLabelText("密码"), {
+      target: { value: "tally-demo-2026" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "登录" }));
+
+    await waitFor(() =>
+      expect(screen.getByTestId("location")).toHaveTextContent("/analysis"),
+    );
+  });
+
   it("keeps the user on the form when the credentials are rejected", async () => {
     vi.stubGlobal(
       "fetch",

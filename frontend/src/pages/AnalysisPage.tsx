@@ -138,6 +138,11 @@ export default function AnalysisPage() {
   const detailStatus = detail?.run.status;
 
   useEffect(() => {
+    // The drawer belongs to a run; a stale key would open another run's query.
+    setEvidenceKey(null);
+  }, [runId]);
+
+  useEffect(() => {
     if (detailStatus && TERMINAL_STATUSES.has(detailStatus)) {
       void refreshHistory();
     }

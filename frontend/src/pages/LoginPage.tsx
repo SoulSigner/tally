@@ -11,13 +11,18 @@ interface FormErrors {
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const DEFAULT_LANDING = "/analysis";
+const ALLOWED_NEXT_PREFIXES = ["/analysis", "/governance", "/evaluation"];
 
 function safeNextPath(candidate: string | null): string {
-  // Only in-app analysis deep links are honored; never an absolute URL.
-  if (candidate && candidate.startsWith("/analysis")) {
-    return candidate;
+  // Only in-app deep links are honored; never an absolute or protocol-relative URL.
+  if (!candidate || !candidate.startsWith("/") || candidate.startsWith("//")) {
+    return DEFAULT_LANDING;
   }
-  return DEFAULT_LANDING;
+  const path = candidate.split(/[?#]/, 1)[0];
+  const allowed = ALLOWED_NEXT_PREFIXES.some(
+    (prefix) => path === prefix || path.startsWith(`${prefix}/`),
+  );
+  return allowed ? candidate : DEFAULT_LANDING;
 }
 
 export default function LoginPage() {

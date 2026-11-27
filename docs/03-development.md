@@ -1,4 +1,4 @@
-# Tally 开发文档
+﻿# Tally 开发文档
 
 > 副标题：收入对账与指标口径治理 Agent  
 > 版本：v0.1  
@@ -3378,3 +3378,44 @@ ruff / mypy → 通过
 - 旧 run 的 `plan` payload 不含 specs（OPT-22 的 `query_plan` payload 有），恢复仍兼容；
 - `query_plan` 保留为独立阶段（UI/事件/恢复不变），只是不再调用 LLM；
 - 真实 P95 预期减少约一次调用，但未实测，不把 mock 数字当真实成绩。
+
+### 25.27 OPT-26 前端状态隔离 / 轮询降载 / 静态资源缓存（完成，2026-11-27）
+
+**行为**：
+
+1. **切 run 不串台**：`ReportPanel` 在 `runId` 变化时重置，并只在 `report.run_id === runId` 时渲染；
+   `EvidenceDrawer` 在 `queryKey` 变化时清空，并只在 `evidence.query_key === queryKey` 时渲染；
+   `AnalysisPage` 切 run 时关闭证据抽屉。
+2. **轮询降载**：`runId` 变化立即清空旧 `detail`；页面隐藏时不发请求，`visibilitychange` 可见后立即恢复；
+   失败按 2s → 4s → 8s → 15s 指数退避；终态停止轮询。
+3. **静态资源**：`/assets` 的哈希文件返回 `Cache-Control: public, max-age=31536000, immutable`；
+   SPA shell 返回 `no-cache`；`GZipMiddleware` 压缩 ≥500 B 的响应。
+4. **登录深链**：`next` 允许 `/analysis`、`/governance`、`/evaluation`；拒绝绝对 URL 与 `//` 协议相对 URL。
+
+**实现**：
+
+| 位置 | 变更 |
+|---|---|
+| `main.py` | `ImmutableStaticFiles`；`GZipMiddleware(minimum_size=500)`；SPA shell `Cache-Control: no-cache` |
+| `useRunPolling.ts` | runId 切换清空、visibility 暂停/恢复、指数退避、终态停止 |
+| `ReportPanel.tsx` / `EvidenceDrawer.tsx` | runId/queryKey 变化重置 + 渲染期归属校验 + 请求序号防旧响应 |
+| `AnalysisPage.tsx` | 切 run 关闭证据抽屉 |
+| `LoginPage.tsx` | `safeNextPath` 允许三类页面，拦截外部 URL |
+| 测试 | 前端 +7（ReportPanel 1、EvidenceDrawer 1、polling 3、Login 2）；后端 +3 静态资源契约 |
+
+**实测**：
+
+```text
+cd frontend; npm test → 66 passed（17 files）
+cd frontend; npm run build → 成功；JS 388.61 kB / gzip 123.71 kB
+pytest backend/tests/unit/test_static_assets.py -q → 3 passed
+pytest -q → 613 passed, 2 deselected (53.19s)
+ruff / mypy → 通过
+```
+
+**已知限制**：
+
+- 未做路由级 `React.lazy`；gzip 只降低传输体积，解析/执行成本不变，`react-markdown` 仍在主 chunk（约 43%）；
+- 缓存策略只覆盖 `/assets`；`index.html` 由 SPA fallback 返回 `no-cache`；
+- 轮询仍是 1s 基础间隔（终态停止），没有改为 SSE（docs/06 Q6 维持不做）；
+- 登录深链白名单是静态列表，新增页面需同步。
