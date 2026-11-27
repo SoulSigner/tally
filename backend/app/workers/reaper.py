@@ -11,6 +11,7 @@ from typing import Any
 from app.config import Settings, get_settings
 from app.core.logging import configure_logging
 from app.services.runs import RunService
+from app.workers.health import record_reaper_poll
 
 logger = logging.getLogger("tally.reaper")
 
@@ -28,7 +29,16 @@ class Reaper:
         self.interval_seconds = interval_seconds
 
     def run_once(self) -> int:
-        recovered = self.runs.recover_stale()
+        recovered = 0
+        try:
+            recovered = self.runs.recover_stale()
+        finally:
+            # Liveness is about the loop still running, not about recovering
+            # something on this pass; a failing query must still restart cleanly.
+            try:
+                record_reaper_poll()
+            except Exception:
+                logger.warning("could not record the reaper poll marker")
         if recovered:
             logger.warning(
                 "requeued stale runs",

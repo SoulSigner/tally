@@ -60,3 +60,9 @@ def test_the_reaper_receives_the_shared_application_environment() -> None:
 def test_the_database_port_is_bound_to_loopback_only() -> None:
     """The local stack must not expose PostgreSQL on every host interface."""
     assert compose_services()["db"]["ports"] == ["127.0.0.1:5432:5432"]
+
+
+def test_the_reaper_has_a_liveness_healthcheck() -> None:
+    reaper = compose_services()["reaper"]
+
+    assert "app.workers.reaper_healthcheck" in " ".join(reaper["healthcheck"]["test"])

@@ -3812,3 +3812,61 @@ GET /api/v1/ops/metrics（admin）→ 200
 - worker 列表在 OPT-35 前仍读旧的单 key，多 worker 会互相覆盖；
 - `reaper` 在 OPT-35 前为 null（reaper 还没写心跳）；
 - 只提供 API，没有治理页图表；Prometheus 仍不引入。
+
+### 25.35 OPT-35 Worker 水平扩展 + reaper 健康检查（完成，2026-11-27）
+
+**行为**：worker 心跳改为 `worker_last_poll:<worker_id>`，健康检查接受任意一个新鲜 marker，
+并兼容旧单 key 一个版本；reaper 每轮写 `reaper_last_poll`，新增
+`python -m app.workers.reaper_healthcheck` 与 compose healthcheck；文档写
+`docker compose up --scale worker=2`。
+
+**问题证据**：
+
+- `worker_last_poll` 是单 key，多 worker 会互相覆盖，健康检查只能看到一个 worker；
+- reaper 没有 healthcheck，hang 住时 Docker 仍显示 healthy；
+- `docker compose up --scale worker=2` 没有文档与验证。
+
+**实现**：
+
+| 位置 | 变更 |
+|---|---|
+| `workers/health.py` | `worker_poll_key()`；`record_worker_poll` 写 per-worker key；`_read_worker_markers()` 读 `key = worker_last_poll OR key LIKE worker_last_poll:%`；`check()` 选最年轻的 marker，旧 key 仍可读；`record_reaper_poll`/`check_reaper`（unreadable/old/missing 分支） |
+| `workers/reaper.py` | `run_once()` 在 `finally` 写 reaper marker（循环活着即 liveness，失败不影响标记） |
+| `workers/reaper_healthcheck.py` | CLI 输出 `reaper healthy=...`，0/1 退出码，支持 `WORKER_HEALTH_MAX_AGE_SECONDS` |
+| `docker-compose.yml` | reaper healthcheck 指向新 CLI；worker 仍用 healthcheck CLI |
+| `api/services/ops.py` | 已有的 `worker_last_poll*` 查询天然支持多 worker；reaper 字段在标记出现后返回 |
+| 测试 | `test_worker_health.py` 新增两个 worker 独立 marker、杀一个另一个仍健康；`test_reaper_health.py` 7 条；compose 契约 1 条 |
+
+**TDD 证据**：
+
+```text
+RED（改动前）：
+pytest backend/tests/integration/test_worker_health.py \
+  backend/tests/integration/test_reaper_health.py \
+  backend/tests/unit/test_compose_services.py -q
+  → 7 failed, 16 passed
+
+GREEN（改动后）：
+  → 23 passed（随后新增 2 条 CLI/杀 worker 用例 → 25 passed）
+pytest -q --cov=app → 678 passed, 2 deselected (71.27s)；94%（4725 行 / 281 未覆盖）
+ruff check backend → All checks passed
+```
+
+**关键断言**：
+
+- `record_worker_poll("worker_a")` 与 `"worker_b"` 生成两个 key，`check()` 仍 healthy；
+- 一个 worker 的 marker 过期、另一个新鲜 → healthy；删掉新鲜 marker 只剩过期 → unhealthy；
+- 旧 `worker_last_poll` key 仍被读取（兼容一个版本），新代码不再写它；
+- 无 reaper marker → unhealthy（`has not polled`）；旧 marker → unhealthy（`last poll`）；
+  unreadable → unhealthy（`unreadable`）；`Reaper.run_once()` 后 marker 出现；
+- reaper CLI 在新鲜 marker 时 exit 0、缺失时 exit 1，输出 `reaper healthy=...`；
+- compose reaper healthcheck 指向 `app.workers.reaper_healthcheck`。
+
+**已知限制**：
+
+- 本机 Docker Hub 不可达，未实际执行 `docker compose up --scale worker=2`；逻辑用两个 marker
+  的集成测试覆盖，容器级验收留待有镜像的环境；
+- 多 worker 的连接池按实例放大，未做压测；建议按 `DB_POOL_SIZE` 与 worker 数调整；
+- 旧单 key 只读兼容一个版本，后续可删除；
+- reaper 在 `recover_stale()` 失败时仍写 marker（进程活着），健康检查不区分“活着但一直报错”，
+  需要看日志/ops 指标。

@@ -1,9 +1,11 @@
-"""Worker liveness: last poll marker plus a healthcheck CLI.
+"""Worker/reaper liveness markers and the healthcheck CLIs.
 
-The worker refreshes `platform.app_meta.worker_last_poll` between runs. A long
-stage does not look idle either: the heartbeat keeper keeps `heartbeat_at` fresh
-on the locked run, so the healthcheck accepts "fresh poll OR a run we are
-currently executing". Docker uses this through `python -m app.workers.healthcheck`.
+Each worker writes its own `worker_last_poll:<worker_id>` marker so two workers
+do not overwrite each other; the legacy single `worker_last_poll` key is still
+read for one release. A long stage does not look idle either: the heartbeat
+keeper keeps `heartbeat_at` fresh on the locked run, so the healthcheck accepts
+"a fresh poll OR a run currently executing". The reaper writes
+`reaper_last_poll` every loop and has its own CLI.
 """
 
 from __future__ import annotations
@@ -19,25 +21,9 @@ from app.core.canonical import canonical_json
 from app.db.session import get_session_factory, session_scope
 
 WORKER_POLL_KEY = "worker_last_poll"
+REAPER_POLL_KEY = "reaper_last_poll"
 DEFAULT_MAX_AGE_SECONDS = 90.0
 DEFAULT_ACTIVE_RUN_WINDOW_SECONDS = 90.0
-
-
-def record_worker_poll(worker_id: str, *, now: datetime | None = None) -> None:
-    payload = {
-        "worker_id": worker_id,
-        "at": (now or datetime.now(UTC)).isoformat(timespec="microseconds"),
-    }
-    with session_scope() as session:
-        session.execute(
-            text(
-                "INSERT INTO platform.app_meta (key, value)"
-                " VALUES (:key, :value)"
-                " ON CONFLICT (key) DO UPDATE"
-                " SET value = EXCLUDED.value, updated_at = now()"
-            ),
-            {"key": WORKER_POLL_KEY, "value": canonical_json(payload)},
-        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,20 +32,90 @@ class WorkerHealth:
     detail: str
 
 
-def _read_last_poll() -> dict[str, object] | None:
+def worker_poll_key(worker_id: str) -> str:
+    return f"{WORKER_POLL_KEY}:{worker_id}"
+
+
+def _write_marker(key: str, payload: dict[str, object]) -> None:
+    with session_scope() as session:
+        session.execute(
+            text(
+                "INSERT INTO platform.app_meta (key, value)"
+                " VALUES (:key, :value)"
+                " ON CONFLICT (key) DO UPDATE"
+                " SET value = EXCLUDED.value, updated_at = now()"
+            ),
+            {"key": key, "value": canonical_json(payload)},
+        )
+
+
+def record_worker_poll(worker_id: str, *, now: datetime | None = None) -> None:
+    _write_marker(
+        worker_poll_key(worker_id),
+        {
+            "worker_id": worker_id,
+            "at": (now or datetime.now(UTC)).isoformat(timespec="microseconds"),
+        },
+    )
+
+
+def record_reaper_poll(*, now: datetime | None = None) -> None:
+    _write_marker(
+        REAPER_POLL_KEY,
+        {
+            "worker_id": "reaper",
+            "at": (now or datetime.now(UTC)).isoformat(timespec="microseconds"),
+        },
+    )
+
+
+def _parse_marker(raw: object) -> dict[str, object] | None:
+    if not raw:
+        return None
+    try:
+        parsed = json.loads(str(raw))
+    except (TypeError, ValueError):
+        return None
+    return parsed if isinstance(parsed, dict) else None
+
+
+def _read_worker_markers() -> list[tuple[str, dict[str, object] | None]]:
+    with get_session_factory()() as session:
+        session.execute(text("SELECT 1"))
+        rows = (
+            session.execute(
+                text(
+                    "SELECT key, value FROM platform.app_meta"
+                    " WHERE key = :legacy OR key LIKE :prefix"
+                ),
+                {"legacy": WORKER_POLL_KEY, "prefix": f"{WORKER_POLL_KEY}:%"},
+            )
+            .mappings()
+            .all()
+        )
+    return [(str(row["key"]), _parse_marker(row["value"])) for row in rows]
+
+
+def _read_marker(key: str) -> dict[str, object] | None:
     with get_session_factory()() as session:
         session.execute(text("SELECT 1"))
         raw = session.execute(
             text("SELECT value FROM platform.app_meta WHERE key = :key"),
-            {"key": WORKER_POLL_KEY},
+            {"key": key},
         ).scalar_one_or_none()
-    if not raw:
-        return None
+    return _parse_marker(raw)
+
+
+def _marker_moment(payload: dict[str, object]) -> tuple[str, datetime] | None:
+    raw_at = payload.get("at")
     try:
-        parsed = json.loads(raw)
+        last_poll = datetime.fromisoformat(str(raw_at))
     except (TypeError, ValueError):
         return None
-    return parsed if isinstance(parsed, dict) else None
+    if last_poll.tzinfo is None:
+        last_poll = last_poll.replace(tzinfo=UTC)
+    worker_id = str(payload.get("worker_id") or "worker")
+    return worker_id, last_poll
 
 
 def _has_active_run(window_seconds: float) -> bool:
@@ -87,31 +143,65 @@ def check(
 ) -> WorkerHealth:
     moment = now or datetime.now(UTC)
     try:
-        payload = _read_last_poll()
+        markers = _read_worker_markers()
         busy = _has_active_run(active_run_window_seconds)
     except Exception as exc:
         return WorkerHealth(False, f"database unreachable: {type(exc).__name__}")
 
-    if payload is None:
+    if not markers:
         if busy:
             return WorkerHealth(True, "no poll marker yet, but a run is executing")
         return WorkerHealth(False, "worker has not polled yet")
 
-    raw_at = payload.get("at")
-    try:
-        last_poll = datetime.fromisoformat(str(raw_at))
-    except (TypeError, ValueError):
-        return WorkerHealth(False, "worker poll marker is unreadable")
-    if last_poll.tzinfo is None:
-        last_poll = last_poll.replace(tzinfo=UTC)
-    age = (moment - last_poll).total_seconds()
+    observations: list[tuple[float, str]] = []
+    unreadable = False
+    for _key, payload in markers:
+        if payload is None:
+            unreadable = True
+            continue
+        parsed = _marker_moment(payload)
+        if parsed is None:
+            unreadable = True
+            continue
+        worker_id, last_poll = parsed
+        observations.append(((moment - last_poll).total_seconds(), worker_id))
+
+    if not observations:
+        if unreadable:
+            return WorkerHealth(False, "worker poll marker is unreadable")
+        return WorkerHealth(False, "worker has not polled yet")
+
+    age, worker_id = min(observations)
     if age <= max_age_seconds:
-        return WorkerHealth(True, f"last poll {age:.1f}s ago")
+        return WorkerHealth(True, f"last poll {age:.1f}s ago ({worker_id})")
     if busy:
         return WorkerHealth(
             True, f"last poll {age:.0f}s ago, but a run is still executing"
         )
     return WorkerHealth(False, f"last poll {age:.0f}s ago (limit {max_age_seconds:.0f}s)")
+
+
+def check_reaper(
+    *,
+    max_age_seconds: float = DEFAULT_MAX_AGE_SECONDS,
+    now: datetime | None = None,
+) -> WorkerHealth:
+    moment = now or datetime.now(UTC)
+    try:
+        payload = _read_marker(REAPER_POLL_KEY)
+    except Exception as exc:
+        return WorkerHealth(False, f"database unreachable: {type(exc).__name__}")
+
+    if payload is None:
+        return WorkerHealth(False, "reaper has not polled yet")
+    parsed = _marker_moment(payload)
+    if parsed is None:
+        return WorkerHealth(False, "reaper poll marker is unreadable")
+    _worker_id, last_poll = parsed
+    age = (moment - last_poll).total_seconds()
+    if age <= max_age_seconds:
+        return WorkerHealth(True, f"reaper last poll {age:.1f}s ago")
+    return WorkerHealth(False, f"reaper last poll {age:.0f}s ago (limit {max_age_seconds:.0f}s)")
 
 
 def main() -> int:

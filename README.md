@@ -16,7 +16,7 @@
 | P5（第 5 周）评测与加固 | 完成（20/20 标准题，12/12 拦截，P95 见下方实测） |
 | P6（第 6 周）作品集与缓冲 | 完成（审计/截图/录屏/评测面板；真实 Key 与远端 CI 待外部验证） |
 
-后端测试 **670 passed**（含 2 条真实 DeepSeek 用例；默认 pytest 以 marker 排除 llm → 668），覆盖率 **94%**（`pytest --cov=app`）；前端 67 tests + lint + build 通过。
+后端测试 **680 passed**（含 2 条真实 DeepSeek 用例；默认 pytest 以 marker 排除 llm → 678），覆盖率 **94%**（`pytest --cov=app`）；前端 67 tests + lint + build 通过。
 
 
 
@@ -81,6 +81,9 @@ docker compose --profile seed run --rm seed
 ```
 
 `reaper` 随栈启动，周期性把心跳过期的 run 改回 `QUEUED`：worker 被 kill/OOM 后无需手工回收。
+`reaper` 有独立 `reaper_last_poll` marker 与 healthcheck；worker 可水平扩展
+（`docker compose up -d --scale worker=2`），每个 worker 写自己的
+`worker_last_poll:<worker_id>`，健康检查接受任意一个新鲜 marker。
 
 本机验证记录（2026-11-26）：`api healthy`、`worker claimed & completed`、
 `/healthz 200`、前端 `/` 与深链 `/analysis/{id}` 均返回 200、报告与证据接口正常。

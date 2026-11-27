@@ -27,8 +27,8 @@
 
 ```powershell
 ruff check backend        # All checks passed
-pytest -q                 # 668 passed, 2 deselected（默认排除 llm）；含 2 条 llm 共 670
-pytest --cov=app          # 后端覆盖率 94%（4662 行 / 274 未覆盖）
+pytest -q                 # 678 passed, 2 deselected（默认排除 llm）；含 2 条 llm 共 680
+pytest --cov=app          # 后端覆盖率 94%（4725 行 / 281 未覆盖）
 cd frontend; npm run lint          # 0 problems
 cd frontend; npm run test:coverage # 67 passed；覆盖率门槛通过
 cd frontend; npm run build         # tsc --noEmit + vite build 成功
@@ -755,6 +755,30 @@ GET /api/v1/ops/metrics（admin）→ 200
 > `audit_chain_ok` 每次缓存过期全表校验；阶段延迟窗口 24h；worker 列表在 OPT-35 前仍读
 > 旧的单 key，`reaper` 为 null。治理页暂未加图表（先 API + 文档）。
 
+### 2.41 迭代验证（OPT-35 worker 扩展 + reaper 健康检查，2026-11-27）
+
+```text
+pytest backend/tests/integration/test_worker_health.py \
+  backend/tests/integration/test_reaper_health.py \
+  backend/tests/unit/test_compose_services.py -q → 25 passed
+pytest -q --cov=app → 678 passed, 2 deselected (71.27s)；94%（4725 行 / 281 未覆盖）
+ruff check backend → All checks passed
+docker compose config --quiet → exit 0
+```
+
+关键断言：
+
+- 两个 worker 各写 `worker_last_poll:<worker_id>`，两个 key 同时存在；`check()` 仍 healthy；
+- 一个 marker 过期、另一个新鲜 → healthy；删除新鲜 marker 后只剩过期 → unhealthy；
+- 旧 `worker_last_poll` 单 key 仍被读取（只读兼容），新记录不再写它；
+- reaper：缺失 → `has not polled`；新鲜 → healthy；5 分钟前 → unhealthy；坏的 JSON → `unreadable`；
+  `Reaper.run_once()` 后 marker 出现；
+- `python -m app.workers.reaper_healthcheck` 新鲜 exit 0、缺失 exit 1，且输出 `reaper healthy=...`；
+- compose 的 reaper healthcheck 指向新 CLI；`docker compose config` 通过。
+
+> 本机 Docker Hub 不可达，未实际运行 `docker compose up --scale worker=2`；用两个 marker 的
+> 集成测试覆盖逻辑。多 worker 连接池未压测，容器级验收留待有镜像环境。
+
 ---
 
 ## 3. Definition of Done 对照
@@ -762,7 +786,7 @@ GET /api/v1/ops/metrics（admin）→ 200
 | 项 | 证据 | 状态 |
 |---|---|---|
 | 先写失败测试并确认 RED | 各阶段实现记录（P1 §20、P5 §23、恢复缺陷复现测试） | ✅ |
-| 最小实现转 GREEN | `pytest` 668 passed（默认）；后端覆盖率 94% | ✅ |
+| 最小实现转 GREEN | `pytest` 678 passed（默认）；后端覆盖率 94% | ✅ |
 | 回归测试 | 全量 pytest + 前端测试 | ✅ |
 | `ruff check` | All checks passed | ✅ |
 | 前端构建 | `npm run build` 成功（388.61 kB / gzip 123.71 kB） | ✅ |

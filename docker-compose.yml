@@ -108,6 +108,12 @@ services:
       api:
         condition: service_healthy
     command: ["python", "-m", "app.workers.reaper"]
+    healthcheck:
+      test: ["CMD", "python", "-m", "app.workers.reaper_healthcheck"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
     # A reaper crash is otherwise silent: no request path and no healthcheck
     # surfaces it, so let Docker restart it. Recovery itself is idle-safe, so a
     # restart never duplicates a run.

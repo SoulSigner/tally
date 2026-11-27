@@ -322,8 +322,8 @@ OPT-01 心跳续期
 | 容器 | 仅 API healthcheck | **api + worker 均 healthy**，JSON 日志、worker drain 实测 |
 | 提交 | `6c1066a` | 本轮 26 个 commit（`52a78f1` → `0ca9099`） |
 
-> 第二轮 OPT-21/22/23/24/25/26/27/28/29/30/31/33/34 后：mock P50/P90/P95 **535/567/577 ms**、
-> 后端 **668 passed**（默认，另 2 条 llm）、覆盖率 **94%**、前端 **67 passed** + lint/coverage；
+> 第二轮 OPT-21/22/23/24/25/26/27/28/29/30/31/33/34/35 后：mock P50/P90/P95 **535/567/577 ms**、
+> 后端 **678 passed**（默认，另 2 条 llm）、覆盖率 **94%**、前端 **67 passed** + lint/coverage；
 > 真实 DeepSeek 20/20、P95 15,786 ms；见 §11。
 
 未完成项均因外部条件：真实 DeepSeek Key、可推送的远端仓库。
@@ -370,6 +370,7 @@ OPT-01 心跳续期
 | 2026-11-27 | v1.15 | OPT-30 完成（Dockerfile node stage 内构建 SPA、运行镜像 `COPY --from`；ESLint flat config + `npm run lint`；coverage 门槛 65/70；CI 前端加 lint/coverage；新增 3 条 Dockerfile 契约 + 1 条 ESLint meta test；前端 67 passed）；本机 Docker Hub 不可达，`docker build` 未实测 |
 | 2026-11-27 | v1.16 | OPT-34 完成（CSP/nosniff/frame DENY/no-referrer 中间件；1 MB 请求体上限含 chunked 防护；compose db 绑 `127.0.0.1:5432`；`.env.example` 标注生产口令必须覆盖；Chrome headless 在 CSP 下渲染登录页）；回归 663 passed、覆盖率 94% |
 | 2026-11-27 | v1.17 | OPT-33 完成（admin/`platform:ops` 的 `GET /ops/metrics`：队列、runs_by_status、阶段 P50/P95、LLM token/fallback、worker/reaper、审计链；租户隔离 + 10s TTL + 无 PII）；回归 668 passed、覆盖率 94% |
+| 2026-11-27 | v1.18 | OPT-35 完成（worker marker 改 per-worker + 旧 key 只读兼容；reaper 每轮写 `reaper_last_poll` + `reaper_healthcheck` + compose healthcheck；两 worker/杀一个用例；本机未跑 `--scale`）；回归 678 passed、覆盖率 94% |
 
 ---
 
@@ -393,10 +394,11 @@ OPT-01 心跳续期
 | OPT-31 | 真实 DeepSeek 全量复测（外部 Key） | P0（外部） | **完成**（2026-11-27：20/20（18 完成 + 2 拒绝）、12/12、P50 5,814 / P90 7,671 / P95 15,786 ms；19 次成功调用；fallback 11/18；见 docs/03 §25.31、docs/05 §2.37） |
 | OPT-33 | 可观测性：ops 指标端点 | P1 | **完成**（admin/`platform:ops` 的 `GET /api/v1/ops/metrics`：队列、runs_by_status、阶段 P50/P95、LLM token/fallback、worker/reaper、审计链；按租户 + 10s TTL；见 docs/03 §25.34、docs/05 §2.40） |
 | OPT-34 | 安全收口：响应头、请求体上限、DB 端口 | P1 | **完成**（CSP 强制 + nosniff/frame DENY/no-referrer；1 MB 请求体上限含 chunked 绕过防护；compose db 改 `127.0.0.1:5432`；Chrome headless 在 CSP 下渲染出登录页；见 docs/03 §25.33、docs/05 §2.39） |
+| OPT-35 | Worker 水平扩展 + reaper 健康检查 | P2 | **完成**（`worker_last_poll:<worker_id>` 多标记 + 旧 key 只读兼容；reaper 每轮 `reaper_last_poll` + `reaper_healthcheck` + compose healthcheck；两个 worker/杀一个用例；本机未跑 `--scale`；见 docs/03 §25.35、docs/05 §2.41） |
 
 > OPT-32 及之后的任务卡见 §12；§11 只保留状态。
 >
-> **§12 状态：OPT-29/30/31/33/34 已完成；OPT-32/35 起未启动。**
+> **§12 状态：OPT-29/30/31/33/34/35 已完成；OPT-32 未开始。**
 
 ---
 
@@ -409,8 +411,8 @@ OPT-01 心跳续期
 
 | 项 | 当前值 |
 |---|---|
-| 后端测试 | **670 passed**（默认 668 + 2 条 `llm`） |
-| 后端覆盖率 | **94%**（4662 行，274 行未覆盖） |
+| 后端测试 | **680 passed**（默认 678 + 2 条 `llm`） |
+| 后端覆盖率 | **94%**（4725 行，281 行未覆盖） |
 | 前端测试 / 构建 | **67 passed**（含 ESLint 配置 meta test）+ lint 0 problems + coverage 门槛；JS 388.61 kB / gzip 123.71 kB（17 files） |
 | 评测（mock） | **20/20（完成类 18/18 + 拒绝类 2/2）**、12/12、P50 **535 ms** / P90 **567 ms** / P95 **577 ms**、`llm_calls=36`（plan_spec 18 / report 18）、fallback report 18（mock 模板回退） |
 | 评测（真实 DeepSeek） | **20/20（完成类 18/18 + 拒绝类 2/2）**、12/12、P50 **5,814** / P90 **7,671** / P95 **15,786 ms**、19 次成功调用（plan_spec 11 / report 8）、fallback 11/18（61.1%；plan 7、report 11）；P95 仍超 15s 目标 |
@@ -437,9 +439,8 @@ OPT-01 心跳续期
 | 条件任务 | OPT-37 / OPT-38 | platform RLS、JWT 撤销（需决策） | 约 12 h |
 | 外部/可选 | OPT-40 / OPT-41 | 远端 CI 首跑、依赖漏洞扫描 | 约 4 h |
 
-> 推荐顺序：**OPT-29/30/31/33/34 已完成 → OPT-32（刷新截图/录屏）**；之后按余力做
-> **OPT-35（worker 扩展 + reaper 健康检查）**。Wave A 完成前不要刷新截图/录屏，
-> 否则数字或页面还会变。
+> 推荐顺序：**只剩 OPT-32（刷新截图/录屏）**；OPT-36 起是条件任务，按余力与决策再启动。
+> 截图/录屏冻结前不要再改数字或页面。
 
 ### 12.4 任务卡（Wave A / B）
 
@@ -565,6 +566,10 @@ OPT-01 心跳续期
 - **风险**：CSP 可能挡住内联样式（先检查 `global.css`/React 注入）；可先 `Content-Security-Policy-Report-Only` 再强制。
 
 #### OPT-35 Worker 水平扩展 + 健康标记 + reaper 健康检查
+
+> 状态：**已完成**（2026-11-27）；per-worker marker + 旧 key 只读兼容；reaper marker 与
+> `reaper_healthcheck`、compose healthcheck；本机 Docker Hub 不可达，未跑 `--scale` 容器验收。
+> 见 docs/03 §25.35、docs/05 §2.41。
 
 - **优先级**：P2 ｜ **估算**：5 h ｜ **依赖**：OPT-23（reaper 已部署）
 - **现状证据**：单 worker 串行；`worker_last_poll` 是单 key，多 worker 会互相覆盖；reaper 无 healthcheck，hang 不会被发现。

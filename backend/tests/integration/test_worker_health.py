@@ -52,13 +52,19 @@ def isolated_marker_key(
     key = f"worker_last_poll_test_{uuid4().hex[:8]}"
     monkeypatch.setattr(health_module, "WORKER_POLL_KEY", key)
     yield
-    admin_conn.execute("DELETE FROM platform.app_meta WHERE key = %s", (key,))
+    admin_conn.execute(
+        "DELETE FROM platform.app_meta WHERE key = %s OR key LIKE %s",
+        (key, f"{key}:%"),
+    )
 
 
 def clear_marker(admin_conn: Any) -> None:
     admin_conn.execute(
-        "DELETE FROM platform.app_meta WHERE key = %s",
-        (health_module.WORKER_POLL_KEY,),
+        "DELETE FROM platform.app_meta WHERE key = %s OR key LIKE %s",
+        (
+            health_module.WORKER_POLL_KEY,
+            f"{health_module.WORKER_POLL_KEY}:%",
+        ),
     )
 
 
@@ -180,7 +186,7 @@ def test_a_database_error_is_reported_as_unhealthy(monkeypatch: pytest.MonkeyPat
     def boom() -> None:
         raise RuntimeError("database is down")
 
-    monkeypatch.setattr(health_module, "_read_last_poll", boom)
+    monkeypatch.setattr(health_module, "_read_worker_markers", boom)
 
     health = health_module.check()
 
@@ -200,6 +206,43 @@ def test_an_unreadable_marker_is_unhealthy(admin_conn: Any) -> None:
 
     assert health.ok is False
     assert "unreadable" in health.detail
+
+
+def test_each_worker_keeps_its_own_marker(admin_conn: Any) -> None:
+    clear_marker(admin_conn)
+    clear_locks(admin_conn)
+    record_worker_poll("worker_a")
+    record_worker_poll("worker_b")
+
+    rows = admin_conn.execute(
+        "SELECT key FROM platform.app_meta WHERE key LIKE %s ORDER BY key",
+        (f"{health_module.WORKER_POLL_KEY}:%",),
+    ).fetchall()
+
+    assert [row[0] for row in rows] == [
+        f"{health_module.WORKER_POLL_KEY}:worker_a",
+        f"{health_module.WORKER_POLL_KEY}:worker_b",
+    ]
+    assert check().ok is True
+
+
+def test_one_dead_worker_does_not_poison_a_live_one(admin_conn: Any) -> None:
+    clear_marker(admin_conn)
+    clear_locks(admin_conn)
+    record_worker_poll("worker_dead", now=datetime.now(UTC) - timedelta(minutes=5))
+    record_worker_poll("worker_live")
+
+    assert check().ok is True
+
+    # Kill the live worker: only the stale marker remains.
+    admin_conn.execute(
+        "DELETE FROM platform.app_meta WHERE key = %s",
+        (f"{health_module.WORKER_POLL_KEY}:worker_live",),
+    )
+    health = check()
+
+    assert health.ok is False
+    assert "last poll" in health.detail
 
 
 def test_an_old_marker_is_healthy_while_a_run_executes(

@@ -1008,7 +1008,12 @@ MVP 不做 Prometheus/Grafana；通过 `/eval/summary`、`/ops/metrics` 和 `run
 
 - `/healthz`：进程存活；
 - `/readyz`：DB 可连接、迁移已执行；
-- Docker healthcheck 使用 `/healthz`。
+- API/worker/reaper 的 Docker healthcheck：API 用 `/healthz`，worker 用
+  `python -m app.workers.healthcheck`，reaper 用 `python -m app.workers.reaper_healthcheck`；
+- 每个 worker 写 `worker_last_poll:<worker_id>`，健康检查接受任意一个新鲜 marker
+  （兼容旧 `worker_last_poll` 一个版本）；长阶段由 run 心跳兜底；
+- reaper 每轮写 `reaper_last_poll`；超过 90s 未刷新则 unhealthy，Compose 重启；
+- 水平扩展用 `docker compose up --scale worker=2`，不引入 Swarm `deploy.replicas`。
 
 ---
 
