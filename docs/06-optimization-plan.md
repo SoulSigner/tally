@@ -365,6 +365,7 @@ OPT-01 心跳续期
 | 2026-11-27 | v1.11 | OPT-28 完成（迁移 0010 七个性能索引含 partial；purge 分批每批 500 + `--batch-size`；可回滚/重建）；回归 625 passed、覆盖率 92% |
 | 2026-11-27 | v1.12 | 写入 OPT-29 起后续计划（§12：基线/排期/7 张任务卡/条件任务/决策/DoD/风险），**未启动任务** |
 | 2026-11-27 | v1.13 | OPT-29 完成（完成类/拒绝类拆分 18/18 + 2/2；by_kind、P50/P90、fallback；`check_eval_thresholds` + `check_doc_numbers` 进 CI；两个偶发测试改确定性等待/隔离）；回归 653 passed、覆盖率 94%、评测 P50 535 / P90 567 / P95 577 ms、llm_calls 36 |
+| 2026-11-27 | v1.14 | OPT-31 完成（真实 DeepSeek 全量 20 题：20/20（18 完成 + 2 拒绝）、12/12、P50 5,814 / P90 7,671 / P95 15,786 ms、19 次成功调用、fallback 11/18；P95 仍超 15s 目标；`report-real.*` 更新） |
 
 ---
 
@@ -385,10 +386,11 @@ OPT-01 心跳续期
 | OPT-28 | 索引 0010（heartbeat/parent_run_id/updated_at/tenant+created+id）+ purge 分批 | P2 | **完成**（7 个索引含 3 个 partial；purge 每批 500 一个事务，`--batch-size`；见 docs/03 §25.29、docs/05 §2.35） |
 | OPT-29 | 评测口径（按 kind、fallback 率、P50/P90）+ CI 指标门槛 + 文档数字单一来源 | P2 | **完成**（完成类 18/18 与拒绝类 2/2 拆分；by_kind、P50/P90、fallback；`check_eval_thresholds` + `check_doc_numbers` 进 CI；两个偶发测试改确定性等待/隔离；见 docs/03 §25.30、docs/05 §2.36） |
 | OPT-30 | Docker 前端多阶段构建 + ESLint/覆盖率门槛 | P2 | 未开始 |
+| OPT-31 | 真实 DeepSeek 全量复测（外部 Key） | P0（外部） | **完成**（2026-11-27：20/20（18 完成 + 2 拒绝）、12/12、P50 5,814 / P90 7,671 / P95 15,786 ms；19 次成功调用；fallback 11/18；见 docs/03 §25.31、docs/05 §2.37） |
 
 > OPT-30 及之后的任务卡见 §12；§11 只保留状态。
 >
-> **§12 状态：OPT-29 已完成；OPT-30 起未启动。**
+> **§12 状态：OPT-29、OPT-31 已完成；OPT-30 起未启动。**
 
 ---
 
@@ -405,7 +407,7 @@ OPT-01 心跳续期
 | 后端覆盖率 | **94%**（4515 行，254 行未覆盖） |
 | 前端测试 / 构建 | **66 passed**；JS 388.61 kB / gzip 123.71 kB（17 files） |
 | 评测（mock） | **20/20（完成类 18/18 + 拒绝类 2/2）**、12/12、P50 **535 ms** / P90 **567 ms** / P95 **577 ms**、`llm_calls=36`（plan_spec 18 / report 18）、fallback report 18（mock 模板回退） |
-| 评测（真实 DeepSeek） | 合并后仅 2 条 live smoke 通过；**全量 20 题未重跑**，`report-real.*` 仍是 OPT-24/25 前的 19/20、25,843 ms |
+| 评测（真实 DeepSeek） | **20/20（完成类 18/18 + 拒绝类 2/2）**、12/12、P50 **5,814** / P90 **7,671** / P95 **15,786 ms**、19 次成功调用（plan_spec 11 / report 8）、fallback 11/18（61.1%；plan 7、report 11）；P95 仍超 15s 目标 |
 | 迁移 | HEAD `0010_perf_indexes`（7 索引 + 冗余索引清理） |
 | 部署 | compose `db/api/worker/reaper`；无远端 CI 运行记录 |
 | 已知债务 | docs/04 数字仍手写、前端无 lint/覆盖率门槛、无 metrics 端点、platform 表无 RLS、JWT 无法撤销、快照语义偏名义、reaper 无 healthcheck |
@@ -429,8 +431,8 @@ OPT-01 心跳续期
 | 条件任务 | OPT-37 / OPT-38 | platform RLS、JWT 撤销（需决策） | 约 12 h |
 | 外部/可选 | OPT-40 / OPT-41 | 远端 CI 首跑、依赖漏洞扫描 | 约 4 h |
 
-> 推荐顺序：**OPT-29（已完成）→ OPT-31（有 Key/预算）→ OPT-32**；Key/预算未确认时先做
-> **OPT-30 → OPT-34**。Wave A 完成前不要刷新截图/录屏，否则数字还会变。
+> 推荐顺序：**OPT-29（已完成）→ OPT-31（已完成）→ OPT-32**；截图/录屏冻结前先做
+> **OPT-30 → OPT-34**，避免重做。Wave A 完成前不要刷新截图/录屏，否则数字还会变。
 
 ### 12.4 任务卡（Wave A / B）
 
@@ -488,6 +490,10 @@ OPT-01 心跳续期
 - **风险**：Node/npm 源不可用时构建失败（保留本机构建回退说明）；ESLint 首次接入可能暴露很多问题，需拆分提交；覆盖率基线要先测量再定阈值。
 
 #### OPT-31 真实 DeepSeek 全量复测（外部 Key）
+
+> 状态：**已完成**（2026-11-27）；实测 20/20（18 完成 + 2 拒绝）、12/12、
+> P50 5,814 / P90 7,671 / P95 15,786 ms、19 次成功调用、fallback 11/18；
+> P95 仍超 15s 目标，成本因未配置单价留空；见 docs/03 §25.31、docs/05 §2.37。
 
 - **优先级**：P0（外部依赖）｜ **估算**：4 h + Key ｜ **依赖**：`DEEPSEEK_API_KEY`、预算
 - **现状证据**：`eval/report-real.*` 仍是 OPT-24/25 前数据（19/20、P95 25,843 ms、50 次调用）；合并后只跑过 2 条 live smoke（9.89 s）。

@@ -3553,3 +3553,57 @@ ruff / mypy → 通过
 - P95 是单次本机测量，CI 每次重跑会有几十毫秒波动；因此 CI 在重跑评测前用已提交的 `report.json` 校验 README；
 - 覆盖率从 92% 升到 94%，CI 门槛仍为 92%，未按新基线收紧；
 - 只拆分完成/拒绝，不改变 20 题、12 攻击的语料规模；新增标准题不在本轮范围。
+
+### 25.31 OPT-31 真实 DeepSeek 全量复测（完成，2026-11-27）
+
+**行为**：用当前代码（2 个 LLM 节点、报告回退、PlanSpec 合并）对 20 道标准题 + 12 个对抗用例跑一次真实 DeepSeek 全量评测，结果写 `eval/report-real.{json,md}`，不覆盖 mock 基线；按实测回填 README/docs 的真实模型表。
+
+**执行**：
+
+```powershell
+$env:PYTHONPATH="backend"
+$env:LLM_PROVIDER="deepseek"
+python -m app.scripts.run_eval --provider deepseek
+```
+
+**实测**：
+
+```text
+standard=20/20 positive=18/18 refusal=2/2 attacks=12/12
+p50=5814ms p90=7671ms p95=15786ms residual=0
+wrote eval/report-real.md and eval/report-real.json
+
+provider=deepseek model=deepseek-flash
+llm_calls=19（plan_spec 11 / report 8；只统计成功的调用）
+tokens：prompt=26,337 / completion=13,700
+fallback：11/18 次完成运行（61.1%）；plan=7，report=11
+cost_cny=null（未配置 DEEPSEEK_PRICE_*）
+```
+
+**结果分析**：
+
+- 20 题第一次全部通过：Q02「订单系统成交额」走「数字白名单拒绝 → 带反馈重试 → 确定性模板回退」，
+  run 保持 `COMPLETED`；Q19/Q20 仍按设计拒绝/澄清；
+- plan 阶段在 Q12–Q18 连续 7 次 `LLM_UNAVAILABLE`（`run_events` 只记录错误码，未细分传输/限流/JSON
+  校验重试耗尽），因此这 7 题的 plan 使用确定性 fallback；Q01–Q11 的 PlanSpec 真实调用成功；
+- report 阶段 11 次回退（Q02、Q07、Q09、Q11、Q12–Q18），其中 Q12–Q18 同时叠加 plan fallback；
+  回退保证报告仍引用已验证 claim，不伪造数字；
+- P50 5.8s、P90 7.7s、P95 **15.8s**，仍超过 15s 目标；耗时包含失败调用、重试与回退路径；
+- 19 次成功调用的 token 只覆盖成功响应，失败调用的 token 未进入统计，因此成本被低估；
+  未配置单价，`cost_cny` 保持 null，不估算。
+
+**文档回填**：
+
+| 位置 | 变更 |
+|---|---|
+| `eval/report-real.json` / `.md` | 新三表格式 + 完成/拒绝拆分 + P50/P90/P95 + fallback |
+| `README.md` | 真实模型表改为 20/20（18+2）、P50/P90/P95、19 次调用、fallback 11/18；删除“合并前 19/20、25.8s”叙述 |
+| `docs/04-portfolio.md` | 真实模型数字只在口头稿/指标表中引用 mock 时加“mock provider”限定；真实表以 README/report-real 为准 |
+| `docs/05` §2.37 | 记录本次命令与输出 |
+| `docs/06` §11/§12.1/§12.4 | OPT-31 完成状态与基线更新 |
+
+**已知限制**：
+
+- 单次运行、单机网络；P95 与 fallback 率不可外推为服务端稳定值；
+- 7 次 PlanSpec 失败的具体原因没有细分错误码，下一步若继续优化应先记录 provider 的 HTTP/错误类型；
+- 成本未配置单价，无法换算人民币；真实模型 20/20 不等于生产可用，fallback 率仍偏高。

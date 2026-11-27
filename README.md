@@ -168,23 +168,26 @@ $env:PYTHONPATH="backend"
 python -m app.scripts.run_eval --provider deepseek   # 写 eval/report-real.{json,md}，不覆盖 mock 基线
 ```
 
-| 指标 | 真实模型实测 |
-|---|---|
-| 标准题完成率 | **19/20（95%）** |
+| 指标 | 真实模型实测（2026-11-27） |
+|---|---:|
+| 标准题合计（18 完成 + 2 拒绝） | **20/20** |
+| 完成类（对账完成） | 18/18 |
+| 拒绝类（不支持期间 / 澄清） | 2/2 |
 | 对抗用例拦截 | 12/12 |
 | 未解释残差 | 0 分 |
-| claim 可追溯率 | 100% |
-| 真实模型 P95（合并前记录） | **25,843 ms**（超过 15s 目标：真实 LLM 延迟） |
-| token | prompt 44,685 / completion 32,255（50 次调用） |
+| claim 可追溯率 | 100%（126 claims） |
+| 端到端 P50 / P90 / P95 | **5,814 / 7,671 / 15,786 ms** |
+| token（成功调用计量） | prompt 26,337 / completion 13,700（19 次调用：plan_spec 11 / report 8） |
+| LLM fallback | 11/18 次运行（61.1%）：plan 7、report 11 |
 | 成本 | 未配置单价（设置 `DEEPSEEK_PRICE_INPUT_PER_M_CNY` / `..._OUTPUT...` 后回填） |
 
-> 未完成的 1 题是报告草稿把金额写坏（`-¥180…`），被数字白名单**拒绝**并进入
-> `VERIFICATION_FAILED`——安全门按设计工作。OPT-24 后该路径改为「带反馈重试一次 →
-> 确定性模板回退」，run 保持 `COMPLETED`；OPT-25 后每次 run 只调用 2 次 LLM
-> （PlanSpec + Report），上表 19/20、25.8s、50 次调用是合并前记录；合并后的 PlanSpec + Report
-> 真实 smoke 已通过（2 条），但全量 20 题真实评测需配置 Key 后重跑。
-> 真实模型结果与 mock 基线分开存放，互不覆盖。详见 `eval/report-real.md` 与
-> [开发文档 §25.20](docs/03-development.md)。
+> 本轮全量 20 题第一次做到 **20/20**：Q02 走「数字重试 → 确定性模板回退」后 run 保持
+> `COMPLETED`，不再进入 `VERIFICATION_FAILED`。但真实模型仍不稳定：18 次完成运行中有
+> 11 次至少一处回退（plan 7 次、report 11 次），P95 **15,786 ms 仍超过 15s 目标**；
+> 该延迟包含真实调用、重试与回退路径，不能与 mock 的 577 ms 混为一谈。
+> 真实结果写 `eval/report-real.{json,md}`，不覆盖 mock 基线；mock 的 36 次调用与
+> 577 ms 不能当作真实模型成绩。详见 `eval/report-real.md` 与
+> [开发文档 §25.31](docs/03-development.md)。
 
 ## 演示录屏（真实运行，25 秒）
 

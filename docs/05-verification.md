@@ -641,7 +641,35 @@ ruff / mypy                → 通过
 
 > 本次未改动分析链路；`run_eval` 的 P95 577 ms 是本轮单次本机测量。CI 的门槛是
 > P95 ≤ 2000 ms，而不是把 577 ms 写成固定期望值。README 与 `eval/report.json`
-> 由 `check_doc_numbers` 保持一致；docs/04 仍手写，需随 OPT-31/32 再同步。
+> 由 `check_doc_numbers` 保持一致；docs/04 已随 OPT-31 同步，截图/录屏待 OPT-32。
+
+### 2.37 真实 DeepSeek 全量复测（OPT-31，2026-11-27）
+
+```text
+pytest -m llm -q（LLM_PROVIDER=deepseek）→ 2 passed (8.52s)   # Key 可用性 smoke
+python -m app.scripts.run_eval --provider deepseek
+  → standard=20/20 positive=18/18 refusal=2/2 attacks=12/12
+    p50=5814ms p90=7671ms p95=15786ms residual=0
+  → wrote eval/report-real.md and eval/report-real.json
+report-real.json：provider=deepseek · model=deepseek-flash
+  llm_calls=19（plan_spec 11 / report 8）；tokens prompt=26,337 / completion=13,700
+  fallback_runs=11/18（61.1%）；fallback_by_stage plan=7 / report=11；cost_cny=null
+```
+
+关键断言 / 观察：
+
+- 20 道标准题首次全过：Q02 走「白名单拒绝 → 带反馈重试 → 模板回退」后保持 `COMPLETED`；
+  Q19（不支持期间）与 Q20（澄清）仍按设计拒绝/澄清；
+- 逐 run 检查 `run_events`：Q01–Q11 的 plan 使用真实 PlanSpec；Q12–Q18 连续 7 次
+  `LLM_UNAVAILABLE` 后使用确定性 fallback；report 回退 11 次（Q02、Q07、Q09、Q11、Q12–Q18）；
+- 真实结果没有覆盖 mock 基线；`report-real.json` 的 provider/model/llm_calls/token 非空，
+  `cost_cny` 为 null（未配置单价），没有伪造成本；
+- P95 **15,786 ms** 仍超过 15s 目标；P50 5.8s、P90 7.7s；
+- 20/20 不等于稳定：fallback 率 61.1%，说明真实模型调用仍有明显降级，下一轮应记录
+  provider 错误类型（限流/传输/JSON 校验）再决定是否调重试或 prompt。
+
+> 单次本机运行、单网络环境；P95 与 fallback 不可外推为服务端 SLA。README/docs/04/docs/06
+> 的真实模型表已回填本轮数字；mock 的 577 ms / 36 次调用仍单独标注，不混用。
 
 ---
 
@@ -664,7 +692,8 @@ ruff / mypy                → 通过
 
 ## 4. 已知限制（不夸大）
 
-1. **真实 DeepSeek 未实测**：本机无 Key；评测与 P95 来自 mock provider，不代表真实模型质量与人民币成本。
+1. **真实 DeepSeek 稳定性有限**：2026-11-27 全量 20/20，但 fallback 11/18（61.1%）、
+   P95 15,786 ms 仍超 15s；成本未配置单价，19 次成功调用的 token 不含失败请求。
 2. **CI 远端未跑**：`.github/workflows/ci.yml` 已提交，本机无法访问 GitHub Actions；本地等价命令已固化。
 3. **安全表述**：只声称“12/12 对抗用例被 AST Guard 拦截 + 数据库层 RLS/只读角色”，不声称绝对安全；未做正式渗透测试。
 4. **审计 PII 扫描**：报告数字走白名单、PII 列无数据库权限，但未实现输出级 PII 正则扫描（Should-have）。
