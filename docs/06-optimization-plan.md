@@ -322,9 +322,9 @@ OPT-01 心跳续期
 | 容器 | 仅 API healthcheck | **api + worker 均 healthy**，JSON 日志、worker drain 实测 |
 | 提交 | `6c1066a` | 本轮 26 个 commit（`52a78f1` → `0ca9099`） |
 
-> 第二轮 OPT-21/22/23/24/25/26/27/28/29/30/31/33/34/35 后：mock P50/P90/P95 **535/567/577 ms**、
-> 后端 **678 passed**（默认，另 2 条 llm）、覆盖率 **94%**、前端 **67 passed** + lint/coverage；
-> 真实 DeepSeek 20/20、P95 15,786 ms；见 §11。
+> 第二轮 OPT-21…OPT-35 + OPT-32 后：mock P50/P90/P95 **535/567/577 ms**、
+> 后端 **686 passed**（默认，另 2 条 llm）、覆盖率 **94%**、前端 **67 passed** + lint/coverage；
+> 真实 DeepSeek 20/20、P95 15,786 ms；截图/录屏已重拍；见 §11。
 
 未完成项均因外部条件：真实 DeepSeek Key、可推送的远端仓库。
 
@@ -371,6 +371,7 @@ OPT-01 心跳续期
 | 2026-11-27 | v1.16 | OPT-34 完成（CSP/nosniff/frame DENY/no-referrer 中间件；1 MB 请求体上限含 chunked 防护；compose db 绑 `127.0.0.1:5432`；`.env.example` 标注生产口令必须覆盖；Chrome headless 在 CSP 下渲染登录页）；回归 663 passed、覆盖率 94% |
 | 2026-11-27 | v1.17 | OPT-33 完成（admin/`platform:ops` 的 `GET /ops/metrics`：队列、runs_by_status、阶段 P50/P95、LLM token/fallback、worker/reaper、审计链；租户隔离 + 10s TTL + 无 PII）；回归 668 passed、覆盖率 94% |
 | 2026-11-27 | v1.18 | OPT-35 完成（worker marker 改 per-worker + 旧 key 只读兼容；reaper 每轮写 `reaper_last_poll` + `reaper_healthcheck` + compose healthcheck；两 worker/杀一个用例；本机未跑 `--scale`）；回归 678 passed、覆盖率 94% |
+| 2026-11-27 | v1.19 | OPT-32 完成（干净 seed 后重拍 7 张截图、22s demo GIF/MP4；README/docs/05 时长与说明更新；`check_doc_links` + 8 条测试进 CI）；回归 686 passed、覆盖率 94%；Wave A/B 全部完成 |
 
 ---
 
@@ -395,10 +396,11 @@ OPT-01 心跳续期
 | OPT-33 | 可观测性：ops 指标端点 | P1 | **完成**（admin/`platform:ops` 的 `GET /api/v1/ops/metrics`：队列、runs_by_status、阶段 P50/P95、LLM token/fallback、worker/reaper、审计链；按租户 + 10s TTL；见 docs/03 §25.34、docs/05 §2.40） |
 | OPT-34 | 安全收口：响应头、请求体上限、DB 端口 | P1 | **完成**（CSP 强制 + nosniff/frame DENY/no-referrer；1 MB 请求体上限含 chunked 绕过防护；compose db 改 `127.0.0.1:5432`；Chrome headless 在 CSP 下渲染出登录页；见 docs/03 §25.33、docs/05 §2.39） |
 | OPT-35 | Worker 水平扩展 + reaper 健康检查 | P2 | **完成**（`worker_last_poll:<worker_id>` 多标记 + 旧 key 只读兼容；reaper 每轮 `reaper_last_poll` + `reaper_healthcheck` + compose healthcheck；两个 worker/杀一个用例；本机未跑 `--scale`；见 docs/03 §25.35、docs/05 §2.41） |
+| OPT-32 | 作品集、截图与录屏刷新（数字冻结后） | P0 | **完成**（干净 seed 后重拍 7 张截图 + 22s demo GIF/MP4；README/docs/05 时长与说明更新；新增 `check_doc_links` 并进 CI；见 docs/03 §25.36、docs/05 §2.42） |
 
-> OPT-32 及之后的任务卡见 §12；§11 只保留状态。
+> OPT-36 起为条件/候选任务，见 §12.5；§11 只保留状态。
 >
-> **§12 状态：OPT-29/30/31/33/34/35 已完成；OPT-32 未开始。**
+> **§12 状态：Wave A/B（OPT-29/30/31/32/33/34/35）全部完成；OPT-36 起未启动。**
 
 ---
 
@@ -411,8 +413,8 @@ OPT-01 心跳续期
 
 | 项 | 当前值 |
 |---|---|
-| 后端测试 | **680 passed**（默认 678 + 2 条 `llm`） |
-| 后端覆盖率 | **94%**（4725 行，281 行未覆盖） |
+| 后端测试 | **688 passed**（默认 686 + 2 条 `llm`） |
+| 后端覆盖率 | **94%**（4783 行，276 行未覆盖） |
 | 前端测试 / 构建 | **67 passed**（含 ESLint 配置 meta test）+ lint 0 problems + coverage 门槛；JS 388.61 kB / gzip 123.71 kB（17 files） |
 | 评测（mock） | **20/20（完成类 18/18 + 拒绝类 2/2）**、12/12、P50 **535 ms** / P90 **567 ms** / P95 **577 ms**、`llm_calls=36`（plan_spec 18 / report 18）、fallback report 18（mock 模板回退） |
 | 评测（真实 DeepSeek） | **20/20（完成类 18/18 + 拒绝类 2/2）**、12/12、P50 **5,814** / P90 **7,671** / P95 **15,786 ms**、19 次成功调用（plan_spec 11 / report 8）、fallback 11/18（61.1%；plan 7、report 11）；P95 仍超 15s 目标 |
@@ -439,8 +441,8 @@ OPT-01 心跳续期
 | 条件任务 | OPT-37 / OPT-38 | platform RLS、JWT 撤销（需决策） | 约 12 h |
 | 外部/可选 | OPT-40 / OPT-41 | 远端 CI 首跑、依赖漏洞扫描 | 约 4 h |
 
-> 推荐顺序：**只剩 OPT-32（刷新截图/录屏）**；OPT-36 起是条件任务，按余力与决策再启动。
-> 截图/录屏冻结前不要再改数字或页面。
+> 推荐顺序：**Wave A/B 已全部完成**；OPT-36/39 是按余力的功能项，OPT-37/38 需要先做安全决策，
+> OPT-40/41 依赖远端仓库/依赖源。不要为了“做完清单”而扩大既定 scope。
 
 ### 12.4 任务卡（Wave A / B）
 
@@ -520,6 +522,9 @@ OPT-01 心跳续期
 - **风险**：模型输出波动、Key 限流/欠费、成本；失败时保留失败样本，不静默重试。
 
 #### OPT-32 作品集、截图与录屏刷新（数字冻结后）
+
+> 状态：**已完成**（2026-11-27）；干净 seed 后重拍 7 张截图、重录 22s GIF/MP4，更新 README/docs/05；
+> 新增 `check_doc_links` 并进 CI；见 docs/03 §25.36、docs/05 §2.42。
 
 - **优先级**：P0 ｜ **估算**：6 h ｜ **依赖**：OPT-29、OPT-31
 - **现状证据**：截图/录屏生成于早期（3 LLM 节点、P95 4.6 s）；`docs/04` 与 README 已改文案，但图片仍可能显示旧阶段/旧数字；`screenshots.mjs`/`demo-gif.mjs` 依赖本机 Chrome 路径。

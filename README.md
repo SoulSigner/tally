@@ -16,7 +16,7 @@
 | P5（第 5 周）评测与加固 | 完成（20/20 标准题，12/12 拦截，P95 见下方实测） |
 | P6（第 6 周）作品集与缓冲 | 完成（审计/截图/录屏/评测面板；真实 Key 与远端 CI 待外部验证） |
 
-后端测试 **680 passed**（含 2 条真实 DeepSeek 用例；默认 pytest 以 marker 排除 llm → 678），覆盖率 **94%**（`pytest --cov=app`）；前端 67 tests + lint + build 通过。
+后端测试 **688 passed**（含 2 条真实 DeepSeek 用例；默认 pytest 以 marker 排除 llm → 686），覆盖率 **94%**（`pytest --cov=app`）；前端 67 tests + lint + build 通过。
 
 
 
@@ -200,7 +200,7 @@ python -m app.scripts.run_eval --provider deepseek   # 写 eval/report-real.{jso
 > 577 ms 不能当作真实模型成绩。详见 `eval/report-real.md` 与
 > [开发文档 §25.31](docs/03-development.md)。
 
-## 演示录屏（真实运行，25 秒）
+## 演示录屏（真实运行，22 秒）
 
 ![Tally 演示](docs/screenshots/demo.gif)
 

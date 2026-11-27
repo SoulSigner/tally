@@ -55,6 +55,8 @@ jobs:
         run: python -m app.scripts.verify_audit_chain
       - name: Check README numbers against the committed eval baseline
         run: python -m app.scripts.check_doc_numbers
+      - name: Check local Markdown links
+        run: python -m app.scripts.check_doc_links
       - name: Full evaluation baseline and thresholds
         run: |
           python -m app.scripts.run_eval

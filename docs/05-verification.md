@@ -27,8 +27,8 @@
 
 ```powershell
 ruff check backend        # All checks passed
-pytest -q                 # 678 passed, 2 deselected（默认排除 llm）；含 2 条 llm 共 680
-pytest --cov=app          # 后端覆盖率 94%（4725 行 / 281 未覆盖）
+pytest -q                 # 686 passed, 2 deselected（默认排除 llm）；含 2 条 llm 共 688
+pytest --cov=app          # 后端覆盖率 94%（4783 行 / 276 未覆盖）
 cd frontend; npm run lint          # 0 problems
 cd frontend; npm run test:coverage # 67 passed；覆盖率门槛通过
 cd frontend; npm run build         # tsc --noEmit + vite build 成功
@@ -90,8 +90,8 @@ verification=PASSED residual=0（15 项检查；现为 16 项，含渠道核对�
 
 ### 2.7 界面与录屏
 
-- 7 张真实截图：`docs/screenshots/01-login.png` … `07-evaluation.png`
-- 25 秒真实录屏：`docs/screenshots/demo.gif`（2.12 MiB）/ `demo.mp4`（0.73 MiB）
+- 7 张真实截图（2026-11-27 重拍）：`docs/screenshots/01-login.png` … `07-evaluation.png`
+- 22 秒真实录屏（2026-11-27 重录）：`docs/screenshots/demo.gif`（2.12 MiB）/ `demo.mp4`（0.73 MiB）
 - 生成脚本：`frontend/scripts/screenshots.mjs`、`frontend/scripts/demo-gif.mjs`、
   `scripts/demo_media.py`
 
@@ -779,6 +779,33 @@ docker compose config --quiet → exit 0
 > 本机 Docker Hub 不可达，未实际运行 `docker compose up --scale worker=2`；用两个 marker 的
 > 集成测试覆盖逻辑。多 worker 连接池未压测，容器级验收留待有镜像环境。
 
+### 2.42 迭代验证（OPT-32 截图/录屏刷新 + 链接检查，2026-11-27）
+
+```text
+python -m app.scripts.seed --reset + seed_demo_failures → 1 条完成 + 3 条演示失败
+node scripts/screenshots.mjs → 7 张 PNG captured，progress.log 无 FAIL
+node scripts/demo-gif.mjs → 89 frames / 21.9s
+python scripts/demo_media.py → demo.mp4 0.73 MiB、demo.gif 2.12 MiB
+pytest backend/tests/unit/test_doc_links.py -q → 8 passed
+python -m app.scripts.check_doc_links → PASS（README + agent.md + docs）
+pytest -q --cov=app → 686 passed, 2 deselected (70.65s)；94%（4783 行 / 276 未覆盖）
+ruff check backend → All checks passed
+```
+
+关键断言 / 产物：
+
+- 截图历史列表只剩 1 条完成 + 3 条演示失败（BLOCKED/VERIFICATION_FAILED/NEEDS_CLARIFICATION），
+  不再出现测试残留的“对账测试/心跳续期”等 run；
+- 报告页金额（¥8,792,000 → ¥8,420,000，差额 -¥372,000）、五类 bucket、残差 0、
+  独立验证通过；治理页 12 个对抗用例与审计事件；评测页 P95 577 ms（mock）；
+- 演示录屏 22s，MP4 0.73 MiB、GIF 2.12 MiB；
+- link checker：相对链接/图片缺失 → exit 1；http(s)/mailto/锚点忽略；code fence/inline code
+  不误报；真实仓库 README/agent.md/docs 0 个 404；
+- CI backend job 增加 `python -m app.scripts.check_doc_links`。
+
+> 截图使用本地 mock provider，不体现真实模型 P95 15.8s；01-login.png 与旧图一致所以没有 diff；
+> 评测页仍显示聚合 20/20，未展示 18+2 拆分。`playwright-core` 为 `--no-save`，截图脚本未进 CI。
+
 ---
 
 ## 3. Definition of Done 对照
@@ -786,7 +813,7 @@ docker compose config --quiet → exit 0
 | 项 | 证据 | 状态 |
 |---|---|---|
 | 先写失败测试并确认 RED | 各阶段实现记录（P1 §20、P5 §23、恢复缺陷复现测试） | ✅ |
-| 最小实现转 GREEN | `pytest` 678 passed（默认）；后端覆盖率 94% | ✅ |
+| 最小实现转 GREEN | `pytest` 686 passed（默认）；后端覆盖率 94% | ✅ |
 | 回归测试 | 全量 pytest + 前端测试 | ✅ |
 | `ruff check` | All checks passed | ✅ |
 | 前端构建 | `npm run build` 成功（388.61 kB / gzip 123.71 kB） | ✅ |

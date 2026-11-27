@@ -1735,9 +1735,10 @@ GitHub Actions（`.github/workflows/ci.yml`）：
 5. `pytest -m "not llm" --cov=app --cov-fail-under=92`（覆盖率门槛，当前实测 94%）；
 6. `python -m app.scripts.verify_audit_chain`（审计链自检）；
 7. `python -m app.scripts.check_doc_numbers`（README 数字对比已提交基线）；
-8. 完整 `python -m app.scripts.run_eval` + `python -m app.scripts.check_eval_thresholds`；
-9. 前端 `npm ci && npm run lint && npm run test:coverage && npm run build`；
-10. 不使用真实 DeepSeek。
+8. `python -m app.scripts.check_doc_links`（本地 Markdown 链接/图片 404）；
+9. 完整 `python -m app.scripts.run_eval` + `python -m app.scripts.check_eval_thresholds`；
+10. 前端 `npm ci && npm run lint && npm run test:coverage && npm run build`；
+11. 不使用真实 DeepSeek。
 
 > 在 `pyproject.toml` 注册 `llm` marker；CI 使用 `pytest -m "not llm"`，真实 API 测试只在本地手动执行。
 
@@ -2427,7 +2428,7 @@ verification=PASSED, residual=0, 15 项检查
 
 - **演示录屏**：`frontend/scripts/demo-gif.mjs` 用 CDP `Page.startScreencast` 抓帧（带时间戳），
   `scripts/demo_media.py` 用 ffmpeg 编码为 `docs/screenshots/demo.mp4`（0.73 MiB）与
-  `docs/screenshots/demo.gif`（2.12 MiB，25 秒）；README 已嵌入 GIF。
+  `docs/screenshots/demo.gif`（2.12 MiB，22 秒）；README 已嵌入 GIF。
 
 ---
 
@@ -3870,3 +3871,53 @@ ruff check backend → All checks passed
 - 旧单 key 只读兼容一个版本，后续可删除；
 - reaper 在 `recover_stale()` 失败时仍写 marker（进程活着），健康检查不区分“活着但一直报错”，
   需要看日志/ops 指标。
+
+### 25.36 OPT-32 作品集截图与录屏刷新（完成，2026-11-27）
+
+**行为**：在 OPT-29/31 数字冻结后，重置演示库（保留 3 条演示失败样例），用当前代码重拍 7 张截图、
+重录 22 秒 demo GIF/MP4；更新 README/docs/05 的时长与说明；新增 Markdown 本地链接检查脚本并进 CI。
+
+**问题证据**：
+
+- 截图/录屏生成于早期（3 LLM 节点、旧 P95 4.6s 时期），页面结构与数字已变化；
+- README/docs 只检查数字，没有链接检查；图片/文档移动后 404 不会被 CI 发现。
+
+**实现**：
+
+| 位置 | 变更 |
+|---|---|
+| 演示数据 | `python -m app.scripts.seed --reset` + `seed_demo_failures`（干净历史：1 条完成 + BLOCKED/VERIFICATION_FAILED/NEEDS_CLARIFICATION 三条演示） |
+| `frontend/scripts/screenshots.mjs` | 重拍 7 张：登录、空工作台、完成分析、报告、证据抽屉、治理中心、评测面板 |
+| `frontend/scripts/demo-gif.mjs` + `scripts/demo_media.py` | 21.9s/89 帧 → `demo.mp4` 0.73 MiB、`demo.gif` 2.12 MiB |
+| `README.md` / `docs/05 §2.7` | 演示时长 25s → 22s；截图/录屏标注 2026-11-27 重拍 |
+| `scripts/check_doc_links.py` | 解析 Markdown 链接/图片，忽略 http(s)/mailto/锚点，跳过 fenced code 与 inline code；目录递归；exit 1 |
+| `.github/workflows/ci.yml` | backend job 增加 `python -m app.scripts.check_doc_links` |
+| 测试 | `test_doc_links.py` 8 条：存在/缺失、外链/锚点、code fence、目录聚合、真实仓库 0 404、CLI 0/1 |
+
+**TDD 证据**：
+
+```text
+RED（改动前）：
+pytest backend/tests/unit/test_doc_links.py -q → 8 failed（NotImplementedError）
+
+GREEN（改动后）：
+pytest backend/tests/unit/test_doc_links.py -q → 8 passed
+python -m app.scripts.check_doc_links → PASS（README + agent.md + docs）
+pytest -q --cov=app → 686 passed, 2 deselected (70.65s)；94%（4783 行 / 276 未覆盖）
+ruff check backend → All checks passed
+```
+
+**产物验证**：
+
+- `screenshots.mjs` 进度日志每一步 `done`，无 `FAIL`；7 张 PNG 时间戳为 2026-11-27；
+- 人工检查 03/04/06/07：历史列表只剩 1 条完成 + 3 条演示失败，不再有测试残留问题；
+  报告页金额/差异桥/结论与 oracle 一致；治理页 12 个对抗用例与审计事件正常；
+- `demo.gif` 2.12 MiB / `demo.mp4` 0.73 MiB，22 秒；
+- `check_doc_numbers` 与 `check_doc_links` 均通过；README/docs/04 的外部数字与 mock/report-real 一致。
+
+**已知限制**：
+
+- 截图来自本地 mock provider（P95 577 ms），真实模型的 P95 15.8s 不体现在截图里；
+- 01-login.png 与旧图相同（登录页未变），git 未产生 diff；
+- 评测页仍显示“标准题完成率 20/20”，没有展示 18+2 的拆分（API 已有字段，页面未改）；
+- `playwright-core` 是 `--no-save` 安装，截图脚本仍要求本机 Chrome；未把浏览器测试纳入 CI。
