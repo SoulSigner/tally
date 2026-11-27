@@ -1,4 +1,4 @@
-# Tally 开发文档
+﻿# Tally 开发文档
 
 > 副标题：收入对账与指标口径治理 Agent  
 > 版本：v0.1  
@@ -3285,3 +3285,50 @@ ruff / mypy → 通过
 - reaper 没有 healthcheck（无请求路径可探活）；`restart: unless-stopped` 覆盖进程退出，但挂起（hang）仍不会被发现。下一步可加 `reaper_last_poll` 标记与 healthcheck CLI；
 - 本会话 Docker API 不可用，未执行真实容器 kill 演练；`docker compose config` 验证装配，状态迁移由真实 PostgreSQL 集成用例覆盖；
 - compose 仍未进入远端 CI 的 `docker compose build/up` 冒烟（CI 无 Docker job）。
+
+### 25.25 OPT-24 数字白名单归一化 + 报告回退（完成，2026-11-27）
+
+**行为**：数字白名单先做 NFKC 归一，再按「非字母数字边界」抽取完整数字（含小数、指数、中文单位、全角）；报告 LLM 草稿命中未验证数字时，先带反馈重试一次，仍失败则发布确定性模板，run 保持 `COMPLETED`，并记录 `attempts` 与 `rejected_numbers`。
+
+**问题证据（OPT-24 前的实测）**：
+
+```text
+"差额为8792000.00元"   → 抽不出 token（完全绕过白名单）
+"成交额 8792000.99元"  → 只抽出 8792000（小数部分被丢弃后放行）
+"少372万元"            → 抽不出 token（10 倍数量级错误可绕过）
+"成交额为8,792,000元"  → 抽出 "792"（正确数字被误杀）
+```
+
+真实评测 Q02 的失败也是报告金额格式损坏被白名单拒绝后整单 `VERIFICATION_FAILED`（19/20）。
+
+**实现**：
+
+| 位置 | 变更 |
+|---|---|
+| `domain/numbers.py` | NFKC；边界 `(?<![0-9A-Za-z_.])` / `(?![0-9A-Za-z_])`；小数与 `e/E` 指数；`十百千万亿` 后缀换算（支持 `百万`、`千万` 等组合）；去掉 `元`、千分位、全角符号 |
+| `domain/report.py` | `max_attempts=2`；未知数字 → 把 token 回喂给模型重试；仍失败 → 确定性模板；`ReportOutcome` 增加 `attempts` / `rejected_numbers`；raw HTML 仍直接抛错 |
+| `graph/nodes.py` | `structured.report_writer` 与 report 事件记录 `attempts` / `rejected_numbers` / `llm_error` |
+| 测试 | `test_numbers.py` 增加 7 条；`test_report_writer.py` 改为「重试一次→回退」并新增重试成功用例；新增 `test_report_fallback.py` 集成用例 |
+
+**实测**：
+
+```text
+pytest backend/tests/unit/test_numbers.py backend/tests/unit/test_report_writer.py -q → 28 passed
+pytest backend/tests/integration/test_report_fallback.py backend/tests/integration/test_report_pii.py -q → 2 passed（PII 仍硬拒）
+pytest -q → 607 passed, 3 deselected (54.74s)
+python -m app.scripts.run_eval → 20/20、12/12、P95 717 ms、residual 0
+ruff / mypy → 通过
+```
+
+**安全边界**：
+
+- 发布出来的报告数字仍必须命中已验证 claim 白名单；回退模板的数字直接来自 `DifferenceBridge`，不经过 LLM；
+- raw HTML 与 PII 仍是硬失败（不降级、不回退），原有 `test_report_pii.py` 两条用例保持不变；
+- 回退不改变 claim/审计链，只在报告的结构化元数据里记录被拒数字（纯数字，无 PII）。
+
+**已知限制**：
+
+- 中文数字（`三百七十二万`）不解析；提示词仍禁止这种写法；
+- 紧贴拉丁字母的数字（`USD100`）不再抽取，避免哈希/标识符误报；正常报告使用 `¥`、中文或空格分隔；
+- 模型未引用控制总额（`_cites_control_totals` 失败）仍直接回退，不重试；
+- 真实 DeepSeek 未重跑：Q02 预期从 `VERIFICATION_FAILED` 变为「回退后完成」，但未实测，不写进真实成绩。

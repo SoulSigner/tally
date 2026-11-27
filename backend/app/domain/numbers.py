@@ -8,26 +8,61 @@ claims (amounts, counts) or that are derived deterministically from them
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections.abc import Iterable
 from decimal import Decimal, InvalidOperation
 
 from app.domain.analyst import DifferenceBridge
 
-NUMBER_RE = re.compile(r"(?<![\w.])[-+]?[¥￥]?\d[\d,]*(?:\.\d+)?%?(?![\w])")
+# NFKC first (full-width digits/percent), then a token that may carry a sign,
+# a currency mark, thousands separators, a decimal part, an exponent, a Chinese
+# magnitude suffix and a percent sign. The boundaries are non-alphanumeric so a
+# number glued to Chinese text is still found, while digit runs inside hashes
+# and identifiers are not.
+NUMBER_RE = re.compile(
+    r"(?<![0-9A-Za-z_.])"
+    r"[-+]?[¥￥]?\d[\d,]*"
+    r"(?:\.\d+)?"
+    r"(?:[eE][-+]?\d+)?"
+    r"(?:\s*[十百千万亿]{1,2})?"
+    r"%?(?![0-9A-Za-z_])"
+)
+
+UNIT_FACTORS: dict[str, Decimal] = {
+    "十": Decimal(10),
+    "百": Decimal(100),
+    "千": Decimal(1_000),
+    "万": Decimal(10_000),
+    "亿": Decimal(100_000_000),
+}
 
 
 def extract_number_tokens(text: str) -> list[str]:
+    normalized = unicodedata.normalize("NFKC", text)
     # Trailing punctuation is a formatting artefact (e.g. "…-¥5, …" in a table);
-    # strip it before normalization so it does not look like a number.
-    return [match.group(0).rstrip(" ,.;:，。；：") for match in NUMBER_RE.finditer(text)]
+    # strip it so it does not look like part of the number.
+    return [
+        match.group(0).rstrip(" ,.;:，。；：") for match in NUMBER_RE.finditer(normalized)
+    ]
 
 
 def normalize_number(token: str) -> Decimal:
-    cleaned = token.strip().replace("¥", "").replace("￥", "").replace("%", "")
-    cleaned = cleaned.replace(",", "")
+    cleaned = unicodedata.normalize("NFKC", token).strip()
+    cleaned = (
+        cleaned.replace("¥", "")
+        .replace("￥", "")
+        .replace("%", "")
+        .replace(",", "")
+        .replace("元", "")
+    )
+    cleaned = "".join(cleaned.split())
+    multiplier = Decimal(1)
+    while cleaned and cleaned[-1] in UNIT_FACTORS:
+        multiplier *= UNIT_FACTORS[cleaned[-1]]
+        cleaned = cleaned[:-1]
     if cleaned in ("", "+", "-"):
         raise InvalidOperation(token)
-    return Decimal(cleaned)
+    return Decimal(cleaned) * multiplier
 
 
 class NumberWhitelist:

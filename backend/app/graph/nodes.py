@@ -469,6 +469,9 @@ def _report_body(state: AnalysisState, deps: StageDependencies) -> dict[str, Any
         "report_writer": {
             "used_fallback": outcome.used_fallback,
             "model": outcome.usage.model if outcome.usage else None,
+            "attempts": outcome.attempts,
+            "rejected_numbers": list(outcome.rejected_numbers),
+            "llm_error": outcome.llm_error,
         },
     }
     deps.reports.save(state["run_id"], markdown, structured)
@@ -478,6 +481,8 @@ def _report_body(state: AnalysisState, deps: StageDependencies) -> dict[str, Any
             "used_fallback": outcome.used_fallback,
             "model": outcome.usage.model if outcome.usage else None,
             "completion_tokens": outcome.usage.completion_tokens if outcome.usage else 0,
+            "attempts": outcome.attempts,
+            "rejected_numbers": list(outcome.rejected_numbers),
         },
     }
 
@@ -549,6 +554,8 @@ def _summarize(stage: str, partial: Mapping[str, Any]) -> dict[str, Any]:
             "used_fallback": bool(meta.get("used_fallback")),
             "model": meta.get("model"),
             "completion_tokens": meta.get("completion_tokens"),
+            "attempts": meta.get("attempts"),
+            "rejected_numbers": len(meta.get("rejected_numbers") or []),
         }
     return {}
 

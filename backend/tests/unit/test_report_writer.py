@@ -8,6 +8,7 @@ from app.core.errors import VerificationFailed
 from app.domain.analyst import Analyst
 from app.domain.numbers import NumberWhitelist
 from app.domain.report import ReportWriter, render_report_markdown
+from app.llm.base import LLMProvider, LLMTextResult, LLMUsage
 from app.llm.mock import MockLLMProvider
 
 CONTROL = {"gross_bookings_cents": 879_200_000, "recognized_revenue_cents": 842_000_000}
@@ -26,6 +27,25 @@ BRIDGE = {
 SNAPSHOT = "8f3a9b2c7d1e4f60a1b2c3d4e5f60718"
 
 
+class SequenceProvider:
+    """Returns the given texts in order and records the prompts it saw."""
+
+    def __init__(self, texts: list[str]) -> None:
+        self.texts = texts
+        self.calls: list[str] = []
+
+    def generate_text(
+        self, *, system: str, user: str, purpose: str
+    ) -> LLMTextResult:
+        del system, purpose
+        self.calls.append(user)
+        index = min(len(self.calls) - 1, len(self.texts) - 1)
+        return LLMTextResult(
+            text=self.texts[index],
+            usage=LLMUsage(model="sequence", prompt_tokens=1, completion_tokens=1, latency_ms=1),
+        )
+
+
 def analyst_result():
     return Analyst().build(
         control_row=CONTROL,
@@ -35,7 +55,7 @@ def analyst_result():
     )
 
 
-def write(provider: MockLLMProvider):
+def write(provider: LLMProvider):
     result = analyst_result()
     return ReportWriter(provider).write(
         period="2026-10",
@@ -55,6 +75,8 @@ def test_llm_report_with_verified_numbers_is_accepted() -> None:
     )
     outcome = write(MockLLMProvider(responses={"report": verified_text}))
     assert outcome.used_fallback is False
+    assert outcome.attempts == 1
+    assert outcome.rejected_numbers == ()
     assert "¥8,792,000.00" in outcome.markdown
     assert outcome.usage is not None
 
@@ -72,9 +94,37 @@ def test_provider_failure_falls_back() -> None:
     assert outcome.llm_error == "LLM_UNAVAILABLE"
 
 
-def test_hallucinated_number_rejects_the_report() -> None:
-    with pytest.raises(VerificationFailed, match="999,999"):
-        write(MockLLMProvider(responses={"report": "总差额 -¥372,000.00，另有 ¥999,999.99。"}))
+def test_hallucinated_numbers_fall_back_to_the_deterministic_report() -> None:
+    provider = MockLLMProvider(
+        responses={"report": "总差额 -¥372,000.00，另有 ¥999,999.99。"}
+    )
+    outcome = write(provider)
+
+    assert outcome.used_fallback is True
+    assert outcome.attempts == 2
+    assert "¥999,999.99" in outcome.rejected_numbers
+    assert "999,999.99" not in outcome.markdown
+    assert "¥8,792,000.00" in outcome.markdown
+    assert len(provider.calls) == 2
+
+
+def test_the_writer_retries_with_feedback_before_accepting() -> None:
+    result = analyst_result()
+    verified_text = render_report_markdown(
+        period="2026-10", bridge=result.bridge, rule_version="v1.3", snapshot_id=SNAPSHOT
+    )
+    provider = SequenceProvider(
+        ["总差额 -¥372,000.00，另有 ¥999,999.99。", verified_text]
+    )
+
+    outcome = write(provider)
+
+    assert outcome.used_fallback is False
+    assert outcome.attempts == 2
+    assert outcome.rejected_numbers == ("¥999,999.99",)
+    assert len(provider.calls) == 2
+    assert "999,999.99" in provider.calls[1]
+    assert "999,999.99" not in outcome.markdown
 
 
 def test_raw_html_rejects_the_report() -> None:

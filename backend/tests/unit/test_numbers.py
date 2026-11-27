@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from decimal import InvalidOperation
+from decimal import Decimal, InvalidOperation
 
 import pytest
 
@@ -50,6 +50,49 @@ def test_extract_numbers_ignores_hex_snapshots_and_rule_versions() -> None:
     assert "1.3" not in tokens
     assert "2026" in tokens
     assert "10" in tokens
+
+
+def test_extract_numbers_handles_chinese_adjacent_numbers() -> None:
+    assert extract_number_tokens("差额为8792000.00元") == ["8792000.00"]
+    assert extract_number_tokens("少372万元") == ["372万"]
+    assert extract_number_tokens("成交额为8,792,000元") == ["8,792,000"]
+
+
+def test_extract_numbers_normalizes_full_width_digits() -> None:
+    assert extract_number_tokens("成交额 ８７９２０００ 元") == ["8792000"]
+
+
+def test_normalize_number_understands_chinese_units() -> None:
+    assert normalize_number("372万") == Decimal(3_720_000)
+    assert normalize_number("3.72亿") == Decimal(372_000_000)
+    assert normalize_number("1.2千") == Decimal(1_200)
+
+
+def test_whitelist_rejects_a_tampered_decimal_next_to_chinese() -> None:
+    whitelist = build_whitelist()
+
+    assert whitelist.unknown("订单成交额为8792000.99元") == ["8792000.99"]
+
+
+def test_whitelist_accepts_the_difference_written_as_wan() -> None:
+    whitelist = build_whitelist()
+
+    # 37.2 万元 == 372,000 元, the verified absolute difference.
+    assert whitelist.unknown("财务确认收入比订单系统少37.2万元。") == []
+
+
+def test_whitelist_rejects_a_wrong_magnitude_in_wan() -> None:
+    whitelist = build_whitelist()
+
+    # 372 万元 is ten times the verified difference; the old regex could not see
+    # the number at all and silently passed it.
+    assert whitelist.unknown("财务确认收入比订单系统少372万元。") == ["372万"]
+
+
+def test_whitelist_rejects_scientific_notation() -> None:
+    whitelist = build_whitelist()
+
+    assert whitelist.unknown("另有 9.99e6 元未解释。") == ["9.99e6"]
 
 
 def test_normalize_number_matches_yuan_and_cents_display() -> None:

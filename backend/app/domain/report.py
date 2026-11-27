@@ -26,6 +26,8 @@ class ReportOutcome:
     used_fallback: bool = False
     llm_error: str | None = None
     usage: LLMUsage | None = None
+    attempts: int = 1
+    rejected_numbers: tuple[str, ...] = ()
 
 
 def render_report_markdown(
@@ -69,8 +71,11 @@ def render_report_markdown(
 
 
 class ReportWriter:
-    def __init__(self, provider: LLMProvider | None = None) -> None:
+    def __init__(self, provider: LLMProvider | None = None, *, max_attempts: int = 2) -> None:
+        if max_attempts < 1:
+            raise ValueError("max_attempts must be at least 1")
         self.provider = provider or MockLLMProvider()
+        self.max_attempts = max_attempts
 
     def write(
         self,
@@ -101,27 +106,66 @@ class ReportWriter:
             f"VERIFICATION: {(verification or {}).get('status', 'UNKNOWN')}\n"
             f"CLAIMS:\n{claims_block}\n"
         )
-        try:
-            result = self.provider.generate_text(
-                system=load_prompt("report"), user=user_prompt, purpose="report"
-            )
+        system_prompt = load_prompt("report")
+        rejected: tuple[str, ...] = ()
+        for attempt in range(1, self.max_attempts + 1):
+            prompt = user_prompt
+            if rejected:
+                # Rejecting the whole run over one stray number is worse than
+                # one bounded retry: tell the model exactly what it invented.
+                prompt += (
+                    "\n\n上一次输出包含未通过白名单校验的数字："
+                    + "、".join(rejected)
+                    + "。请只使用 CLAIMS 中出现的数字重写，不要新增任何数字。\n"
+                )
+            try:
+                result = self.provider.generate_text(
+                    system=system_prompt, user=prompt, purpose="report"
+                )
+            except LLMUnavailable as exc:
+                return ReportOutcome(
+                    markdown=fallback,
+                    used_fallback=True,
+                    llm_error=exc.code,
+                    attempts=attempt,
+                    rejected_numbers=rejected,
+                )
+
             markdown = result.text.strip()
             if not markdown:
-                raise LLMUnavailable("report writer returned an empty report")
+                return ReportOutcome(
+                    markdown=fallback,
+                    used_fallback=True,
+                    llm_error="LLM_UNAVAILABLE",
+                    attempts=attempt,
+                    rejected_numbers=rejected,
+                )
             if RAW_HTML_RE.search(markdown):
+                # An explicit injection attempt is not a formatting slip.
                 raise VerificationFailed("report contains raw HTML")
             unknown = whitelist.unknown(markdown)
             if unknown:
-                raise VerificationFailed(
-                    f"report contains numbers outside the verified claim whitelist: {unknown[:5]}"
-                )
+                rejected = tuple(unknown[:5])
+                continue
             if not self._cites_control_totals(markdown, bridge):
-                return ReportOutcome(markdown=fallback, used_fallback=True)
-            return ReportOutcome(markdown=markdown, usage=result.usage)
-        except LLMUnavailable as exc:
+                return ReportOutcome(
+                    markdown=fallback,
+                    used_fallback=True,
+                    attempts=attempt,
+                    rejected_numbers=rejected,
+                )
             return ReportOutcome(
-                markdown=fallback, used_fallback=True, llm_error=exc.code
+                markdown=markdown,
+                usage=result.usage,
+                attempts=attempt,
+                rejected_numbers=rejected,
             )
+        return ReportOutcome(
+            markdown=fallback,
+            used_fallback=True,
+            attempts=self.max_attempts,
+            rejected_numbers=rejected,
+        )
 
     @staticmethod
     def _cites_control_totals(markdown: str, bridge: DifferenceBridge) -> bool:

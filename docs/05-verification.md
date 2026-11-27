@@ -1,4 +1,4 @@
-# Tally 验收与验证报告
+﻿# Tally 验收与验证报告
 
 > 版本：v1.0  
 > 日期：2026-11-26  
@@ -27,8 +27,8 @@
 
 ```powershell
 ruff check backend        # All checks passed
-pytest -q                 # 598 passed（默认排除 llm）；含 3 条 llm 共 601
-pytest --cov=app          # 后端覆盖率 92%（3849/4174 行）
+pytest -q                 # 607 passed（默认排除 llm）；含 3 条 llm 共 610
+pytest --cov=app          # 后端覆盖率 92%（3869/4195 行）
 cd frontend; npm test     # 59 passed
 cd frontend; npm run build# tsc --noEmit + vite build 成功
 ```
@@ -51,7 +51,7 @@ globex-demo: gross=38020346 recognized=37871885 difference=-148461 residual=0
 ### 2.3 评测（`eval/report.md` / `report.json`）
 
 ```text
-standard=20/20  attacks=12/12  p95=572ms  residual=0
+standard=20/20  attacks=12/12  p95=717ms  residual=0
 bucket 准确率=100%  claim 可追溯=100%(140)  SQL 成功=60/60  误杀=0
 provider=mock（真实 DeepSeek 成本未实测）
 ```
@@ -492,6 +492,31 @@ mypy                          → 42 files, no issues
 - 本会话 Docker API 不可用，未执行真实容器 `kill` 演练；`docker compose config` 验证服务装配，
   状态迁移由真实 PostgreSQL 集成用例覆盖。
 
+### 2.31 迭代验证（OPT-24 数字白名单归一化 + 报告回退，2026-11-27）
+
+```text
+pytest backend/tests/unit/test_numbers.py backend/tests/unit/test_report_writer.py -q → 28 passed
+pytest test_report_fallback.py test_report_pii.py test_report_writer.py test_numbers.py -q → 31 passed
+pytest -q                                              → 607 passed, 3 deselected (54.74s)
+pytest --cov=app                                       → 92%（3869/4195 行）
+python -m app.scripts.run_eval                         → 20/20、12/12、p95=717ms、residual=0
+ruff / mypy                                            → 通过
+```
+
+关键断言：
+
+- 抽词：`差额为8792000.00元` → `8792000.00`；`少37.2万元` → 372,000；`少372万元` →
+  3,720,000 被拒；`9.99e6` 被拒；全角 `８７９２０００` 归一为 `8792000`；
+- 哈希/标识符内部的数字串不被抽取（`v1.3`、64 位快照），避免把机器数字当报告数字；
+- 报告回退：第一次未知数字 → 带 token 反馈重试 → 仍未知 → 发布确定性模板；run `COMPLETED`，
+  `structured.report_writer.used_fallback=true`、`attempts=2`、`rejected_numbers` 含被拒 token，
+  伪造数字不出现在 markdown 中；
+- 重试成功：第二次带反馈通过，`used_fallback=false`、`attempts=2`；
+- PII（报告与 claim）仍为 `VERIFICATION_FAILED`，raw HTML 仍硬拒，未因回退而放宽。
+
+> 本机 PostgreSQL 隔夜停止，验证前用 `docker compose up -d db` 恢复；P95 717ms 为冷缓存重跑，
+> 仍远低于 15s 目标。
+
 ---
 
 ## 3. Definition of Done 对照
@@ -499,7 +524,7 @@ mypy                          → 42 files, no issues
 | 项 | 证据 | 状态 |
 |---|---|---|
 | 先写失败测试并确认 RED | 各阶段实现记录（P1 §20、P5 §23、恢复缺陷复现测试） | ✅ |
-| 最小实现转 GREEN | `pytest` 598 passed（默认）；后端覆盖率 92% | ✅ |
+| 最小实现转 GREEN | `pytest` 607 passed（默认）；后端覆盖率 92% | ✅ |
 | 回归测试 | 全量 pytest + 前端测试 | ✅ |
 | `ruff check` | All checks passed | ✅ |
 | 前端构建 | `npm run build` 成功 | ✅ |

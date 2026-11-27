@@ -15,7 +15,7 @@
 | P5（第 5 周）评测与加固 | 完成（20/20 标准题，12/12 拦截，P95 5.2s） |
 | P6（第 6 周）作品集与缓冲 | 完成（审计/截图/录屏/评测面板；真实 Key 与远端 CI 待外部验证） |
 
-后端测试 **601 passed**（含 3 条真实 DeepSeek 用例；默认 pytest 以 marker 排除 llm → 598），覆盖率 **92%**（`pytest --cov=app`）；前端 59 tests + build 通过。
+后端测试 **610 passed**（含 3 条真实 DeepSeek 用例；默认 pytest 以 marker 排除 llm → 607），覆盖率 **92%**（`pytest --cov=app`）；前端 59 tests + build 通过。
 
 
 
@@ -142,7 +142,7 @@ python -m app.scripts.run_eval
 | 合法查询误杀 | 0 |
 | claim 可追溯率 | 100%（140 claims） |
 | SQL 执行成功率 | 60/60 |
-| P95 端到端延迟 | 572 ms |
+| P95 端到端延迟 | 717 ms |
 
 > 以上为 `LLM_PROVIDER=mock` 的确定性链路结果（本地 PostgreSQL 16）。真实 DeepSeek 的延迟、token
 > 成本与模型质量必须配置 Key 后重新评测，不能把 mock 数字当作真实模型成绩。完整报告见
@@ -167,7 +167,8 @@ python -m app.scripts.run_eval --provider deepseek   # 写 eval/report-real.{jso
 | 成本 | 未配置单价（设置 `DEEPSEEK_PRICE_INPUT_PER_M_CNY` / `..._OUTPUT...` 后回填） |
 
 > 未完成的 1 题是报告草稿把金额写坏（`-¥180…`），被数字白名单**拒绝**并进入
-> `VERIFICATION_FAILED`——安全门按设计工作。真实模型结果与 mock 基线分开存放，互不覆盖。
+> `VERIFICATION_FAILED`——安全门按设计工作。OPT-24 后该路径改为「带反馈重试一次 →
+> 确定性模板回退」，run 保持 `COMPLETED`；真实模型成绩需配置 Key 后重测，不能把预期当实测。真实模型结果与 mock 基线分开存放，互不覆盖。
 > 详见 `eval/report-real.md` 与 [开发文档 §25.20](docs/03-development.md)。
 
 ## 演示录屏（真实运行，25 秒）
