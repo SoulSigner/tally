@@ -623,71 +623,137 @@ class RunService:
             )
         return counts
 
-    def _expired_run_ids(self, session: Session, retention_days: int) -> list[str]:
-        rows = session.execute(
-            text(
-                "SELECT id FROM platform.analysis_runs"
-                " WHERE status = ANY(:terminal_statuses)"
-                "   AND updated_at < now() - make_interval(days => :days)"
-                "   AND id NOT IN ("
-                "     SELECT parent_run_id FROM platform.analysis_runs"
-                "     WHERE parent_run_id IS NOT NULL"
-                "   )"
-                " FOR UPDATE SKIP LOCKED"
-            ),
-            {"terminal_statuses": sorted(TERMINAL_STATUSES), "days": retention_days},
-        ).scalars().all()
+    def _expired_run_ids(
+        self, session: Session, retention_days: int, limit: int | None = None
+    ) -> list[str]:
+        sql = (
+            "SELECT id FROM platform.analysis_runs"
+            " WHERE status = ANY(:terminal_statuses)"
+            "   AND updated_at < now() - make_interval(days => :days)"
+            "   AND id NOT IN ("
+            "     SELECT parent_run_id FROM platform.analysis_runs"
+            "     WHERE parent_run_id IS NOT NULL"
+            "   )"
+            " ORDER BY updated_at"
+            " FOR UPDATE SKIP LOCKED"
+        )
+        params: dict[str, Any] = {
+            "terminal_statuses": sorted(TERMINAL_STATUSES),
+            "days": retention_days,
+        }
+        if limit is not None:
+            sql += " LIMIT :batch_size"
+            params["batch_size"] = int(limit)
+        rows = session.execute(text(sql), params).scalars().all()
         return [str(run_id) for run_id in rows]
 
-    def purge_expired(self, *, retention_days: int = 30, dry_run: bool = False) -> PurgeReport:
+    def purge_expired(
+        self, *, retention_days: int = 30, dry_run: bool = False, batch_size: int = 500
+    ) -> PurgeReport:
         """Delete terminal runs and idempotency keys older than `retention_days`.
 
         In-progress runs, runs with a child run and audit rows are never removed.
         """
         if retention_days < 1:
             raise ValueError("retention_days must be at least 1")
-        with session_scope() as session:
-            run_ids = self._expired_run_ids(session, retention_days)
-            key_clause = "created_at < now() - make_interval(days => :days)"
-            key_params: dict[str, Any] = {"days": retention_days}
-            if run_ids:
-                key_clause += " OR run_id = ANY(:run_ids)"
-                key_params["run_ids"] = run_ids
-            key_count = int(
-                session.execute(
-                    text(f"SELECT COUNT(*) FROM platform.idempotency_keys WHERE {key_clause}"),
-                    key_params,
-                ).scalar_one()
-            )
-            dependent = self._dependent_counts(session, run_ids)
-            report = PurgeReport(
-                idempotency_keys=key_count,
-                runs=len(run_ids),
-                events=dependent.get("run_events", 0),
-                evidence=dependent.get("query_evidence", 0),
-                claims=dependent.get("claims", 0),
-                reports=dependent.get("reports", 0),
-                dry_run=dry_run,
-            )
-            if dry_run or not run_ids and key_count == 0:
-                return report
-
-            for table in self.DEPENDENT_TABLES:
-                if run_ids:
-                    session.execute(
-                        text(f"DELETE FROM platform.{table} WHERE run_id = ANY(:run_ids)"),
-                        {"run_ids": run_ids},
-                    )
-            session.execute(
-                text(f"DELETE FROM platform.idempotency_keys WHERE {key_clause}"),
-                key_params,
-            )
-            if run_ids:
-                session.execute(
-                    text("DELETE FROM platform.analysis_runs WHERE id = ANY(:run_ids)"),
-                    {"run_ids": run_ids},
+        if batch_size < 1:
+            raise ValueError("batch_size must be at least 1")
+        if dry_run:
+            with session_scope() as session:
+                run_ids = self._expired_run_ids(session, retention_days)
+                dependent = self._dependent_counts(session, run_ids)
+                return PurgeReport(
+                    idempotency_keys=self._count_expired_keys(
+                        session, retention_days, run_ids
+                    ),
+                    runs=len(run_ids),
+                    events=dependent.get("run_events", 0),
+                    evidence=dependent.get("query_evidence", 0),
+                    claims=dependent.get("claims", 0),
+                    reports=dependent.get("reports", 0),
+                    dry_run=True,
                 )
-        return report
+
+        totals = {
+            "runs": 0,
+            "events": 0,
+            "evidence": 0,
+            "claims": 0,
+            "reports": 0,
+            "idempotency_keys": 0,
+        }
+        while True:
+            with session_scope() as session:
+                run_ids = self._expired_run_ids(
+                    session, retention_days, limit=batch_size
+                )
+                if not run_ids:
+                    break
+                deleted = self._delete_runs_batch(session, run_ids)
+            totals["runs"] += deleted.get("runs", 0)
+            totals["events"] += deleted.get("run_events", 0)
+            totals["evidence"] += deleted.get("query_evidence", 0)
+            totals["claims"] += deleted.get("claims", 0)
+            totals["reports"] += deleted.get("reports", 0)
+            totals["idempotency_keys"] += deleted.get("idempotency_keys", 0)
+
+        # Keys that never belonged to a purged run still age out by themselves.
+        with session_scope() as session:
+            result = session.execute(
+                text(
+                    "DELETE FROM platform.idempotency_keys"
+                    " WHERE created_at < now() - make_interval(days => :days)"
+                ),
+                {"days": retention_days},
+            )
+            totals["idempotency_keys"] += int(result.rowcount)
+        return PurgeReport(
+            idempotency_keys=totals["idempotency_keys"],
+            runs=totals["runs"],
+            events=totals["events"],
+            evidence=totals["evidence"],
+            claims=totals["claims"],
+            reports=totals["reports"],
+            dry_run=False,
+        )
+
+    def _count_expired_keys(
+        self, session: Session, retention_days: int, run_ids: Sequence[str]
+    ) -> int:
+        clause = "created_at < now() - make_interval(days => :days)"
+        params: dict[str, Any] = {"days": retention_days}
+        if run_ids:
+            clause += " OR run_id = ANY(:run_ids)"
+            params["run_ids"] = list(run_ids)
+        return int(
+            session.execute(
+                text(f"SELECT COUNT(*) FROM platform.idempotency_keys WHERE {clause}"),
+                params,
+            ).scalar_one()
+        )
+
+    def _delete_runs_batch(
+        self, session: Session, run_ids: Sequence[str]
+    ) -> dict[str, int]:
+        """Delete one batch; the caller owns the transaction/commit."""
+        deleted: dict[str, int] = {}
+        for table in self.DEPENDENT_TABLES:
+            result = session.execute(
+                text(f"DELETE FROM platform.{table} WHERE run_id = ANY(:run_ids)"),
+                {"run_ids": list(run_ids)},
+            )
+            deleted[table] = int(result.rowcount)
+        key_result = session.execute(
+            text("DELETE FROM platform.idempotency_keys WHERE run_id = ANY(:run_ids)"),
+            {"run_ids": list(run_ids)},
+        )
+        deleted["idempotency_keys"] = int(key_result.rowcount)
+        run_result = session.execute(
+            text("DELETE FROM platform.analysis_runs WHERE id = ANY(:run_ids)"),
+            {"run_ids": list(run_ids)},
+        )
+        deleted["runs"] = int(run_result.rowcount)
+        return deleted
 
     # -------------------------------------------------------------- recovery
     def recover_stale(

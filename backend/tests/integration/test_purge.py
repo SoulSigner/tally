@@ -164,6 +164,45 @@ def test_purge_removes_old_idempotency_keys_only(
     ).fetchone()[0] == 0
 
 
+def test_purge_deletes_old_runs_in_batches(
+    runs: RunService,
+    analyst: AuthUser,
+    admin_conn: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    created = [create_run(runs, analyst, f"批量清理 {index}") for index in range(5)]
+    for run_id in created:
+        make_terminal_old(admin_conn, run_id)
+
+    limits: list[int | None] = []
+    original = RunService._expired_run_ids
+
+    def spy(
+        self: RunService, session: Any, retention_days: int, limit: int | None = None
+    ) -> list[str]:
+        limits.append(limit)
+        return original(self, session, retention_days, limit)
+
+    monkeypatch.setattr(RunService, "_expired_run_ids", spy)
+
+    report = runs.purge_expired(retention_days=7, batch_size=2)
+
+    assert report.runs >= len(created)
+    assert limits.count(2) >= 3, "5 rows with batch_size=2 must take several batches"
+    remaining = {
+        row[0]
+        for row in admin_conn.execute(
+            "SELECT id FROM platform.analysis_runs WHERE id = ANY(%s)", (created,)
+        ).fetchall()
+    }
+    assert remaining == set()
+
+
+def test_purge_rejects_a_non_positive_batch_size(runs: RunService) -> None:
+    with pytest.raises(ValueError, match="batch_size"):
+        runs.purge_expired(batch_size=0)
+
+
 def test_purge_script_prints_a_summary(
     runs: RunService, analyst: AuthUser, admin_conn: Any, capsys: pytest.CaptureFixture[str]
 ) -> None:

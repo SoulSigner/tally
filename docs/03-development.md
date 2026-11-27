@@ -1,4 +1,4 @@
-# Tally 开发文档
+﻿# Tally 开发文档
 
 > 副标题：收入对账与指标口径治理 Agent  
 > 版本：v0.1  
@@ -3459,3 +3459,40 @@ ruff / mypy → 通过
 - 每次登录失败多一次审计事务；暴力破解仍受进程内限流约束（单实例，已知限制）；
 - compose 的 `APP_ENV=local` 仍使用默认开发密钥（本地演示）；生产部署必须设置 `APP_ENV=production` 并覆盖 `JWT_SECRET`；
 - 未做 JWT 撤销/登出黑名单、安全响应头（CSP/HSTS 等），不在本任务范围。
+
+### 25.29 OPT-28 性能索引 + purge 分批（完成，2026-11-27）
+
+**行为**：新增 7 个索引覆盖 reaper/健康检查/purge/运行历史/审计/幂等键/阶段事件的实际查询路径；`purge_expired` 改为每批 `batch_size`（默认 500）一个事务，避免单事务长时间持锁；CLI 增加 `--batch-size`。
+
+**问题证据**：
+
+- reaper 每 30s 按 `heartbeat_at` 扫全表；worker 健康检查按 `locked_by/heartbeat_at` 扫全表；
+- purge 按 `updated_at` 选行，`parent_run_id` 无索引，删除时的 FK 检查会放大为 O(N²)；
+- 运行历史 keyset `(tenant_id, created_at DESC, id DESC)`、审计 `run_id`、幂等键 `created_at`、`latest_stage_payload` 的 `(run_id, stage)` 都缺索引；
+- 旧 purge 在一个事务里删完所有过期 run，数据量大时长时间持锁。
+
+**实现**：
+
+| 位置 | 变更 |
+|---|---|
+| `alembic/versions/0010_perf_indexes.py` | 7 个索引：`idx_runs_heartbeat_locked`、`idx_runs_terminal_updated`、`idx_runs_parent`、`idx_runs_tenant_created_id`、`idx_audit_run_id`、`idx_idem_created_at`、`idx_run_events_run_stage`；前三个带部分谓词；同时移除被复合索引覆盖的 `idx_runs_tenant_created` |
+| `services/runs.py` | `_expired_run_ids(limit)` 按 `updated_at` 排序 + `LIMIT`；`_delete_runs_batch` 每批删依赖/幂等键/run；`_count_expired_keys` 供 dry-run；`purge_expired(batch_size=500)` 每批一个事务 |
+| `scripts/purge_old_runs.py` | `--batch-size`，输出包含 batch_size |
+| 测试 | `test_perf_indexes.py` 2 条；`test_purge.py` 新增分批（5 行/batch_size=2）与 batch_size 校验 |
+
+**实测**：
+
+```text
+pytest backend/tests/integration/test_perf_indexes.py backend/tests/integration/test_purge.py -q → 10 passed
+pytest -q → 625 passed, 2 deselected (53.70s)
+pytest --cov=app → 92%（3927/4251 行）
+alembic downgrade 0009 && alembic upgrade head → 可回滚/可重建
+ruff / mypy → 通过
+```
+
+**已知限制**：
+
+- 迁移使用普通 `CREATE INDEX`（在 Alembic 事务内）；生产有流量时应改成 `CREATE INDEX CONCURRENTLY` 并在事务外执行；
+- 未做表分区或自动 vacuum；审计表仍无界增长（append-only 设计）；
+- purge 每批仍在一个事务里删依赖表和 run，`batch_size` 过大仍会持锁；默认 500，可按数据量调整；
+- 父 run 有子 run 时不会被删除（正确行为），需要等子 run 先过期。

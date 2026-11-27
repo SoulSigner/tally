@@ -1,4 +1,4 @@
-# Tally 验收与验证报告
+﻿# Tally 验收与验证报告
 
 > 版本：v1.0  
 > 日期：2026-11-26  
@@ -27,8 +27,8 @@
 
 ```powershell
 ruff check backend        # All checks passed
-pytest -q                 # 621 passed（默认排除 llm）；含 2 条 llm 共 623
-pytest --cov=app          # 后端覆盖率 92%（3900/4223 行）
+pytest -q                 # 625 passed（默认排除 llm）；含 2 条 llm 共 627
+pytest --cov=app          # 后端覆盖率 92%（3927/4251 行）
 cd frontend; npm test     # 66 passed
 cd frontend; npm run build# tsc --noEmit + vite build 成功
 ```
@@ -584,6 +584,25 @@ ruff / mypy                → 通过
 
 > 本次不改分析链路，`run_eval` 未重跑，仍为 20/20、12/12、P95 576 ms。
 
+### 2.35 迭代验证（OPT-28 性能索引 + purge 分批，2026-11-27）
+
+```text
+pytest test_perf_indexes.py test_purge.py -q → 10 passed
+pytest -q                  → 625 passed, 2 deselected (53.70s)
+pytest --cov=app           → 92%（3927/4251 行）
+alembic downgrade 0009 && alembic upgrade head → 成功，current=0010_perf_indexes
+ruff / mypy                → 通过
+```
+
+关键断言：
+
+- 7 个索引存在，partial index 的 `locked_by IS NOT NULL` / `parent_run_id IS NOT NULL` / `status` 谓词保留；
+- 5 条过期 run + `batch_size=2` 时 `_expired_run_ids` 至少调用 3 次（多事务），且 5 条全部删除；
+- `batch_size=0` → `ValueError`；
+- dry-run 不删除、父 run 有子 run 时保留、审计行保留、旧幂等键清理等既有断言仍通过。
+
+> 本次不改分析链路，`run_eval` 未重跑，仍为 20/20、12/12、P95 576 ms。
+
 ---
 
 ## 3. Definition of Done 对照
@@ -591,7 +610,7 @@ ruff / mypy                → 通过
 | 项 | 证据 | 状态 |
 |---|---|---|
 | 先写失败测试并确认 RED | 各阶段实现记录（P1 §20、P5 §23、恢复缺陷复现测试） | ✅ |
-| 最小实现转 GREEN | `pytest` 621 passed（默认）；后端覆盖率 92% | ✅ |
+| 最小实现转 GREEN | `pytest` 625 passed（默认）；后端覆盖率 92% | ✅ |
 | 回归测试 | 全量 pytest + 前端测试 | ✅ |
 | `ruff check` | All checks passed | ✅ |
 | 前端构建 | `npm run build` 成功 | ✅ |

@@ -58,7 +58,7 @@ def test_readyz_reports_the_migration_version(client: TestClient) -> None:
     payload = response.json()
     assert payload["status"] == "ready"
     assert payload["alembic_version"]
-    assert payload["alembic_version"].startswith("000")
+    assert payload["alembic_version"].split("_")[0].isdigit()
 
 
 def test_login_returns_token_and_tenant(client: TestClient) -> None:
