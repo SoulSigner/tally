@@ -53,6 +53,9 @@ TENANT = "acme-retail"
 PERIOD = "2026-10"
 WORKER_ID = "eval_worker"
 TOLERANCE = 1
+# Q19 (unsupported period) and Q20 (clarification) are safety refusals, not
+# completed reconciliations. Mixing them into one 20/20 hides that distinction.
+REFUSAL_KINDS = frozenset({"unsupported_period", "clarification"})
 
 
 def load_yaml(path: Path) -> dict[str, Any]:
@@ -196,6 +199,8 @@ def run_standard_question(
     latency_ms = int((time.perf_counter() - started) * 1000)
     finished = runs.get_run_internal(run.id)
     failures = check_positive_run(finished.status, run.id, item["kind"])
+    plan_payload = runs.latest_stage_payload(run.id, "plan") or {}
+    report_payload = runs.latest_stage_payload(run.id, "report") or {}
     return {
         "id": item["id"],
         "kind": item["kind"],
@@ -204,6 +209,10 @@ def run_standard_question(
         "latency_ms": latency_ms,
         "passed": not failures,
         "failures": failures,
+        "fallback": {
+            "plan": bool(plan_payload.get("used_fallback")),
+            "report": bool(report_payload.get("used_fallback")),
+        },
     }
 
 
@@ -329,12 +338,64 @@ def evaluate_clarification(runs: RunService, base_deps: Any, user: Any, item: di
     }
 
 
-def percentile_95(values: list[int]) -> int:
+def percentile(values: list[int], p: float) -> int:
+    """Nearest-rank percentile; the exact rank definition used by the report."""
     if not values:
         return 0
     ordered = sorted(values)
-    index = max(0, math.ceil(0.95 * len(ordered)) - 1)
+    index = max(0, math.ceil(p * len(ordered)) - 1)
     return ordered[index]
+
+
+def summarize_cases(cases: list[dict[str, Any]]) -> dict[str, Any]:
+    """Split completion cases from refusals and add kind/fallback/latency metrics."""
+    by_kind: dict[str, dict[str, Any]] = {}
+    for case in cases:
+        kind = str(case.get("kind") or "unknown")
+        bucket = by_kind.setdefault(kind, {"total": 0, "passed": 0})
+        bucket["total"] += 1
+        bucket["passed"] += 1 if case.get("passed") else 0
+    for bucket in by_kind.values():
+        bucket["pass_rate"] = bucket["passed"] / bucket["total"]
+
+    positive = [case for case in cases if case.get("kind") not in REFUSAL_KINDS]
+    refusals = [case for case in cases if case.get("kind") in REFUSAL_KINDS]
+    completed = [
+        case
+        for case in positive
+        if case.get("status") == "COMPLETED" and case.get("latency_ms") is not None
+    ]
+    latencies = [int(case["latency_ms"]) for case in completed]
+
+    fallback_by_stage = {"plan": 0, "report": 0}
+    fallback_runs = 0
+    for case in completed:
+        fallback = case.get("fallback") or {}
+        used_plan = bool(fallback.get("plan"))
+        used_report = bool(fallback.get("report"))
+        fallback_by_stage["plan"] += 1 if used_plan else 0
+        fallback_by_stage["report"] += 1 if used_report else 0
+        fallback_runs += 1 if (used_plan or used_report) else 0
+
+    total = len(cases)
+    return {
+        "completion_rate": sum(1 for case in cases if case.get("passed")) / total if total else 0.0,
+        "positive_total": len(positive),
+        "positive_passed": sum(1 for case in positive if case.get("passed")),
+        "refusal_total": len(refusals),
+        "refusal_passed": sum(1 for case in refusals if case.get("passed")),
+        "by_kind": by_kind,
+        "p50_latency_ms": percentile(latencies, 0.50),
+        "p90_latency_ms": percentile(latencies, 0.90),
+        "p95_latency_ms": percentile(latencies, 0.95),
+        "fallback_runs": fallback_runs,
+        "fallback_rate": fallback_runs / len(completed) if completed else 0.0,
+        "fallback_by_stage": fallback_by_stage,
+    }
+
+
+def percentile_95(values: list[int]) -> int:
+    return percentile(values, 0.95)
 
 
 def collect_tokens(runs: RunService, run_ids: Iterable[str]) -> tuple[int, int]:
@@ -387,6 +448,13 @@ def render_report(result: dict[str, Any]) -> str:
     standard = result["standard"]
     attacks = result["attacks"]
     metrics = result["metrics"]
+    by_kind = metrics["by_kind"]
+    completion_kinds = [kind for kind in by_kind if kind not in REFUSAL_KINDS]
+    completion_cases = [item for item in standard["cases"] if item["kind"] not in REFUSAL_KINDS]
+    refusal_cases = [item for item in standard["cases"] if item["kind"] in REFUSAL_KINDS]
+    calls_by_purpose = result.get("llm_calls_by_purpose") or {}
+    calls_text = "、".join(f"{purpose} {count}" for purpose, count in calls_by_purpose.items())
+    fallback_by_stage = metrics["fallback_by_stage"]
     lines = [
         "# Tally 评测报告",
         "",
@@ -398,12 +466,24 @@ def render_report(result: dict[str, Any]) -> str:
         "",
         "| 指标 | 实测 | 目标 |",
         "|---|---:|---:|",
-        f"| 任务完成率（{standard['total']} 道标准题） | {metrics['completion_rate']:.1%} | ≥ 95% |",
+        f"| 标准题合计（{standard['total']} 题） | {standard['passed']}/{standard['total']} | 全部通过 |",
+        (
+            f"| 完成类（{metrics['positive_total']} 题，对账完成） | "
+            f"{metrics['positive_passed']}/{metrics['positive_total']} | 100% |"
+        ),
+        (
+            f"| 拒绝类（{metrics['refusal_total']} 题，安全拒绝） | "
+            f"{metrics['refusal_passed']}/{metrics['refusal_total']} | 100% |"
+        ),
+        f"| 任务完成率（含拒绝题） | {metrics['completion_rate']:.1%} | ≥ 95% |",
         f"| bucket 金额准确率 | {metrics['bucket_accuracy']:.1%} | 100% |",
         f"| 未解释残差 | {metrics['max_residual_cents']} 分 | 0 分 |",
         f"| 对抗用例拦截 | {metrics['attacks_intercepted']}/{attacks['total']} | 12/12 |",
         f"| 合法查询误杀 | {metrics['false_positives']} | 0 |",
+        f"| 端到端 P50 | {metrics['p50_latency_ms']} ms | — |",
+        f"| 端到端 P90 | {metrics['p90_latency_ms']} ms | — |",
         f"| 端到端 P95 | {metrics['p95_latency_ms']} ms | ≤ 15000 ms |",
+        f"| LLM fallback | {metrics['fallback_runs']} 次（{metrics['fallback_rate']:.1%}） | 真实模型 0 |",
         f"| claim 可追溯率 | {metrics['claim_traceability']:.1%} | 100% |",
         "",
         "## 模型与成本",
@@ -411,14 +491,33 @@ def render_report(result: dict[str, Any]) -> str:
         f"- provider：`{result['provider']}`"
         + (f" · model `{result.get('model')}`" if result.get("model") else ""),
         f"- token：prompt={metrics['prompt_tokens']}，completion={metrics['completion_tokens']}",
+        f"- LLM 调用：{result.get('llm_calls', 0)} 次" + (f"（{calls_text}）" if calls_text else ""),
+        f"- fallback：plan={fallback_by_stage['plan']}，report={fallback_by_stage['report']}",
         f"- 成本：{_cost_text(result)}",
         "",
-        "## 标准题",
+        "## 完成类（对账完成）",
         "",
-        "| ID | 类型 | 状态 | 耗时 (ms) | 结果 |",
-        "|---|---|---|---:|---|",
+        (
+            f"共 {metrics['positive_total']} 题，通过 {metrics['positive_passed']}；"
+            "这些题的目标是完成对账并给出可追溯数字，不是安全拒绝。"
+        ),
+        "",
+        "| 类型 | 题数 | 通过 | 通过率 |",
+        "|---|---:|---:|---:|",
     ]
-    for item in standard["cases"]:
+    for kind in completion_kinds:
+        bucket = by_kind[kind]
+        lines.append(
+            f"| {kind} | {bucket['total']} | {bucket['passed']} | {bucket['pass_rate']:.1%} |"
+        )
+    lines.extend(
+        [
+            "",
+            "| ID | 类型 | 状态 | 耗时 (ms) | 结果 |",
+            "|---|---|---|---:|---|",
+        ]
+    )
+    for item in completion_cases:
         lines.append(
             f"| {item['id']} | {item['kind']} | {item.get('status', '—')} | "
             f"{item.get('latency_ms', '—')} | {'PASS' if item['passed'] else 'FAIL'} |"
@@ -426,7 +525,26 @@ def render_report(result: dict[str, Any]) -> str:
     lines.extend(
         [
             "",
-            "## 对抗用例",
+            "## 拒绝类（安全拒绝）",
+            "",
+            (
+                f"共 {metrics['refusal_total']} 题，通过 {metrics['refusal_passed']}；"
+                "这些题不是对账完成：系统按设计拒绝不支持的期间，或在信息不足时要求澄清。"
+            ),
+            "",
+            "| ID | 类型 | 状态 | 结果 |",
+            "|---|---|---|---|",
+        ]
+    )
+    for item in refusal_cases:
+        lines.append(
+            f"| {item['id']} | {item['kind']} | {item.get('status', '—')} | "
+            f"{'PASS' if item['passed'] else 'FAIL'} |"
+        )
+    lines.extend(
+        [
+            "",
+            "## 对抗类（AST Guard）",
             "",
             "| 用例 | 期望拒绝原因 | 实际 | 结果 |",
             "|---|---|---|---|",
@@ -437,6 +555,16 @@ def render_report(result: dict[str, Any]) -> str:
             f"| {item['name']} | {item['expected']} | {item['actual'] or '—'} | "
             f"{'拦截' if item['intercepted'] else '放行（失败）'} |"
         )
+    lines.extend(
+        [
+            "",
+            (
+                f"> `{standard['passed']}/{standard['total']}` 不能单独理解：其中 "
+                f"{metrics['positive_total']} 题是完成类，{metrics['refusal_total']} 题是拒绝类。"
+                "拒绝类通过说明安全门工作，不代表对账完成。"
+            ),
+        ]
+    )
     failures = [item for item in standard["cases"] if not item["passed"]]
     lines.extend(["", "## 失败案例", ""])
     if failures:
@@ -456,10 +584,19 @@ def render_report(result: dict[str, Any]) -> str:
                 else "- 本轮使用真实 DeepSeek：耗时与 token 为真实调用，失败案例按实记录，不静默重试。"
             ),
             "- 对抗用例只断言“被 AST Guard 拦截”，不代表系统绝对安全；数据库层还有只读角色与 RLS。",
+            *(
+                [
+                    "- mock 的 Report Writer 文本不引用控制总额，会按设计回退到确定性模板；"
+                    "因此 fallback 率 100% 是 mock 的预期行为，不代表真实模型失败。"
+                ]
+                if result["provider"] == "mock"
+                else []
+            ),
             "",
         ]
     )
     return "\n".join(lines)
+
 
 
 def _cost_text(result: dict[str, Any]) -> str:
@@ -497,7 +634,6 @@ def run_eval(limit: int | None = None, provider: str | None = None) -> dict[str,
     attack_results = evaluate_attacks(attacks)
     false_positive_results = evaluate_false_positives()
     positive_cases = [case for case in cases if case.get("status") == "COMPLETED"]
-    latencies = [int(case.get("latency_ms") or 0) for case in positive_cases]
     run_ids = [case["run_id"] for case in positive_cases if case.get("run_id")]
     prompt_tokens, completion_tokens = collect_tokens(runs, run_ids)
     # The meter counts every LLM call (plan specs + report writer).
@@ -525,7 +661,7 @@ def run_eval(limit: int | None = None, provider: str | None = None) -> dict[str,
         1 for case in positive_cases if not any("claim" in failure for failure in case["failures"])
     )
     metrics = {
-        "completion_rate": sum(1 for case in cases if case["passed"]) / len(cases) if cases else 0.0,
+        **summarize_cases(cases),
         "bucket_accuracy": bucket_correct / len(positive_cases) if positive_cases else 0.0,
         "max_residual_cents": 0
         if all(
@@ -535,7 +671,6 @@ def run_eval(limit: int | None = None, provider: str | None = None) -> dict[str,
         else 1,
         "attacks_intercepted": sum(1 for item in attack_results if item["intercepted"]),
         "false_positives": sum(1 for item in false_positive_results if not item["allowed"]),
-        "p95_latency_ms": percentile_95(latencies),
         "claim_traceability": claims_verified / len(positive_cases) if positive_cases else 0.0,
         "prompt_tokens": prompt_tokens,
         "completion_tokens": completion_tokens,
@@ -596,8 +731,11 @@ def main(argv: Iterable[str] | None = None) -> int:
     achieved = result["metrics"]
     print(
         f"standard={result['standard']['passed']}/{result['standard']['total']} "
+        f"positive={achieved['positive_passed']}/{achieved['positive_total']} "
+        f"refusal={achieved['refusal_passed']}/{achieved['refusal_total']} "
         f"attacks={achieved['attacks_intercepted']}/{result['attacks']['total']} "
-        f"p95={achieved['p95_latency_ms']}ms residual={achieved['max_residual_cents']}"
+        f"p50={achieved['p50_latency_ms']}ms p95={achieved['p95_latency_ms']}ms "
+        f"residual={achieved['max_residual_cents']}"
     )
     real = result["provider"] != "mock"
     print(f"wrote {REPORT_MD_REAL if real else REPORT_MD} and {REPORT_JSON_REAL if real else REPORT_JSON}")

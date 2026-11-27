@@ -1,4 +1,4 @@
-﻿# Tally 开发文档
+# Tally 开发文档
 
 > 副标题：收入对账与指标口径治理 Agent  
 > 版本：v0.1  
@@ -3496,3 +3496,60 @@ ruff / mypy → 通过
 - 未做表分区或自动 vacuum；审计表仍无界增长（append-only 设计）；
 - purge 每批仍在一个事务里删依赖表和 run，`batch_size` 过大仍会持锁；默认 500，可按数据量调整；
 - 父 run 有子 run 时不会被删除（正确行为），需要等子 run 先过期。
+
+### 25.30 OPT-29 评测口径、CI 门槛与文档数字（完成，2026-11-27）
+
+**行为**：`run_eval` 把“对账完成”和“安全拒绝”拆开统计，新增按 kind、P50/P90/P95、fallback 指标；`eval/report.md` 改为完成类 / 拒绝类 / 对抗类三张表；新增 `check_eval_thresholds`（CI 门槛）与 `check_doc_numbers`（README 数字校验）；CI 从 `--limit 3` 改为完整 mock 评测并执行门槛；两个偶发测试改为确定性等待/隔离。
+
+**问题证据**：
+
+- `completion_rate = passed / total`：Q19（不支持期间）与 Q20（澄清）通过也算“完成”，20/20 与真实对账完成率混在一起；
+- 报告只有 P95，没有 P50/P90、fallback、按 kind 拆分；
+- CI 只跑 `run_eval --limit 3`，不校验指标，评测回归不会失败；
+- README/docs/04/docs/05 多处手写 P95（4,640/5,218/556/717/584/576），无法机器校验；
+- `test_heartbeat_keeps_a_long_stage_alive` 用固定 sleep + 单次心跳采样；高负载/本机 worker 并发时可能读到过期心跳；
+- `test_an_unreadable_marker_is_unhealthy` 与真实 worker 共用 `worker_last_poll`，外部进程会覆盖测试写入的“坏 marker”。
+
+**实现**：
+
+| 位置 | 变更 |
+|---|---|
+| `scripts/run_eval.py` | `REFUSAL_KINDS`（`unsupported_period` 归为拒绝类，`clarification` 同）；`percentile`（nearest-rank）；`summarize_cases` 输出 `positive_total/passed`、`refusal_total/passed`、`by_kind`、`p50/p90/p95_latency_ms`、`fallback_runs/rate/by_stage`；`run_standard_question` 从 plan/report 阶段 payload 读取 `used_fallback`；`render_report` 三张表并明确“20/20 = 18 完成 + 2 拒绝”；保留 `completion_rate` 等旧字段 |
+| `scripts/check_eval_thresholds.py` | 读取 `eval/report.json`：标准题未全过、完成/拒绝分组未全过、对抗未全拦、误杀 > 0、残差 ≠ 0、P95 超预算（mock 2000 ms / 真实 15000 ms）、题数 < 20 任一命中 → exit 1；`--max-p95-ms`/`--allow-partial` 可覆盖 |
+| `scripts/check_doc_numbers.py` | README 表格数字与 `eval/report.json` 对比：标准题、完成类、拒绝类、对抗、P95、`llm_calls`（含 plan_spec/report 拆分）、fallback 率；缺失行按失败处理；测试数只打印人工同步提示 |
+| `.github/workflows/ci.yml` | 先跑 `check_doc_numbers`（对比已提交基线），再跑完整 `run_eval` + `check_eval_thresholds`；不再用 `--limit 3` |
+| `services/eval.py` | API 响应仍是 `dict[str, number]`：过滤 `by_kind`/`fallback_by_stage` 等嵌套组，避免破坏 `EvalSummaryResponse` 与评测页；扁平新字段（`positive_total`、`p50/p90` 等）照常返回 |
+| `tests/integration/test_heartbeat_keepalive.py` | `_execute_body` 用 `threading.Event` 闸门保持阶段打开；记录初始心跳后等待“更新的心跳且年龄 < 1.5s”（最多 20s），不再依赖单次固定 sleep；`finally` 释放闸门并 join |
+| `tests/integration/test_worker_health.py` | autouse fixture 为每个测试生成独立 `platform.app_meta` key 并 monkeypatch `WORKER_POLL_KEY`，不再与真实 worker 的 `worker_last_poll` 竞争；卸载时删除测试 key |
+
+**实测**：
+
+```text
+pytest backend/tests/unit/test_eval_metrics.py backend/tests/unit/test_eval_thresholds.py \
+  backend/tests/unit/test_doc_numbers.py -q → 26 passed
+pytest backend/tests/integration/test_eval.py -q → 6 passed
+pytest backend/tests/integration/test_eval_api.py -q → 5 passed
+pytest -q → 653 passed, 2 deselected (70.84s)
+pytest --cov=app → 94%（4515 行，254 行未覆盖）
+python -m app.scripts.run_eval → standard=20/20 positive=18/18 refusal=2/2
+  attacks=12/12 p50=535ms p90=567ms p95=577ms residual=0
+  llm_calls=36（plan_spec 18 / report 18）；fallback report=18（mock 预期模板回退）
+python -m app.scripts.check_eval_thresholds → PASS
+python -m app.scripts.check_doc_numbers → PASS
+ruff / mypy → 通过
+```
+
+**关键断言**：
+
+- `report.json` 同时保留旧字段（`completion_rate`、`p95_latency_ms`、token 等）与新分组；`EvaluationPage` 不读取新嵌套组；
+- `run_eval --limit 3` 也返回完整新字段，且 `llm_calls=6`（3 次 plan_spec + 3 次 report）；
+- threshold 脚本对每种失败单独有测试（标准题、完成/拒绝、对抗、误杀、残差、P95 边界、旧 schema、部分报告）；
+- doc-check 脚本对每一行缺失或过期都有测试；CLI 退出码 0/1；
+- mock 的 Report Writer 文本不引用控制总额，按设计回退到确定性模板，因此 mock fallback=100%；该指标在真实模型下才代表降级率（报告中已注明）。
+
+**已知限制**：
+
+- `check_doc_numbers` 只校验 README 的机器可读行；docs/04 的数字仍为手写，需要人工同步；
+- P95 是单次本机测量，CI 每次重跑会有几十毫秒波动；因此 CI 在重跑评测前用已提交的 `report.json` 校验 README；
+- 覆盖率从 92% 升到 94%，CI 门槛仍为 92%，未按新基线收紧；
+- 只拆分完成/拒绝，不改变 20 题、12 攻击的语料规模；新增标准题不在本轮范围。

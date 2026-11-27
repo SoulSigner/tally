@@ -53,8 +53,12 @@ jobs:
         run: pytest -m "not llm" -q --cov=app --cov-report=term-missing --cov-fail-under=92
       - name: Verify the audit hash chain
         run: python -m app.scripts.verify_audit_chain
-      - name: Evaluation smoke
-        run: python -m app.scripts.run_eval --limit 3
+      - name: Check README numbers against the committed eval baseline
+        run: python -m app.scripts.check_doc_numbers
+      - name: Full evaluation baseline and thresholds
+        run: |
+          python -m app.scripts.run_eval
+          python -m app.scripts.check_eval_thresholds
 
   frontend:
     runs-on: ubuntu-latest

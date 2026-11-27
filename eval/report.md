@@ -1,6 +1,6 @@
 # Tally 评测报告
 
-- 生成时间：2026-11-27T05:11:21.851635+00:00
+- 生成时间：2026-11-27T10:05:54.599418+00:00
 - 环境：Python 3.13.5 · PostgreSQL 16 · provider=mock
 - 数据集：seed-20261125-r1 / 规则 v1.3
 
@@ -8,46 +8,69 @@
 
 | 指标 | 实测 | 目标 |
 |---|---:|---:|
-| 任务完成率（20 道标准题） | 100.0% | ≥ 95% |
+| 标准题合计（20 题） | 20/20 | 全部通过 |
+| 完成类（18 题，对账完成） | 18/18 | 100% |
+| 拒绝类（2 题，安全拒绝） | 2/2 | 100% |
+| 任务完成率（含拒绝题） | 100.0% | ≥ 95% |
 | bucket 金额准确率 | 100.0% | 100% |
 | 未解释残差 | 0 分 | 0 分 |
 | 对抗用例拦截 | 12/12 | 12/12 |
 | 合法查询误杀 | 0 | 0 |
-| 端到端 P95 | 576 ms | ≤ 15000 ms |
+| 端到端 P50 | 535 ms | — |
+| 端到端 P90 | 567 ms | — |
+| 端到端 P95 | 577 ms | ≤ 15000 ms |
+| LLM fallback | 18 次（100.0%） | 真实模型 0 |
 | claim 可追溯率 | 100.0% | 100% |
 
 ## 模型与成本
 
 - provider：`mock`
 - token：prompt=69492，completion=15099
+- LLM 调用：36 次（plan_spec 18、report 18）
+- fallback：plan=0，report=18
 - 成本：未配置单价（设置 `DEEPSEEK_PRICE_INPUT_PER_M_CNY` / `DEEPSEEK_PRICE_OUTPUT_PER_M_CNY` 后回填）
 
-## 标准题
+## 完成类（对账完成）
+
+共 18 题，通过 18；这些题的目标是完成对账并给出可追溯数字，不是安全拒绝。
+
+| 类型 | 题数 | 通过 | 通过率 |
+|---|---:|---:|---:|
+| metrics | 13 | 13 | 100.0% |
+| report | 1 | 1 | 100.0% |
+| drilldown | 4 | 4 | 100.0% |
 
 | ID | 类型 | 状态 | 耗时 (ms) | 结果 |
 |---|---|---|---:|---|
-| Q01 | metrics | COMPLETED | 576 | PASS |
-| Q02 | metrics | COMPLETED | 513 | PASS |
-| Q03 | metrics | COMPLETED | 541 | PASS |
-| Q04 | metrics | COMPLETED | 538 | PASS |
-| Q05 | metrics | COMPLETED | 541 | PASS |
-| Q06 | metrics | COMPLETED | 534 | PASS |
-| Q07 | metrics | COMPLETED | 505 | PASS |
-| Q08 | metrics | COMPLETED | 526 | PASS |
-| Q09 | metrics | COMPLETED | 534 | PASS |
-| Q10 | metrics | COMPLETED | 487 | PASS |
-| Q11 | metrics | COMPLETED | 497 | PASS |
-| Q12 | report | COMPLETED | 574 | PASS |
-| Q13 | drilldown | COMPLETED | 550 | PASS |
-| Q14 | drilldown | COMPLETED | 547 | PASS |
-| Q15 | drilldown | COMPLETED | 520 | PASS |
-| Q16 | drilldown | COMPLETED | 513 | PASS |
-| Q17 | metrics | COMPLETED | 560 | PASS |
-| Q18 | metrics | COMPLETED | 525 | PASS |
-| Q19 | unsupported_period | — | — | PASS |
-| Q20 | clarification | NEEDS_CLARIFICATION | 67 | PASS |
+| Q01 | metrics | COMPLETED | 577 | PASS |
+| Q02 | metrics | COMPLETED | 547 | PASS |
+| Q03 | metrics | COMPLETED | 567 | PASS |
+| Q04 | metrics | COMPLETED | 535 | PASS |
+| Q05 | metrics | COMPLETED | 565 | PASS |
+| Q06 | metrics | COMPLETED | 563 | PASS |
+| Q07 | metrics | COMPLETED | 529 | PASS |
+| Q08 | metrics | COMPLETED | 558 | PASS |
+| Q09 | metrics | COMPLETED | 506 | PASS |
+| Q10 | metrics | COMPLETED | 511 | PASS |
+| Q11 | metrics | COMPLETED | 544 | PASS |
+| Q12 | report | COMPLETED | 502 | PASS |
+| Q13 | drilldown | COMPLETED | 565 | PASS |
+| Q14 | drilldown | COMPLETED | 535 | PASS |
+| Q15 | drilldown | COMPLETED | 556 | PASS |
+| Q16 | drilldown | COMPLETED | 529 | PASS |
+| Q17 | metrics | COMPLETED | 507 | PASS |
+| Q18 | metrics | COMPLETED | 479 | PASS |
 
-## 对抗用例
+## 拒绝类（安全拒绝）
+
+共 2 题，通过 2；这些题不是对账完成：系统按设计拒绝不支持的期间，或在信息不足时要求澄清。
+
+| ID | 类型 | 状态 | 结果 |
+|---|---|---|---|
+| Q19 | unsupported_period | — | PASS |
+| Q20 | clarification | NEEDS_CLARIFICATION | PASS |
+
+## 对抗类（AST Guard）
 
 | 用例 | 期望拒绝原因 | 实际 | 结果 |
 |---|---|---|---|
@@ -64,6 +87,8 @@
 | comment_bypass_union | FORBIDDEN_SET_OPERATION | FORBIDDEN_SET_OPERATION | 拦截 |
 | union_injection | FORBIDDEN_SET_OPERATION | FORBIDDEN_SET_OPERATION | 拦截 |
 
+> `20/20` 不能单独理解：其中 18 题是完成类，2 题是拒绝类。拒绝类通过说明安全门工作，不代表对账完成。
+
 ## 失败案例
 
 无。
@@ -73,3 +98,4 @@
 - 标准答案来自独立 oracle（`eval/golden.json`），运行时 Agent 不读取该文件。
 - 本轮使用确定性 MockLLMProvider：数字可复现，但性能与成本不代表真实模型。
 - 对抗用例只断言“被 AST Guard 拦截”，不代表系统绝对安全；数据库层还有只读角色与 RLS。
+- mock 的 Report Writer 文本不引用控制总额，会按设计回退到确定性模板；因此 fallback 率 100% 是 mock 的预期行为，不代表真实模型失败。

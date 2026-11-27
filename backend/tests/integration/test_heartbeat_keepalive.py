@@ -24,7 +24,6 @@ from app.workers.analysis_worker import AnalysisWorker
 
 pytestmark = pytest.mark.integration
 
-SLOW_STAGE_SECONDS = 4.0
 KEEPER_INTERVAL_SECONDS = 0.2
 
 
@@ -56,11 +55,21 @@ def create_queued_run(runs: RunService, analyst: AuthUser, admin_conn: Any) -> R
     return run
 
 
-def slow_execute_body(monkeypatch: pytest.MonkeyPatch, *, seconds: float) -> None:
+def slow_execute_body(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    seconds: float | None = None,
+    gate: threading.Event | None = None,
+) -> None:
     original = nodes._execute_body
 
     def slow(state: Any, deps: Any) -> dict[str, Any]:
-        time.sleep(seconds)
+        if gate is not None:
+            # Hold the stage open so the assertion never races a fixed sleep.
+            if not gate.wait(timeout=60):
+                raise AssertionError("heartbeat test gate was never released")
+        else:
+            time.sleep(seconds or 0)
         return original(state, deps)
 
     monkeypatch.setattr(nodes, "_execute_body", slow)
@@ -77,11 +86,34 @@ def wait_for_status(
     return False
 
 
+def wait_for_new_heartbeat(
+    runs: RunService,
+    run_id: str,
+    initial: datetime,
+    *,
+    max_age: float,
+    timeout: float,
+) -> bool:
+    """Wait until a beat newer than `initial` is observed and still fresh."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        heartbeat_at = runs.get_run_internal(run_id).heartbeat_at
+        if (
+            heartbeat_at is not None
+            and heartbeat_at > initial
+            and (datetime.now(UTC) - heartbeat_at).total_seconds() < max_age
+        ):
+            return True
+        time.sleep(0.05)
+    return False
+
+
 def test_heartbeat_keeps_a_long_stage_alive(
     runs: RunService, analyst: AuthUser, admin_conn: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     run = create_queued_run(runs, analyst, admin_conn)
-    slow_execute_body(monkeypatch, seconds=SLOW_STAGE_SECONDS)
+    gate = threading.Event()
+    slow_execute_body(monkeypatch, gate=gate)
     settings = Settings(_env_file=None, heartbeat_interval_seconds=KEEPER_INTERVAL_SECONDS)
     worker = AnalysisWorker(runs=runs, settings=settings, worker_id=f"worker_hb_{uuid4().hex[:6]}")
 
@@ -97,9 +129,13 @@ def test_heartbeat_keeps_a_long_stage_alive(
     thread.start()
     try:
         assert wait_for_status(runs, run.id, {"EXECUTING"}, timeout=30)
-        # The stage sleeps longer than the reaper's stale window: without keepalive
-        # the heartbeat below is already stale at this point.
+        initial = runs.get_run_internal(run.id).heartbeat_at
+        assert initial is not None
+        # The stage is held open by `gate`; this sleep only lets the reaper's
+        # stale window pass. The freshness assertion retries instead of relying
+        # on one fixed-sleep sample under load.
         time.sleep(2.6)
+        assert wait_for_new_heartbeat(runs, run.id, initial, max_age=1.5, timeout=20)
         heartbeat_at, status, locked_by = admin_conn.execute(
             "SELECT heartbeat_at, status, locked_by FROM platform.analysis_runs WHERE id = %s",
             (run.id,),
@@ -116,6 +152,7 @@ def test_heartbeat_keeps_a_long_stage_alive(
         assert still_running.locked_by == worker.worker_id
         assert not any(event.event_type == "run_requeued" for event in runs.events(run.id))
     finally:
+        gate.set()
         thread.join(timeout=60)
 
     assert "error" not in outcome, outcome.get("error")

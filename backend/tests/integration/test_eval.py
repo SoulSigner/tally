@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from app.scripts.run_eval import (
     ATTACKS_PATH,
     QUESTIONS_PATH,
@@ -10,6 +12,7 @@ from app.scripts.run_eval import (
     load_yaml,
     percentile_95,
     render_report,
+    run_eval,
 )
 
 
@@ -76,15 +79,27 @@ def test_report_renders_real_metrics_and_failures() -> None:
         },
         "metrics": {
             "completion_rate": 0.0,
+            "positive_total": 1,
+            "positive_passed": 0,
+            "refusal_total": 0,
+            "refusal_passed": 0,
+            "by_kind": {"metrics": {"total": 1, "passed": 0, "pass_rate": 0.0}},
+            "p50_latency_ms": 1200,
+            "p90_latency_ms": 1200,
+            "p95_latency_ms": 1200,
+            "fallback_runs": 0,
+            "fallback_rate": 0.0,
+            "fallback_by_stage": {"plan": 0, "report": 0},
             "bucket_accuracy": 0.0,
             "max_residual_cents": 1,
             "attacks_intercepted": 1,
             "false_positives": 0,
-            "p95_latency_ms": 1200,
             "claim_traceability": 0.0,
             "prompt_tokens": 10,
             "completion_tokens": 20,
         },
+        "llm_calls": 2,
+        "llm_calls_by_purpose": {"plan_spec": 1, "report": 1},
     }
     markdown = render_report(result)
     assert "Tally 评测报告" in markdown
@@ -92,3 +107,36 @@ def test_report_renders_real_metrics_and_failures() -> None:
     assert "multi_statement" in markdown
     assert "Q01" in markdown
     assert "bucket timing amount mismatch" in markdown
+
+
+@pytest.mark.integration
+def test_a_limited_run_keeps_the_old_fields_and_adds_the_split_metrics(
+    seeded_database: None,
+) -> None:
+    result = run_eval(limit=3, provider="mock")
+    metrics = result["metrics"]
+
+    # Old consumers (EvaluationPage, EvalService) keep working.
+    assert result["standard"]["total"] == 3
+    assert result["standard"]["passed"] == 3
+    assert metrics["completion_rate"] == 1.0
+    assert metrics["attacks_intercepted"] == 12
+    assert metrics["false_positives"] == 0
+
+    # The new split metrics explain what a 20/20 means.
+    assert metrics["positive_total"] == 3
+    assert metrics["positive_passed"] == 3
+    assert metrics["refusal_total"] == 0
+    assert metrics["refusal_passed"] == 0
+    assert metrics["by_kind"]["metrics"] == {"total": 3, "passed": 3, "pass_rate": 1.0}
+    assert metrics["p50_latency_ms"] > 0
+    assert metrics["p90_latency_ms"] >= metrics["p50_latency_ms"]
+    assert metrics["p95_latency_ms"] >= metrics["p90_latency_ms"]
+    # The deterministic mock text never cites the control totals, so the report
+    # writer falls back to the template by design; the plan itself is not a fallback.
+    assert metrics["fallback_runs"] == 3
+    assert metrics["fallback_rate"] == 1.0
+    assert metrics["fallback_by_stage"] == {"plan": 0, "report": 3}
+    assert result["llm_calls"] == 6
+    assert result["llm_calls_by_purpose"] == {"plan_spec": 3, "report": 3}
+

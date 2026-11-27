@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
+from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import uuid4
@@ -20,6 +21,7 @@ from app.config import Settings
 from app.scripts.seed import DEMO_PASSWORD
 from app.services.auth import AuthService, AuthUser
 from app.services.runs import RunService
+from app.workers import health as health_module
 from app.workers.analysis_worker import AnalysisWorker
 from app.workers.health import check, main, record_worker_poll
 
@@ -36,8 +38,28 @@ def analyst(seeded_database: None) -> AuthUser:
     return AuthService().login("analyst@acme.test", DEMO_PASSWORD).user
 
 
+@pytest.fixture(autouse=True)
+def isolated_marker_key(
+    monkeypatch: pytest.MonkeyPatch, admin_conn: Any
+) -> Iterator[None]:
+    """Each test owns a private marker key.
+
+    A developer may have a real worker running locally (it writes the production
+    `worker_last_poll` key every second). Sharing that key made the "unreadable
+    marker" assertion race an external writer, so the test suite must not depend
+    on the global key's contents.
+    """
+    key = f"worker_last_poll_test_{uuid4().hex[:8]}"
+    monkeypatch.setattr(health_module, "WORKER_POLL_KEY", key)
+    yield
+    admin_conn.execute("DELETE FROM platform.app_meta WHERE key = %s", (key,))
+
+
 def clear_marker(admin_conn: Any) -> None:
-    admin_conn.execute("DELETE FROM platform.app_meta WHERE key = 'worker_last_poll'")
+    admin_conn.execute(
+        "DELETE FROM platform.app_meta WHERE key = %s",
+        (health_module.WORKER_POLL_KEY,),
+    )
 
 
 def clear_locks(admin_conn: Any) -> None:
@@ -168,8 +190,9 @@ def test_a_database_error_is_reported_as_unhealthy(monkeypatch: pytest.MonkeyPat
 
 def test_an_unreadable_marker_is_unhealthy(admin_conn: Any) -> None:
     admin_conn.execute(
-        "INSERT INTO platform.app_meta (key, value) VALUES ('worker_last_poll', '{\"at\": \"nope\"}')"
-        " ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value"
+        "INSERT INTO platform.app_meta (key, value) VALUES (%s, '{\"at\": \"nope\"}')"
+        " ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
+        (health_module.WORKER_POLL_KEY,),
     )
     clear_locks(admin_conn)
 

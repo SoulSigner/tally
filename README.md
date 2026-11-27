@@ -13,10 +13,10 @@
 | P2（第 2 周）后端与编排骨架 | 完成（API / 队列 / Worker / 阶段恢复） |
 | P3（第 3 周）Agent 与验证 | 完成（PlanSpec / Analyst / 独立 Verifier） |
 | P4（第 4 周）报告与前端 | 完成（Report Writer / 报告 API / React 三页） |
-| P5（第 5 周）评测与加固 | 完成（20/20 标准题，12/12 拦截，P95 5.2s） |
+| P5（第 5 周）评测与加固 | 完成（20/20 标准题，12/12 拦截，P95 见下方实测） |
 | P6（第 6 周）作品集与缓冲 | 完成（审计/截图/录屏/评测面板；真实 Key 与远端 CI 待外部验证） |
 
-后端测试 **627 passed**（含 2 条真实 DeepSeek 用例；默认 pytest 以 marker 排除 llm → 625），覆盖率 **92%**（`pytest --cov=app`）；前端 66 tests + build 通过。
+后端测试 **655 passed**（含 2 条真实 DeepSeek 用例；默认 pytest 以 marker 排除 llm → 653），覆盖率 **94%**（`pytest --cov=app`）；前端 66 tests + build 通过。
 
 
 
@@ -136,18 +136,29 @@ python -m app.scripts.run_eval
 
 | 指标 | 实测 |
 |---|---|
-| 标准题完成率 | 20/20 |
-| bucket 金额准确率 | 100%（20 次运行 × 5 bucket） |
+| 标准题合计（18 完成 + 2 拒绝） | 20/20 |
+| 完成类（对账完成，18 题） | 18/18 |
+| 拒绝类（不支持期间 / 澄清，2 题） | 2/2 |
+| bucket 金额准确率 | 100%（18 次运行 × 5 bucket） |
 | 未解释残差 | 0 分 |
 | 对抗用例拦截 | 12/12 |
 | 合法查询误杀 | 0 |
-| claim 可追溯率 | 100%（140 claims） |
-| SQL 执行成功率 | 60/60 |
-| P95 端到端延迟 | 576 ms |
+| claim 可追溯率 | 100%（126 claims，18 次运行 × 7） |
+| SQL 执行成功率 | 54/54（18 次运行 × 3 条） |
+| P50 端到端延迟 | 535 ms |
+| P90 端到端延迟 | 567 ms |
+| P95 端到端延迟 | 577 ms |
+| LLM 调用次数 | 36（plan_spec 18 / report 18） |
+| fallback 率 | 100%（18/18） |
 
-> 以上为 `LLM_PROVIDER=mock` 的确定性链路结果（本地 PostgreSQL 16）。真实 DeepSeek 的延迟、token
+> 以上为 `LLM_PROVIDER=mock` 的确定性链路结果（本地 PostgreSQL 16）。`20/20` 中只有
+> 18 题是完成对账，Q19（不支持期间）与 Q20（澄清）是安全拒绝；拒绝题通过不代表对账完成。
+> mock 的 Report Writer 文本不引用控制总额，会按设计回退到确定性模板，所以 mock 的
+> fallback 率为 100%，该指标在真实模型下才反映模型降级。真实 DeepSeek 的延迟、token
 > 成本与模型质量必须配置 Key 后重新评测，不能把 mock 数字当作真实模型成绩。完整报告见
-> `eval/report.md`，原始数据见 `eval/report.json`。
+> `eval/report.md`，原始数据见 `eval/report.json`；CI 用
+> `python -m app.scripts.check_eval_thresholds` 校验这些门槛，用
+> `python -m app.scripts.check_doc_numbers` 校验本表数字。
 > 评测面板通过 `GET /api/v1/eval/summary`（admin / `platform:eval`）读取该 JSON，页面不使用示例数字。
 
 ### 真实 DeepSeek 评测（`deepseek-flash`）
@@ -163,7 +174,7 @@ python -m app.scripts.run_eval --provider deepseek   # 写 eval/report-real.{jso
 | 对抗用例拦截 | 12/12 |
 | 未解释残差 | 0 分 |
 | claim 可追溯率 | 100% |
-| P95 端到端延迟 | **25,843 ms**（超过 15s 目标：真实 LLM 延迟） |
+| 真实模型 P95（合并前记录） | **25,843 ms**（超过 15s 目标：真实 LLM 延迟） |
 | token | prompt 44,685 / completion 32,255（50 次调用） |
 | 成本 | 未配置单价（设置 `DEEPSEEK_PRICE_INPUT_PER_M_CNY` / `..._OUTPUT...` 后回填） |
 

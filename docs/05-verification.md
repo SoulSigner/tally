@@ -1,4 +1,4 @@
-﻿# Tally 验收与验证报告
+# Tally 验收与验证报告
 
 > 版本：v1.0  
 > 日期：2026-11-26  
@@ -603,6 +603,46 @@ ruff / mypy                → 通过
 
 > 本次不改分析链路，`run_eval` 未重跑，仍为 20/20、12/12、P95 576 ms。
 
+### 2.36 迭代验证（OPT-29 评测口径 / CI 门槛 / 文档数字，2026-11-27）
+
+```text
+pytest backend/tests/unit/test_eval_metrics.py backend/tests/unit/test_eval_thresholds.py \
+  backend/tests/unit/test_doc_numbers.py -q → 26 passed
+pytest backend/tests/integration/test_eval.py -q → 6 passed
+pytest backend/tests/integration/test_eval_api.py -q → 5 passed
+pytest -q                  → 653 passed, 2 deselected (70.84s)
+pytest --cov=app           → 94%（4515 行，254 行未覆盖）
+python -m app.scripts.run_eval → standard=20/20 positive=18/18 refusal=2/2
+  attacks=12/12 p50=535ms p90=567ms p95=577ms residual=0
+  llm_calls=36（plan_spec 18 / report 18）；fallback report=18（mock 预期模板回退）
+python -m app.scripts.check_eval_thresholds → PASS
+python -m app.scripts.check_doc_numbers      → PASS
+ruff / mypy                → 通过
+```
+
+关键断言：
+
+- `eval/report.json` 拆出 `positive_total/positive_passed`（18/18）与
+  `refusal_total/refusal_passed`（2/2），并保留 `completion_rate` 等旧字段；
+  `20/20` 不再被解释成“20 次对账完成”；
+- `by_kind`：metrics 13/13、report 1/1、drilldown 4/4、unsupported_period 1/1、
+  clarification 1/1；报告 Markdown 分成完成类 / 拒绝类 / 对抗类三张表；
+- 延迟只统计 18 次完成运行：P50 535 ms、P90 567 ms、P95 577 ms（旧实现只输出 P95）；
+- fallback 从 plan/report 阶段 payload 读取：mock 的 plan 为 0、report 为 18（100%）；
+  mock 文本不引用控制总额，Report Writer 按设计回退到模板，报告已注明这不是真实模型失败；
+- threshold 脚本对标准题失败、完成/拒绝分组不全、对抗漏拦、误杀、残差、P95 超预算、
+  题数不足 20、旧 schema 分别失败；mock 预算 2000 ms、真实模型 15000 ms；
+- doc-check 脚本对 README 的 7 类数字逐行比较，行缺失也判失败；测试数（655 passed）
+  只输出“手写数字需人工同步”提示；
+- `GET /api/v1/eval/summary` 仍是 `dict[str, number]`：`by_kind`/`fallback_by_stage`
+  等嵌套组被过滤，`EvalSummaryResponse` 校验通过，评测页不受影响；
+- 两个偶发测试不再依赖固定 sleep 或全局 marker：心跳用 `Event` 保持阶段打开并等待
+  “更新且新鲜”的心跳；worker 健康检查每个测试使用独立 `app_meta` key。
+
+> 本次未改动分析链路；`run_eval` 的 P95 577 ms 是本轮单次本机测量。CI 的门槛是
+> P95 ≤ 2000 ms，而不是把 577 ms 写成固定期望值。README 与 `eval/report.json`
+> 由 `check_doc_numbers` 保持一致；docs/04 仍手写，需随 OPT-31/32 再同步。
+
 ---
 
 ## 3. Definition of Done 对照
@@ -610,14 +650,14 @@ ruff / mypy                → 通过
 | 项 | 证据 | 状态 |
 |---|---|---|
 | 先写失败测试并确认 RED | 各阶段实现记录（P1 §20、P5 §23、恢复缺陷复现测试） | ✅ |
-| 最小实现转 GREEN | `pytest` 625 passed（默认）；后端覆盖率 92% | ✅ |
+| 最小实现转 GREEN | `pytest` 653 passed（默认）；后端覆盖率 94% | ✅ |
 | 回归测试 | 全量 pytest + 前端测试 | ✅ |
 | `ruff check` | All checks passed | ✅ |
 | 前端构建 | `npm run build` 成功 | ✅ |
 | PostgreSQL 集成测试 | 真实 PG 16：RLS、队列、恢复、API | ✅ |
 | 安全测试 | 12/12 拦截、0 误杀、PII 列拒绝 | ✅ |
 | 无 PII/密钥进入日志/快照 | 审计与日志字段检查、列权限、报告白名单 | ✅（未做正式输出扫描） |
-| 文档与实现一致 | §20–§24 实现记录 + 本报告 | ✅ |
+| 文档与实现一致 | §20–§25 实现记录 + 本报告 + docs/06 §11 状态 | ✅ |
 | 最终回复包含 TDD 证据 | 历次 TDD Evidence 段落 | ✅ |
 
 ---

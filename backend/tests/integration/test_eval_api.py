@@ -99,3 +99,32 @@ def test_eval_service_extracts_failures(tmp_path: Path) -> None:
     assert summary is not None
     assert summary["failures"][0]["id"] == "Q02"
     assert summary["standard"] == {"total": 2, "passed": 1}
+
+
+def test_eval_service_keeps_flat_metrics_but_drops_nested_groups(tmp_path: Path) -> None:
+    """The API response schema is `dict[str, number]`; by-kind groups stay in the JSON."""
+    report = {
+        "provider": "mock",
+        "dataset": {"rule_version": "v1.3"},
+        "metrics": {
+            "completion_rate": 1.0,
+            "positive_total": 18,
+            "p50_latency_ms": 535,
+            "by_kind": {"metrics": {"total": 13, "passed": 13, "pass_rate": 1.0}},
+            "fallback_by_stage": {"plan": 0, "report": 18},
+        },
+        "standard": {"total": 1, "passed": 1, "cases": []},
+        "attacks": {"total": 1, "intercepted": 1, "cases": []},
+        "false_positives": [],
+    }
+    path = tmp_path / "report.json"
+    path.write_text(json.dumps(report), encoding="utf-8")
+
+    summary = EvalService(path).summary()
+
+    assert summary is not None
+    assert summary["metrics"] == {
+        "completion_rate": 1.0,
+        "positive_total": 18,
+        "p50_latency_ms": 535,
+    }

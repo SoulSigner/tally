@@ -20,12 +20,20 @@ class EvalService:
         failures = [
             case for case in data.get("standard", {}).get("cases", []) if not case.get("passed")
         ]
+        # The API contract is a flat `dict[str, number]` (the evaluation page
+        # reads named scalars). New nested groups stay in eval/report.json.
+        raw_metrics = data.get("metrics") or {}
+        metrics = {
+            key: value
+            for key, value in raw_metrics.items()
+            if isinstance(value, (int, float)) and not isinstance(value, bool)
+        }
         return {
             "available": True,
             "generated_at": data.get("generated_at"),
             "provider": data.get("provider"),
             "dataset": data.get("dataset"),
-            "metrics": data.get("metrics"),
+            "metrics": metrics or None,
             "standard": {
                 "total": data.get("standard", {}).get("total"),
                 "passed": data.get("standard", {}).get("passed"),
