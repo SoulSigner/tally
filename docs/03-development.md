@@ -3957,7 +3957,7 @@ pytest backend/tests/unit/test_llm_provider.py ... test_plan_spec_stage.py -q
 
 GREEN（改动后）：
   → 46 passed（provider + plan + report + eval metrics），55 passed（含 integration）
-pytest -q --cov=app → 694 passed, 2 deselected (73.00s)；94%（4867 行 / 301 未覆盖）
+pytest -q --cov=app → 694 passed, 2 deselected (71.48s)；94%（4867 行 / 301 未覆盖）
 ruff check backend → All checks passed
 mypy → Success: no issues found in 43 source files
 ```

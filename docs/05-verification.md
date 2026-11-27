@@ -811,7 +811,7 @@ ruff check backend → All checks passed
 ```text
 pytest backend/tests/unit/test_llm_provider.py ... test_plan_spec_stage.py -q
   → RED 12 failed → GREEN 55 passed
-pytest -q --cov=app → 694 passed, 2 deselected (73.00s)；94%（4867 行 / 301 未覆盖）
+pytest -q --cov=app → 694 passed, 2 deselected (71.48s)；94%（4867 行 / 301 未覆盖）
 ruff check backend → All checks passed
 mypy → Success: no issues found in 43 source files
 
