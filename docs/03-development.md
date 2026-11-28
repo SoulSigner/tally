@@ -4684,6 +4684,7 @@ pytest backend/tests/integration/test_auth_register.py -q → 4 failed（路由 
 
 GREEN：
 pytest backend/tests/integration/test_auth_register.py -q → 4 passed
+pytest backend/tests/integration/test_api.py::test_login_rejects_a_role_that_does_not_match_the_account -q → 1 passed
   - 注册后 role=analyst / tenant=acme-retail / token 可用
   - 重复邮箱 409
   - 短密码 422
@@ -4695,7 +4696,7 @@ npx vitest run src/pages/LoginPage.test.tsx → 9 passed（含角色选择请求
 npx vitest run → 20 files / 73 tests passed
 npm run test:coverage → 74.47 / 75.66 / 78.35，门槛通过
 npm run lint → 0 problems
-远端 CI run 46170815106 → 737 passed + 2 skipped、93.75%；frontend 39s、docker 44s
+远端 CI run 46174772041 → 738 passed + 2 skipped、93.75%；frontend 40s、docker 40s
 ```
 
 **已知限制**：
