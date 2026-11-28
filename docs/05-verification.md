@@ -27,7 +27,7 @@
 
 ```powershell
 ruff check backend        # All checks passed
-pytest -q                 # CI: 697 passed, 2 skipped, 2 deselected；本地含 dist 时 699 selected
+pytest -q                 # CI: 698 passed, 2 skipped, 2 deselected；本地含 dist 时 700 selected
 pytest --cov=app          # CI: 93.87%（4874 行 / 299 未覆盖）
 cd frontend; npm run lint          # 0 problems
 cd frontend; npm run test:coverage # 69 passed；覆盖率门槛通过
@@ -904,7 +904,7 @@ fix cbf5a7d → run 46128171617 → success
 
 关键断言：
 
-- `docker` job 使用 `ubuntu-latest`，包含 `actions/checkout@v4`；
+- `docker` job 使用 `ubuntu-latest`，包含 `actions/checkout`（v4 → OPT-46 升到 v7）；
 - job 内执行 `docker compose config --quiet`、`docker build -t tally-api:test .`；
 - 运行 `docker run --rm tally-api:test test -f /app/frontend/dist/index.html`，
   证明 SPA 是镜像内构建的，而不是来自构建上下文的 `frontend/dist`；
@@ -914,7 +914,31 @@ fix cbf5a7d → run 46128171617 → success
 - 本机 Docker Hub 仍不可达，`docker build` 只通过 CI 验证。
 
 > `test -f` 只验证文件存在，不验证页面可加载；浏览器验证仍靠本地截图脚本。
-> Actions 还有 Node 20 deprecation 警告，不影响当前运行。
+> Node 20 deprecation 注解已由 OPT-46 升级到 v7 消除。
+
+### 2.47 迭代验证（OPT-46 Actions Node 24，2026-11-28）
+
+```text
+pytest backend/tests/unit/test_ci_workflow.py -q
+  → RED 1 failed（assert 'actions/checkout@v7' in ['actions/checkout@v4', ...]）
+  → GREEN 3 passed
+pytest backend/tests/unit/test_ci_workflow.py backend/tests/unit/test_dockerfile_frontend.py -q
+  → 8 passed
+ruff check backend → All checks passed
+
+GitHub Actions run 46129076637 → success
+  backend 2m35s；frontend 26s；docker 41s
+  action.yml：checkout/setup-node/setup-python 均 runs.using: node24
+  annotations 为空（Node 20 deprecation 警告消失）
+```
+
+关键断言：
+
+- `ci.yml` 中三处 `checkout@v7`、`setup-python@v7`、`setup-node@v7`；
+- 契约测试拒绝 `@v4`/`@v5` action，防止回退；
+- 远端 CI 三个 job 全绿，Annotations 无 Node 20 警告；
+- v7 要求 runner 支持 Node 24；GitHub-hosted `ubuntu-latest` 满足，自托管需
+  `actions-runner >= 2.327.1`。
 
 ---
 
@@ -923,7 +947,7 @@ fix cbf5a7d → run 46128171617 → success
 | 项 | 证据 | 状态 |
 |---|---|---|
 | 先写失败测试并确认 RED | 各阶段实现记录（P1 §20、P5 §23、恢复缺陷复现测试） | ✅ |
-| 最小实现转 GREEN | CI `pytest` 697 passed + 2 skipped（dist 未构建）；覆盖率 93.87% | ✅ |
+| 最小实现转 GREEN | CI `pytest` 698 passed + 2 skipped（dist 未构建）；覆盖率 93.87% | ✅ |
 | 回归测试 | 全量 pytest + 前端测试 | ✅ |
 | `ruff check` | All checks passed | ✅ |
 | 前端构建 | `npm run build` 成功（389.58 kB / gzip 123.93 kB） | ✅ |

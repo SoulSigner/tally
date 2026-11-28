@@ -4135,5 +4135,42 @@ docker compose config --quiet → exit 0
 **风险**：
 
 - `docker run ... test -f` 只检查文件存在，不验证页面可加载；浏览器验证仍靠本地截图脚本；
-- GitHub Actions 对 `actions/checkout@v4` / `setup-python@v5` 有 Node 20 deprecation 警告，
-  当前不影响运行，后续可升级到 v5/v6。
+- `actions/checkout@v4` / `setup-python@v5` 的 Node 20 deprecation 警告已由 OPT-46 升级到 v7 消除。
+
+### 25.41 OPT-46 GitHub Actions 升级到 Node 24（完成，2026-11-28）
+
+**行为**：CI 的 `actions/checkout`、`actions/setup-node`、`actions/setup-python` 从 v4/v5
+升级到 v7（`action.yml` 的 `runs.using: node24`），消除 Node 20 deprecation 注解。
+
+**实现**：
+
+| 位置 | 变更 |
+|---|---|
+| `.github/workflows/ci.yml` | 三处 `checkout@v4 → @v7`；`setup-python@v5 → @v7`；`setup-node@v4 → @v7` |
+| `backend/tests/unit/test_ci_workflow.py` | 新增 `test_ci_actions_use_the_node24_majors`：断言三个 action 为 v7，且不再出现 `@v4`/`@v5` |
+
+**TDD 证据**：
+
+```text
+RED：
+pytest backend/tests/unit/test_ci_workflow.py -q → 1 failed
+  assert 'actions/checkout@v7' in ['actions/checkout@v4', 'actions/setup-python@v5', ...]
+
+GREEN：
+pytest backend/tests/unit/test_ci_workflow.py -q → 3 passed
+pytest backend/tests/unit/test_ci_workflow.py backend/tests/unit/test_dockerfile_frontend.py -q
+  → 8 passed
+ruff check backend → All checks passed
+
+远端 CI（run 46129076637）：
+  ✓ backend 2m35s
+  ✓ frontend 26s（checkout@v7 / setup-node@v7）
+  ✓ docker 41s（checkout@v7）
+  annotations 为空（Node 20 deprecation 警告消失）
+```
+
+**风险**：
+
+- v7 action 要求 runner 支持 Node 24；GitHub-hosted `ubuntu-latest` 已满足，自托管 runner 需
+  `actions-runner >= 2.327.1`；
+- 升级只影响 CI 工具链，不改变应用运行时。
