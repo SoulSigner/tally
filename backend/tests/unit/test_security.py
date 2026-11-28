@@ -50,6 +50,22 @@ def test_token_roundtrip_carries_tenant_and_role() -> None:
     assert claims.role == "analyst"
     assert claims.scopes == ANALYST_SCOPES
     assert claims.jti == issued.jti
+    assert claims.token_version == 0
+
+
+def test_token_roundtrip_carries_the_token_version() -> None:
+    token, issued = create_access_token(
+        user_id="user_1",
+        tenant_id="acme-retail",
+        role="analyst",
+        secret=SECRET,
+        token_version=3,
+    )
+
+    claims = decode_access_token(token, secret=SECRET)
+
+    assert issued.token_version == 3
+    assert claims.token_version == 3
 
 
 def test_expired_token_is_rejected() -> None:

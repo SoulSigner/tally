@@ -15,6 +15,7 @@ from app.config import get_settings
 from app.core.security import create_access_token
 from app.main import app
 from app.scripts.seed import DEMO_PASSWORD
+from app.services.auth import AuthService
 
 pytestmark = pytest.mark.integration
 
@@ -282,6 +283,53 @@ def test_logout_writes_an_audit_event(
         "SELECT COUNT(*) FROM platform.audit_events WHERE action = 'logout'"
     ).fetchone()[0]
     assert after == before + 1
+
+    # Logout increments token_version; the pre-logout token must not work.
+    revoked = client.get("/api/v1/me", headers=auth_header(acme_login))
+    assert revoked.status_code == 401
+    assert revoked.json()["error"]["code"] == "AUTH_REQUIRED"
+
+    # A fresh login gets the incremented token_version and works again.
+    fresh = login(client, "analyst@acme.test")
+    assert client.get("/api/v1/me", headers=auth_header(fresh)).status_code == 200
+
+
+def test_inactive_user_token_is_rejected(
+    client: TestClient, globex_login: dict[str, Any], admin_conn: Any
+) -> None:
+    user_id = admin_conn.execute(
+        "SELECT id FROM platform.users WHERE email = 'analyst@globex.test'"
+    ).fetchone()[0]
+    try:
+        admin_conn.execute(
+            "UPDATE platform.users SET active = false WHERE id = %s", (user_id,)
+        )
+        AuthService.clear_user_cache()
+        response = client.get("/api/v1/me", headers=auth_header(globex_login))
+        assert response.status_code == 401
+    finally:
+        admin_conn.execute("UPDATE platform.users SET active = true WHERE id = %s", (user_id,))
+        AuthService.clear_user_cache()
+
+
+def test_role_change_invalidates_an_old_token(
+    client: TestClient, globex_login: dict[str, Any], admin_conn: Any
+) -> None:
+    user_id = admin_conn.execute(
+        "SELECT id FROM platform.users WHERE email = 'analyst@globex.test'"
+    ).fetchone()[0]
+    try:
+        admin_conn.execute(
+            "UPDATE platform.users SET role = 'admin' WHERE id = %s", (user_id,)
+        )
+        AuthService.clear_user_cache()
+        response = client.get("/api/v1/me", headers=auth_header(globex_login))
+        assert response.status_code == 401
+    finally:
+        admin_conn.execute(
+            "UPDATE platform.users SET role = 'analyst' WHERE id = %s", (user_id,)
+        )
+        AuthService.clear_user_cache()
 
 
 def test_request_id_header_is_echoed(client: TestClient) -> None:

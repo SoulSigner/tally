@@ -1146,6 +1146,32 @@ ruff / mypy → 通过
 > 是全局表，刻意不加 RLS。
 > 远端 CI run `46163096318`：backend 730 passed + 2 skipped、93.68%；frontend 30s、docker 45s，全绿。
 
+### 2.55 迭代验证（OPT-38 JWT 撤销 / active/role 回查，2026-11-29）
+
+```text
+pytest backend/tests/unit/test_security.py -q
+  → RED 2 failed（缺少 token_version）
+  → GREEN 11 passed
+pytest backend/tests/integration/test_api.py -q → 25 passed
+  - logout 后旧 token /me → 401 AUTH_REQUIRED
+  - 重新登录 → /me 200
+  - active=false → 旧 token 401
+  - role 改 admin → 旧 token 401
+pytest -m "not llm" -q → 735 passed, 2 deselected
+ruff → All checks passed
+mypy → Success: no issues found in 44 source files
+```
+
+关键断言：
+
+- JWT 包含 `ver`，登录写入当前 `token_version`；
+- logout 递增 `token_version` 并写审计；旧 token 立即被当前进程拒绝；
+- 每个请求回查 `active`、`tenant_id`、`role`、`token_version`；
+- 用户缓存 TTL 60 s；logout 清本地缓存；多进程最坏 60 s 收敛；
+- 旧 token 无 `ver` 时按 0 兼容迁移前 token。
+
+> logout 撤销该用户所有 token（全端登出）；没有按 jti 的精确黑名单。
+
 ---
 
 ## 3. Definition of Done 对照

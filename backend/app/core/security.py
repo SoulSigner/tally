@@ -58,6 +58,7 @@ class TokenClaims:
     scopes: tuple[str, ...]
     expires_at: datetime
     jti: str
+    token_version: int = 0
 
 
 def create_access_token(
@@ -69,6 +70,7 @@ def create_access_token(
     ttl_minutes: int = 30,
     now: datetime | None = None,
     jti: str | None = None,
+    token_version: int = 0,
 ) -> tuple[str, TokenClaims]:
     issued_at = (now or datetime.now(UTC)).astimezone(UTC)
     expires_at = issued_at + timedelta(minutes=ttl_minutes)
@@ -82,6 +84,7 @@ def create_access_token(
         "iat": int(issued_at.timestamp()),
         "exp": int(expires_at.timestamp()),
         "jti": token_id,
+        "ver": token_version,
         "iss": ISSUER,
         "aud": AUDIENCE,
     }
@@ -93,6 +96,7 @@ def create_access_token(
         scopes=scopes,
         expires_at=expires_at,
         jti=token_id,
+        token_version=token_version,
     )
 
 
@@ -126,4 +130,5 @@ def decode_access_token(
         scopes=tuple(payload.get("scope") or ()),
         expires_at=datetime.fromtimestamp(payload["exp"], tz=UTC),
         jti=str(payload["jti"]),
+        token_version=int(payload.get("ver", 0)),
     )

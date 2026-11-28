@@ -521,11 +521,12 @@ snapshot_id = sha256(data_version | as_of | rule_version | tenant_id)
 ### 7.2 认证
 
 - `POST /auth/login`：email + password → `access_token` + `expires_in` + `user` + `tenant`；
-- JWT claims：`sub`、`tenant_id`、`role`、`scope`、`exp`、`iat`、`jti`；
+- JWT claims：`sub`、`tenant_id`、`role`、`scope`、`exp`、`iat`、`jti`、`ver`；
 - 密码哈希：Argon2id（或 bcrypt）；
 - Token TTL：30 分钟；
 - MVP 将 token 存在内存，不写 localStorage；刷新页面需重新登录；
-- MVP 不做服务端 token 撤销；logout 仅客户端丢弃 token + 服务端审计；
+- 服务端撤销：`users.token_version`；logout 递增版本并令旧 token 失效；每个请求回查
+  active/role/tenant/token_version（60 s 进程内缓存，logout 立即清本地缓存）；
 - 生产演进：httpOnly + Secure + SameSite Cookie + CSRF token；
 - 登录失败做常量时间比较和限流。
 
@@ -534,7 +535,7 @@ snapshot_id = sha256(data_version | as_of | rule_version | tenant_id)
 | 方法 | 路径 | 权限 | 说明 |
 |---|---|---|---|
 | POST | `/auth/login` | public | 登录 |
-| POST | `/auth/logout` | auth | 客户端丢弃 token；服务端记录审计 |
+| POST | `/auth/logout` | auth | 递增 token_version、写审计并令旧 token 失效 |
 | GET | `/me` | auth | 当前用户、租户、角色 |
 | POST | `/analyses` | analyst/admin | 创建分析任务，支持 `Idempotency-Key`；带 `parent_run_id` + `clarification` 时续跑 |
 | GET | `/analyses/{id}` | owner/tenant admin | 运行状态、KPI、bridge、claims、verification、report |
@@ -1050,7 +1051,7 @@ MVP 不做 Prometheus/Grafana；通过 `/eval/summary`、`/ops/metrics` 和 `run
 | 超大请求体 / 内存耗尽 | 1 MB 请求体上限，超限 413；chunked 同样按累计字节拒绝 |
 | 本地数据库端口暴露 | compose 只绑 `127.0.0.1:5432`（生产仍需网络隔离） |
 | Prompt injection | 结构化输出 + 不执行模型工具 + 系统规则 |
-| JWT 被盗 | 30 分钟 TTL + 内存存储 + CSP；生产换 httpOnly |
+| JWT 被盗 | 30 分钟 TTL + 内存存储 + CSP + token_version 撤销（其他进程最多 60 s 收敛）；生产换 httpOnly |
 | 重放/重复提交 | `Idempotency-Key` + 请求 hash |
 | 查询 DoS | 限流 + 单查询超时 + 单 run 查询数 + 成本预算 |
 | 审计篡改 | append-only 授权；Should-have 加哈希链 |

@@ -6,6 +6,7 @@ hash) so the API does not leak which emails exist.
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass
 from typing import Any
 
@@ -14,15 +15,26 @@ from sqlalchemy.orm import Session
 
 from app.config import Settings, get_settings
 from app.core.errors import AuthError
-from app.core.security import create_access_token, hash_password, scopes_for_role, verify_password
+from app.core.security import (
+    TokenClaims,
+    create_access_token,
+    hash_password,
+    scopes_for_role,
+    verify_password,
+)
 from app.db.session import get_admin_session_factory
 from app.services.audit import record_audit
 
 _DUMMY_HASH = hash_password("tally-dummy-password-for-timing")
 
+# Role/active/token_version revalidation is cached briefly so /me and every
+# authenticated request do not add a DB round-trip. Logout invalidates the
+# local entry immediately; other processes converge within the TTL.
+_USER_CACHE_TTL_SECONDS = 60.0
+
 _LOGIN_SQL = text(
     """
-    SELECT id::text AS id, tenant_id, email, password_hash, role, active
+    SELECT id::text AS id, tenant_id, email, password_hash, role, active, token_version
     FROM platform.users
     WHERE lower(email) = :email
     """
@@ -30,9 +42,9 @@ _LOGIN_SQL = text(
 
 _USER_SQL = text(
     """
-    SELECT id::text AS id, tenant_id, email, role
+    SELECT id::text AS id, tenant_id, email, role, active, token_version
     FROM platform.users
-    WHERE id = CAST(:user_id AS uuid) AND active
+    WHERE id = CAST(:user_id AS uuid)
     """
 )
 
@@ -43,10 +55,15 @@ class AuthUser:
     tenant_id: str
     email: str
     role: str
+    active: bool = True
+    token_version: int = 0
 
     @property
     def scopes(self) -> tuple[str, ...]:
         return scopes_for_role(self.role)
+
+
+_USER_CACHE: dict[str, tuple[float, AuthUser | None]] = {}
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,6 +113,8 @@ class AuthService:
                 tenant_id=str(row["tenant_id"]),
                 email=str(row["email"]),
                 role=str(row["role"]),
+                active=bool(row["active"]),
+                token_version=int(row["token_version"]),
             )
             record_audit(
                 session,
@@ -112,6 +131,7 @@ class AuthService:
             role=user.role,
             secret=self._settings.jwt_secret.get_secret_value(),
             ttl_minutes=self._settings.jwt_ttl_minutes,
+            token_version=user.token_version,
         )
         return LoginResult(
             access_token=token,
@@ -129,10 +149,50 @@ class AuthService:
             tenant_id=str(row["tenant_id"]),
             email=str(row["email"]),
             role=str(row["role"]),
+            active=bool(row["active"]),
+            token_version=int(row["token_version"]),
         )
+
+    def get_user_cached(self, user_id: str) -> AuthUser | None:
+        now = time.monotonic()
+        cached = _USER_CACHE.get(user_id)
+        if cached is not None and now - cached[0] < _USER_CACHE_TTL_SECONDS:
+            return cached[1]
+        user = self.get_user(user_id)
+        _USER_CACHE[user_id] = (now, user)
+        return user
+
+    @staticmethod
+    def invalidate_user(user_id: str) -> None:
+        _USER_CACHE.pop(user_id, None)
+
+    @staticmethod
+    def clear_user_cache() -> None:
+        _USER_CACHE.clear()
+
+    def validate_claims(self, claims: TokenClaims) -> AuthUser:
+        """Recheck active/role/tenant/token_version after JWT verification."""
+        user = self.get_user_cached(claims.user_id)
+        if user is None or not user.active:
+            raise AuthError("User is no longer active")
+        if (
+            user.tenant_id != claims.tenant_id
+            or user.role != claims.role
+            or user.token_version != claims.token_version
+        ):
+            raise AuthError("Access token is no longer valid")
+        return user
 
     def record_logout(self, user: AuthUser) -> None:
         with self._session_factory() as session:
+            session.execute(
+                text(
+                    "UPDATE platform.users"
+                    " SET token_version = token_version + 1"
+                    " WHERE id = CAST(:user_id AS uuid)"
+                ),
+                {"user_id": user.id},
+            )
             record_audit(
                 session,
                 tenant_id=user.tenant_id,
@@ -142,6 +202,7 @@ class AuthService:
                 decision="ALLOW",
             )
             session.commit()
+        self.invalidate_user(user.id)
 
     @staticmethod
     def session_user(session: Session, user_id: str) -> AuthUser | None:
@@ -153,4 +214,6 @@ class AuthService:
             tenant_id=str(row["tenant_id"]),
             email=str(row["email"]),
             role=str(row["role"]),
+            active=bool(row["active"]),
+            token_version=int(row["token_version"]),
         )

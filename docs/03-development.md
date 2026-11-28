@@ -4554,3 +4554,54 @@ ruff / mypy：通过
 - `last_audit_hash()` 只返回哈希，不泄露行；但它依赖 owner 权限；
 - `tally_app` 查询 `users` 仍受 RLS，登录必须走 admin 会话；
 - platform RLS 对 `eval_runs` / `app_meta` 不生效（全局表，刻意）；
+
+### 25.49 OPT-38 JWT 撤销 / active/role 回查（完成，2026-11-29）
+
+**行为**：
+
+- `platform.users` 增加 `token_version`（默认 0）；JWT 增加 `ver` claim；
+- 登录时把用户当前 `token_version` 写入 token；
+- 每个受保护请求在 JWT 验签后回查用户：`active`、`tenant_id`、`role`、`token_version`
+  任一项不一致 → 401；
+- logout 在同一事务里 `token_version = token_version + 1` 并写 `logout` 审计，
+  旧 token 立即失效；重新登录拿到新版本；
+- 回查结果进程内缓存 60 s，logout 立即清除本地缓存；多进程最坏 60 s 收敛。
+
+**问题证据**：
+
+- 旧实现只验 JWT 签名/过期，logout 只写审计，旧 token 仍可用到 30 min TTL；
+- 用户被停用或改角色后，旧 token 仍携带旧 role/scopes。
+
+**实现**：
+
+| 位置 | 变更 |
+|---|---|
+| `alembic/versions/0013_token_version.py` | `users.token_version integer NOT NULL DEFAULT 0` |
+| `core/security.py` | `TokenClaims.token_version`；`create_access_token(token_version=...)`；JWT `ver` |
+| `services/auth.py` | SQL 读取 active/token_version；`AuthUser` 新字段；`validate_claims()`；60 s 用户缓存；logout 递增版本 + invalidate |
+| `api/deps.py` | `get_current_user` 在验签后调用 `validate_claims()`，使用 DB 的 role/scopes |
+| 测试 | JWT `ver` 单测；logout 旧 token 401；停用/角色变更旧 token 401 |
+
+**TDD 证据**：
+
+```text
+RED：
+pytest backend/tests/unit/test_security.py -q → 2 failed
+  TypeError: create_access_token() got an unexpected keyword argument 'token_version'
+  AttributeError: 'TokenClaims' object has no attribute 'token_version'
+
+GREEN：
+pytest backend/tests/unit/test_security.py -q → 11 passed
+pytest backend/tests/integration/test_api.py -q → 25 passed
+pytest -m "not llm" -q → 735 passed, 2 deselected
+ruff → All checks passed
+mypy → Success: no issues found in 44 source files
+```
+
+**已知限制**：
+
+- 60 s 缓存意味着其他进程的停用/角色变更最多 60 s 后生效；logout 在当前进程立即生效；
+- logout 会撤销该用户所有 token（不只是当前 jti），符合“全端登出”的简单语义；
+- 缓存是进程内内存，多副本需要等待 TTL 或后续共享缓存；
+- 没有实现按 jti 的精确撤销列表；`token_version` 是全局版本；
+- JWT `ver` 缺省按 0 处理，兼容迁移前已签发 token。

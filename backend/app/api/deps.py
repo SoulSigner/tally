@@ -45,6 +45,7 @@ def get_run_service(settings: Annotated[Settings, Depends(get_settings)]) -> Run
 
 def get_current_user(
     settings: Annotated[Settings, Depends(get_settings)],
+    auth: Annotated[AuthService, Depends(get_auth_service)],
     authorization: Annotated[str | None, Header()] = None,
 ) -> CurrentUser:
     if not authorization:
@@ -57,11 +58,12 @@ def get_current_user(
     if claims.scopes != expected_scopes:
         # Role claims must not be able to smuggle extra scopes.
         raise AuthError("Access token scopes are inconsistent with its role")
+    user = auth.validate_claims(claims)
     return CurrentUser(
-        id=claims.user_id,
-        tenant_id=claims.tenant_id,
-        role=claims.role,
-        scopes=claims.scopes,
+        id=user.id,
+        tenant_id=user.tenant_id,
+        role=user.role,
+        scopes=scopes_for_role(user.role),
     )
 
 
