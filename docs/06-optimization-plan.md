@@ -387,6 +387,7 @@ OPT-01 心跳续期
 | 2026-11-28 | v1.32 | OPT-50 完成（react-router-dom 6.28→7.18.7；npm audit moderate 0；契约测试拒绝 v6；首屏 63.54/67.51 kB gzip，仍在预算内） |
 | 2026-11-28 | v1.33 | OPT-50 远端 CI run 46136063398 全绿（npm audit 0；bundle 63.54/67.51 kB；backend 706 passed + 2 skipped、93.71%；frontend 48s；docker 40s） |
 | 2026-11-28 | v1.34 | OPT-36 完成（snapshot_id 稳定哈希；execute 所有查询共享 REPEATABLE READ 事务，verify 复用、report 前关闭；resume 断言 ID 不变；unit 405 passed） |
+| 2026-11-28 | v1.35 | OPT-36 远端 CI run 46154091523 全绿（backend 709 passed + 2 skipped、93.72%；frontend 27s；docker 42s） |
 
 ---
 
@@ -439,8 +440,8 @@ OPT-01 心跳续期
 
 | 项 | 当前值 |
 |---|---|
-| 后端测试 | **708 selected**（CI：706 passed + 2 skipped；另 2 条 `llm`） |
-| 后端覆盖率 | **93.71%**（CI：4874 行，299 行未覆盖） |
+| 后端测试 | **711 selected**（CI：709 passed + 2 skipped；另 2 条 `llm`） |
+| 后端覆盖率 | **93.72%**（CI：4874 行，299 行未覆盖） |
 | 前端测试 / 构建 | **69 passed**（含 ESLint 配置 meta test + 评测页拆分）+ lint 0 problems + coverage 门槛；首屏 entry **63.54 kB / gzip 67.51 kB**（React Router v7），markdown 拆到懒加载 chunk |
 | 评测（mock） | **20/20（完成类 18/18 + 拒绝类 2/2）**、12/12、P50 **523 ms** / P90 **575 ms** / P95 **603 ms**、`llm_calls=36`（plan_spec 18 / report 18）、fallback report 18（mock 模板回退） |
 | 评测（真实 DeepSeek） | **20/20（完成类 18/18 + 拒绝类 2/2）**、12/12、P50 **7,197** / P90 **12,427** / P95 **13,649 ms**、35 次成功调用（plan_spec 18 / report 17）、fallback 3/18（16.7%；空回答 2 + 数字不合规 1）；P95 在 15s 目标内 |

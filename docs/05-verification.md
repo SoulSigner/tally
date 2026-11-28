@@ -27,8 +27,8 @@
 
 ```powershell
 ruff check backend        # All checks passed
-pytest -q                 # CI: 706 passed, 2 skipped, 2 deselected；本地含 dist 时 708 selected
-pytest --cov=app          # CI: 93.71%（4874 行 / 299 未覆盖）
+pytest -q                 # CI: 709 passed, 2 skipped, 2 deselected；本地含 dist 时 711 selected
+pytest --cov=app          # CI: 93.72%（4874 行 / 299 未覆盖）
 cd frontend; npm run lint          # 0 problems
 cd frontend; npm run test:coverage # 69 passed；覆盖率门槛通过
 cd frontend; npm run build         # tsc --noEmit + vite build 成功
@@ -1110,6 +1110,7 @@ mypy → Success: no issues found in 43 source files
 - report LLM 前不再持有 reader 事务；
 - resume 后 `snapshot_id` 与首次创建一致，query_evidence 数量不增加；
 - 本地集成测试很慢（2 条 398s、resume 660s），但均通过；CI 会跑完整套件。
+- 远端 CI run `46154091523`：backend 709 passed + 2 skipped、93.72%；frontend 27s、docker 42s，全绿。
 
 > snapshot_id 描述快照身份，不等于“数据库永远冻结”；新 run 仍会在新事务中读取当前数据。
 > execute 批次失败会整批回滚，resume 重跑缺失查询。
@@ -1121,7 +1122,7 @@ mypy → Success: no issues found in 43 source files
 | 项 | 证据 | 状态 |
 |---|---|---|
 | 先写失败测试并确认 RED | 各阶段实现记录（P1 §20、P5 §23、恢复缺陷复现测试） | ✅ |
-| 最小实现转 GREEN | CI `pytest` 706 passed + 2 skipped（dist 未构建）；覆盖率 93.71% | ✅ |
+| 最小实现转 GREEN | CI `pytest` 709 passed + 2 skipped（dist 未构建）；覆盖率 93.72% | ✅ |
 | 回归测试 | 全量 pytest + 前端测试 | ✅ |
 | `ruff check` | All checks passed | ✅ |
 | 前端构建 | `npm run build` 成功（首屏 entry 63.54 kB / gzip 67.51 kB；bundle 预算 70/80） | ✅ |

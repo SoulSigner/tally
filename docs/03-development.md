@@ -1732,7 +1732,7 @@ GitHub Actions（`.github/workflows/ci.yml`）：
 2. 安装 Python/Node；
 3. 运行迁移 + seed + golden；
 4. `ruff check backend`；
-5. `pytest -m "not llm" --cov=app --cov-fail-under=93`（覆盖率门槛，当前 CI 93.71%）；
+5. `pytest -m "not llm" --cov=app --cov-fail-under=93`（覆盖率门槛，当前 CI 93.72%）；
 6. `python -m app.scripts.verify_audit_chain`（审计链自检）；
 7. `python -m app.scripts.check_doc_numbers`（README 数字对比已提交基线）；
 8. `python -m app.scripts.check_doc_links`（本地 Markdown 链接/图片 404）；
