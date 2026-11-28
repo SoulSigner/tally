@@ -4413,4 +4413,6 @@ npm audit --omit=dev --audit-level=moderate → found 0 vulnerabilities
 
 - entry 预算余量变小，后续加依赖可能先触发 `check:bundle`；
 - v7 的 data router / framework 模式未启用，仍是 `BrowserRouter` 声明式路由；
-- 未做真实浏览器全流程回归；依赖现有 69 条组件/路由测试与截图脚本。
+- 未做真实浏览器全流程回归；依赖现有 69 条组件/路由测试与截图脚本；
+- `--omit=dev` 审计为 0，但 devDependencies 中 vitest/tinypool/glob 仍有 dev-only 公告；
+  升级 vitest 4 / coverage-v8 5 属于独立 breaking 任务，本轮不做。

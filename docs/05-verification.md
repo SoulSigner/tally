@@ -27,7 +27,7 @@
 
 ```powershell
 ruff check backend        # All checks passed
-pytest -q                 # CI: 705 passed, 2 skipped, 2 deselected；本地含 dist 时 707 selected
+pytest -q                 # CI: 706 passed, 2 skipped, 2 deselected；本地含 dist 时 708 selected
 pytest --cov=app          # CI: 93.71%（4874 行 / 299 未覆盖）
 cd frontend; npm run lint          # 0 problems
 cd frontend; npm run test:coverage # 69 passed；覆盖率门槛通过
@@ -1079,6 +1079,8 @@ npm audit --omit=dev --audit-level=moderate → found 0 vulnerabilities
 
 > entry 预算余量只剩约 6.5 kB；v7 的 data router/framework 模式未启用。
 > 未做真实浏览器全流程回归，依赖组件测试和截图脚本。
+> `npm audit --omit=dev` 为 0；devDependencies（vitest/tinypool/glob）仍有 dev-only 公告，
+> 升级 vitest 4 / coverage-v8 5 属于独立 breaking 任务。
 
 ---
 
@@ -1087,7 +1089,7 @@ npm audit --omit=dev --audit-level=moderate → found 0 vulnerabilities
 | 项 | 证据 | 状态 |
 |---|---|---|
 | 先写失败测试并确认 RED | 各阶段实现记录（P1 §20、P5 §23、恢复缺陷复现测试） | ✅ |
-| 最小实现转 GREEN | CI `pytest` 705 passed + 2 skipped（dist 未构建）；覆盖率 93.71% | ✅ |
+| 最小实现转 GREEN | CI `pytest` 706 passed + 2 skipped（dist 未构建）；覆盖率 93.71% | ✅ |
 | 回归测试 | 全量 pytest + 前端测试 | ✅ |
 | `ruff check` | All checks passed | ✅ |
 | 前端构建 | `npm run build` 成功（首屏 entry 63.54 kB / gzip 67.51 kB；bundle 预算 70/80） | ✅ |
