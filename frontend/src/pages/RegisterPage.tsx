@@ -59,7 +59,7 @@ export default function RegisterPage() {
   };
 
   return (
-    <AuthShell title="注册页面">
+    <AuthShell title="注册页面" subtitle="创建账号后自动登录，默认加入 acme-retail">
       <form className="auth-form" onSubmit={handleSubmit} noValidate>
         <label className="auth-field">
           <User size={18} aria-hidden="true" />
@@ -68,7 +68,7 @@ export default function RegisterPage() {
             name="email"
             autoComplete="username"
             aria-label="邮箱"
-            placeholder="邮箱"
+            placeholder="设置邮箱"
             value={email}
             onChange={(event) => setEmail(event.target.value)}
           />
@@ -85,7 +85,7 @@ export default function RegisterPage() {
             name="password"
             autoComplete="new-password"
             aria-label="密码"
-            placeholder="密码"
+            placeholder="设置密码"
             value={password}
             onChange={(event) => setPassword(event.target.value)}
           />
@@ -100,17 +100,13 @@ export default function RegisterPage() {
             {errors.form}
           </p>
         )}
-        <button
-          type="submit"
-          className="auth-submit"
-          aria-label="注册"
-          disabled={submitting}
-        >
-          <ArrowRight size={20} aria-hidden="true" />
+        <button type="submit" className="auth-submit" disabled={submitting}>
+          <span>创建账号</span>
+          <ArrowRight size={18} aria-hidden="true" />
         </button>
       </form>
       <p className="auth-switch">
-        已有账号？<Link to="/login">登录</Link>
+        已有账号？<Link to="/login">返回登录</Link>
       </p>
     </AuthShell>
   );

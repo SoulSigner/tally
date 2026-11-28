@@ -4648,8 +4648,10 @@ prompt=45,860，completion=26,171（35 次成功调用，18 次完成 run）
 **行为**：
 
 - 登录页改为极简布局：原项目浅色背景 + 蓝色主色 + 白色卡片，标题“登录页面”、
-  邮箱/密码、箭头提交、底部“注册”链接；不照搬参考图配色；
-- 新增 `/register` 注册页：标题“注册页面”、邮箱/密码、箭头提交、底部“登录”链接；
+  副标题“输入账号和密码继续”、邮箱/密码、蓝色“登录”按钮、底部“创建账号”链接；
+- 注册页同布局但可明显区分：标题“注册页面”、副标题“创建账号后自动登录，默认加入
+  acme-retail”、占位符“设置邮箱/设置密码”、蓝色“创建账号”按钮、底部“返回登录”链接；
+- 两页差异只在文案、按钮和占位符，布局与配色保持一致；
 - 删除原登录页的品牌介绍、演示账号列表、右侧“为什么不是让大模型直接写 SQL”板块；
 - 注册接口 `POST /api/v1/auth/register`：默认写入 `acme-retail`、角色 `analyst`；
   成功后直接返回登录 token，前端进入分析工作台；
@@ -4688,7 +4690,7 @@ pytest backend/tests/integration/test_auth_register.py -q → 4 passed
 前端：
 npx vitest run src/pages/RegisterPage.test.tsx → 3 passed
 npx vitest run → 20 files / 72 tests passed
-npm run test:coverage → 74.34 / 75.97 / 78.12，门槛通过
+npm run test:coverage → 74.29 / 75.60 / 78.12，门槛通过
 npm run lint → 0 problems
 远端 CI run 46170815106 → 737 passed + 2 skipped、93.75%；frontend 39s、docker 44s
 ```

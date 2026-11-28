@@ -75,7 +75,7 @@ export default function LoginPage() {
   };
 
   return (
-    <AuthShell title="登录页面">
+    <AuthShell title="登录页面" subtitle="输入账号和密码继续">
       {notice && (
         <p className="auth-error" role="alert">
           {notice}
@@ -127,11 +127,12 @@ export default function LoginPage() {
           aria-label="登录"
           disabled={submitting}
         >
-          <ArrowRight size={20} aria-hidden="true" />
+          <span>登录</span>
+          <ArrowRight size={18} aria-hidden="true" />
         </button>
       </form>
       <p className="auth-switch">
-        还没有账号？<Link to="/register">注册</Link>
+        还没有账号？<Link to="/register">创建账号</Link>
       </p>
     </AuthShell>
   );

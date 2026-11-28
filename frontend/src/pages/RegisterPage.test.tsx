@@ -52,7 +52,7 @@ afterEach(() => {
 describe("RegisterPage", () => {
   it("shows required errors for an empty form", () => {
     renderRegister();
-    fireEvent.click(screen.getByRole("button", { name: "注册" }));
+    fireEvent.click(screen.getByRole("button", { name: "创建账号" }));
     expect(screen.getByText("请输入邮箱")).toBeInTheDocument();
     expect(screen.getByText("请输入密码")).toBeInTheDocument();
   });
@@ -68,7 +68,7 @@ describe("RegisterPage", () => {
     fireEvent.change(screen.getByLabelText("密码"), {
       target: { value: "register-demo-2026" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "注册" }));
+    fireEvent.click(screen.getByRole("button", { name: "创建账号" }));
 
     await waitFor(() =>
       expect(screen.getByTestId("location")).toHaveTextContent("/analysis"),
@@ -97,9 +97,9 @@ describe("RegisterPage", () => {
     fireEvent.change(screen.getByLabelText("密码"), {
       target: { value: "register-demo-2026" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "注册" }));
+    fireEvent.click(screen.getByRole("button", { name: "创建账号" }));
 
     expect(await screen.findByText("该邮箱已注册")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "登录" })).toHaveAttribute("href", "/login");
+    expect(screen.getByRole("link", { name: "返回登录" })).toHaveAttribute("href", "/login");
   });
 });
