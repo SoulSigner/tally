@@ -384,6 +384,7 @@ OPT-01 心跳续期
 | 2026-11-28 | v1.29 | OPT-49 远端 CI run 46132736223 全绿（pip-audit 无漏洞、npm audit high 通过；backend 704 passed + 2 skipped、93.71%；frontend 39s；docker 40s） |
 | 2026-11-28 | v1.30 | OPT-39 完成（三页 + ReportPanel 懒加载；首屏 entry 57.80 kB gzip / total 61.77 kB；`check:bundle` 预算 70/80 进 CI；前端 69 passed，覆盖率门槛 72/74/75/74） |
 | 2026-11-28 | v1.31 | OPT-39 远端 CI run 46134549999 全绿（bundle 57.80/61.77 kB；backend 705 passed + 2 skipped、93.71%；frontend 38s；docker 44s） |
+| 2026-11-28 | v1.32 | OPT-50 完成（react-router-dom 6.28→7.18.7；npm audit moderate 0；契约测试拒绝 v6；首屏 63.54/67.51 kB gzip，仍在预算内） |
 
 ---
 
@@ -418,10 +419,11 @@ OPT-01 心跳续期
 | OPT-48 | 质量门槛收紧 + docs/04 数字校验 | P1 | **完成**（后端 coverage 92→93；前端 65/70→74/74/75/74，OPT-39 后调整为 72/72/75/74；`check_doc_numbers` 校验 docs/04 真实 P50/P90/P95/fallback；见 docs/03 §25.43、docs/05 §2.49） |
 | OPT-49 | 依赖漏洞扫描进 CI | P2 | **完成**（pip-audit 无已知漏洞；npm audit high 门槛通过，2 个 React Router moderate 已记录；CI 契约测试；见 docs/03 §25.44、docs/05 §2.50） |
 | OPT-39 | 前端路由级懒加载 + 包体预算 | P2 | **完成**（三页 + ReportPanel 懒加载；首屏 entry 57.80 kB gzip / total 61.77 kB；`check:bundle` 预算 70/80 进 CI；见 docs/03 §25.45、docs/05 §2.51） |
+| OPT-50 | React Router v7 升级 | P1 | **完成**（`react-router-dom@7.18.7`；npm audit moderate 0；契约测试拒绝 v6；entry 63.54/67.51 kB gzip 仍在预算内；见 docs/03 §25.46、docs/05 §2.52） |
 
 > OPT-36 起为条件/候选任务，见 §12.5；§11 只保留状态。
 >
-> **§12 状态：Wave A/B + OPT-42…OPT-49 + OPT-39 完成；OPT-36/37/38/40/41 中仅条件任务未启动。**
+> **§12 状态：Wave A/B + OPT-42…OPT-50 + OPT-39 完成；OPT-36/37/38 条件任务未启动。**
 
 ---
 
@@ -436,12 +438,12 @@ OPT-01 心跳续期
 |---|---|
 | 后端测试 | **707 selected**（CI：705 passed + 2 skipped；另 2 条 `llm`） |
 | 后端覆盖率 | **93.71%**（CI：4874 行，299 行未覆盖） |
-| 前端测试 / 构建 | **69 passed**（含 ESLint 配置 meta test + 评测页拆分）+ lint 0 problems + coverage 门槛；首屏 entry **57.80 kB / gzip 61.77 kB**，markdown 拆到懒加载 chunk |
+| 前端测试 / 构建 | **69 passed**（含 ESLint 配置 meta test + 评测页拆分）+ lint 0 problems + coverage 门槛；首屏 entry **63.54 kB / gzip 67.51 kB**（React Router v7），markdown 拆到懒加载 chunk |
 | 评测（mock） | **20/20（完成类 18/18 + 拒绝类 2/2）**、12/12、P50 **523 ms** / P90 **575 ms** / P95 **603 ms**、`llm_calls=36`（plan_spec 18 / report 18）、fallback report 18（mock 模板回退） |
 | 评测（真实 DeepSeek） | **20/20（完成类 18/18 + 拒绝类 2/2）**、12/12、P50 **7,197** / P90 **12,427** / P95 **13,649 ms**、35 次成功调用（plan_spec 18 / report 17）、fallback 3/18（16.7%；空回答 2 + 数字不合规 1）；P95 在 15s 目标内 |
 | 迁移 | HEAD `0010_perf_indexes`（7 索引 + 冗余索引清理） |
 | 部署 | compose `db/api/worker/reaper`；CI 三 job 全绿；本机 Docker Hub 已配置 registry mirror |
-| 已知债务 | docs/04 的 token/测试数仍手写、platform 表无 RLS、JWT 无法撤销、快照语义偏名义、真实模型空回答 2/18 + 数字不合规 1/18、成本未配单价、React Router 2 个 moderate 未升级 |
+| 已知债务 | docs/04 的 token/测试数仍手写、platform 表无 RLS、JWT 无法撤销、快照语义偏名义、真实模型空回答 2/18 + 数字不合规 1/18、成本未配单价 |
 
 ### 12.2 计划原则
 
@@ -712,6 +714,17 @@ OPT-01 心跳续期
 - **现状证据**：主 chunk 389.58 kB / gzip 123.93 kB，markdown 占用大且首屏不需要。
 - **结果**：首屏 61.77 kB gzip；markdown 拆成懒加载 chunk 52.56 kB gzip；CI 有预算门槛。
 - **风险**：ReportPanel 渲染时即请求 chunk；预算不覆盖懒加载 chunk；覆盖率门槛略降。
+
+#### OPT-50 React Router v7 升级
+
+> 状态：**已完成**（2026-11-28）；`react-router-dom@7.18.7`；npm audit moderate 0；
+> 契约测试拒绝 v6；首屏 63.54/67.51 kB gzip，仍在 70/80 预算内。
+> 见 docs/03 §25.46、docs/05 §2.52。
+
+- **优先级**：P1 ｜ **估算**：1 h ｜ **依赖**：OPT-49 的 audit 结果
+- **现状证据**：react-router 6.x 有 2 个 moderate 公告，v6 无补丁。
+- **结果**：升级 v7 后 audit 0；现有 BrowserRouter API 无需改业务代码；LoginPage 测试改用 Routes。
+- **风险**：entry gzip +5.74 kB，预算余量只剩约 6.5 kB。
 
 ### 12.5 条件任务 / 候选（需决策或外部条件）
 

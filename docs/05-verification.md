@@ -1020,7 +1020,8 @@ CI 步骤：
 
 - Python 依赖当前无已知漏洞；
 - JS 有 2 个 **moderate** React Router 公告：open redirect、SSR hydration constructor injection；
-- 修复需要 `react-router-dom@7.18.7`（v6→v7 breaking），本轮不升级，CI 门槛设为 high；
+  修复需要 `react-router-dom@7.18.7`（v6→v7 breaking），本轮不升级，CI 门槛设为 high；
+  **OPT-50 已升级 v7，`npm audit --audit-level=moderate` 为 0**；
 - 两个 audit 步骤都有 CI 契约测试，防止被删除。
 
 > `npm audit` 依赖 npm registry audit endpoint；本机 npmmirror 不支持，CI 使用默认 npmjs。
@@ -1051,6 +1052,34 @@ pytest backend/tests/unit/test_ci_workflow.py -q → 5 passed
 > `ReportPanel` 在分析页渲染时即触发 chunk 请求，不是点击后才加载；预算只覆盖首屏引用，
 > 不含懒加载 chunk。
 
+### 2.52 迭代验证（OPT-50 React Router v7，2026-11-28）
+
+```text
+pytest backend/tests/unit/test_frontend_dependencies.py -q
+  → RED 1 failed（react-router-dom 6.x）
+  → GREEN 1 passed
+pytest backend/tests/unit -q → 404 passed
+
+npm run lint → 0 problems
+npm run test:coverage → 69 passed（19 files）
+  All files 73.56 / 75.57 / 76.40；门槛 72/74/75/74 通过
+npm run build → 成功
+  entry 63.54 kB gzip / initial total 67.51 kB gzip
+npm run check:bundle → PASS（budget 70/80）
+npm audit --omit=dev --audit-level=moderate → found 0 vulnerabilities
+```
+
+关键断言：
+
+- `react-router-dom@^7.18.7`，依赖 `react-router@7.18.7`；契约测试拒绝 v6；
+- 现有 BrowserRouter/Routes/Route/Link/useNavigate 业务代码无需修改；
+- 登录深链测试改为 `<Routes>` 环境，避免 v7 下 `Navigate` 卸载 LoginPage 后的二次跳转；
+- 首屏 gzip 从 57.80/61.77 增至 **63.54/67.51 kB**，仍在 70/80 预算内；
+- npm audit 从 2 个 moderate 降到 **0 vulnerabilities**。
+
+> entry 预算余量只剩约 6.5 kB；v7 的 data router/framework 模式未启用。
+> 未做真实浏览器全流程回归，依赖组件测试和截图脚本。
+
 ---
 
 ## 3. Definition of Done 对照
@@ -1061,7 +1090,7 @@ pytest backend/tests/unit/test_ci_workflow.py -q → 5 passed
 | 最小实现转 GREEN | CI `pytest` 705 passed + 2 skipped（dist 未构建）；覆盖率 93.71% | ✅ |
 | 回归测试 | 全量 pytest + 前端测试 | ✅ |
 | `ruff check` | All checks passed | ✅ |
-| 前端构建 | `npm run build` 成功（首屏 entry 57.80 kB / gzip 61.77 kB；bundle 预算 70/80） | ✅ |
+| 前端构建 | `npm run build` 成功（首屏 entry 63.54 kB / gzip 67.51 kB；bundle 预算 70/80） | ✅ |
 | 前端 lint / 覆盖率 | `npm run lint` 0 problems；`npm run test:coverage` 69 passed、门槛通过 | ✅ |
 | PostgreSQL 集成测试 | 真实 PG 16：RLS、队列、恢复、API | ✅ |
 | 安全测试 | 12/12 拦截、0 误杀、PII 列拒绝 | ✅ |

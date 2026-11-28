@@ -4364,3 +4364,53 @@ App.test：懒加载后原同步断言失败，改为 waitFor；1 passed
 - 自动拆分未手工控制 vendor 分组；`manualChunks` 会与 react 形成 circular chunk；
 - 首屏预算只覆盖 entry/modulepreload/CSS，不含懒加载 chunk；
 - 覆盖率门槛因懒加载后的统计口径略降，仍高于旧门槛。
+
+### 25.46 OPT-50 React Router v7 升级（完成，2026-11-28）
+
+**行为**：`react-router-dom` 从 6.28 升级到 **7.18.7**，清除 2 个 moderate 公告；
+现有 `BrowserRouter`/`Routes`/`Route`/`Link`/`useNavigate`/`useParams` API 不需要改业务代码。
+
+**问题证据**：OPT-49 的 `npm audit --omit=dev` 报告 2 个 moderate：
+open redirect（`<Link>`/`useNavigate` 反斜杠）与 SSR hydration constructor injection；
+修复版本是 v7.18.7，v6 无补丁。
+
+**实现**：
+
+| 位置 | 变更 |
+|---|---|
+| `frontend/package.json` / `package-lock.json` | `react-router-dom: ^7.18.7`（依赖 `react-router@7.18.7`） |
+| `test_frontend_dependencies.py` | 契约：`react-router-dom` major ≥7，防止回退到有公告的 v6 |
+| `LoginPage.test.tsx` | 测试用 `<Routes>` 模拟真实 App：v7 下登录后 `Navigate` 会卸载 LoginPage；旧测试没有 Routes，会在 `/governance` 与 `/analysis` 间二次跳转 |
+
+**TDD 证据**：
+
+```text
+RED：
+pytest backend/tests/unit/test_frontend_dependencies.py -q → 1 failed
+  版本 6.x，major < 7
+
+GREEN：
+pytest backend/tests/unit/test_frontend_dependencies.py -q → 1 passed
+pytest backend/tests/unit -q → 404 passed
+
+npm run lint → 0 problems
+npm run test:coverage → 69 passed（19 files）
+  73.56 / 75.57 / 76.40，门槛 72/74/75/74 通过
+npm run build → 成功
+  entry 63.54 kB gzip / initial total 67.51 kB gzip
+npm run check:bundle → PASS（budget 70/80）
+npm audit --omit=dev --audit-level=moderate → found 0 vulnerabilities
+```
+
+**说明**：
+
+- v7 让 entry gzip 从 57.80 增加到 **63.54 kB**，initial 从 61.77 增加到 **67.51 kB**；
+  仍在 70/80 预算内，但余量从 12.2 kB 缩到 6.5 kB；
+- v7 要求 React ≥18、Node ≥20；当前 React 18.3、CI Node 20 满足；
+- 没有改业务路由代码，只修了测试对 `Navigate` 卸载行为的假设。
+
+**已知限制**：
+
+- entry 预算余量变小，后续加依赖可能先触发 `check:bundle`；
+- v7 的 data router / framework 模式未启用，仍是 `BrowserRouter` 声明式路由；
+- 未做真实浏览器全流程回归；依赖现有 69 条组件/路由测试与截图脚本。

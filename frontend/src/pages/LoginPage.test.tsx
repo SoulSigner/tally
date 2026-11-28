@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter, useLocation } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { AuthProvider } from "../auth/AuthProvider";
@@ -36,7 +36,10 @@ function renderLogin(initialPath = "/login") {
     <MemoryRouter initialEntries={[initialPath]}>
       <LocationProbe />
       <AuthProvider>
-        <LoginPage />
+        <Routes>
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="*" element={<output>redirected</output>} />
+        </Routes>
       </AuthProvider>
     </MemoryRouter>,
   );

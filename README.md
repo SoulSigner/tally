@@ -173,7 +173,7 @@ npm run build
 > CI 门槛：后端 coverage ≥ **93%**；前端 lines/statements ≥ **72%**、functions ≥ **75%**、
 > branches ≥ **74%**。`check_doc_numbers` 同时校验 README 与 docs/04 的真实模型数字。
 > CI 还执行 `pip-audit`、`npm audit --omit=dev --audit-level=high`，以及首屏 bundle 预算
-> （entry ≤70 kB gzip、initial ≤80 kB；当前 57.80 / 61.77 kB）。
+> （entry ≤70 kB gzip、initial ≤80 kB；当前 63.54 / 67.51 kB，React Router v7）。
 
 ## 评测结果（实测）
 
