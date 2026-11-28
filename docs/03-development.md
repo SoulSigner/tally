@@ -4687,8 +4687,9 @@ pytest backend/tests/integration/test_auth_register.py -q → 4 passed
 前端：
 npx vitest run src/pages/RegisterPage.test.tsx → 3 passed
 npx vitest run → 20 files / 72 tests passed
-npm run test:coverage → 74.3 / 75.54 / 78.12，门槛通过
+npm run test:coverage → 74.34 / 75.97 / 78.12，门槛通过
 npm run lint → 0 problems
+远端 CI run 46170815106 → 737 passed + 2 skipped、93.75%；frontend 39s、docker 44s
 ```
 
 **已知限制**：

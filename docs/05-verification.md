@@ -27,8 +27,8 @@
 
 ```powershell
 ruff check backend        # All checks passed
-pytest -q                 # CI: 733 passed, 2 skipped, 2 deselected；本地含 dist 时 735 selected
-pytest --cov=app          # CI: 93.71%（4874 行 / 299 未覆盖）
+pytest -q                 # CI: 737 passed, 2 skipped, 2 deselected；本地含 dist 时 739 selected
+pytest --cov=app          # CI: 93.75%（4874 行 / 299 未覆盖）
 cd frontend; npm run lint          # 0 problems
 cd frontend; npm run test:coverage # 69 passed；覆盖率门槛通过
 cd frontend; npm run build         # tsc --noEmit + vite build 成功
@@ -1204,7 +1204,7 @@ pytest backend/tests/integration/test_auth_register.py -q
   → GREEN 4 passed
 npx vitest run src/pages/RegisterPage.test.tsx → 3 passed
 npx vitest run → 20 files / 72 tests passed
-npm run test:coverage → 74.30 / 75.54 / 78.12，门槛通过
+npm run test:coverage → 74.34 / 75.97 / 78.12，门槛通过
 npm run lint → 0 problems
 ```
 
@@ -1218,6 +1218,7 @@ npm run lint → 0 problems
 - 根目录 `DEMO_ACCOUNTS.md` 列出账号/密码/租户/角色。
 
 > 自助注册是演示功能：固定租户、无邮箱验证/验证码/注册限流；生产需邀请或管理员创建。
+> 远端 CI run `46170815106`：backend 737 passed + 2 skipped、93.75%；frontend 39s、docker 44s，全绿。
 
 ---
 
@@ -1226,7 +1227,7 @@ npm run lint → 0 problems
 | 项 | 证据 | 状态 |
 |---|---|---|
 | 先写失败测试并确认 RED | 各阶段实现记录（P1 §20、P5 §23、恢复缺陷复现测试） | ✅ |
-| 最小实现转 GREEN | CI `pytest` 733 passed + 2 skipped（dist 未构建）；覆盖率 93.71% | ✅ |
+| 最小实现转 GREEN | CI `pytest` 737 passed + 2 skipped（dist 未构建）；覆盖率 93.75% | ✅ |
 | 回归测试 | 全量 pytest + 前端测试 | ✅ |
 | `ruff check` | All checks passed | ✅ |
 | 前端构建 | `npm run build` 成功（首屏 entry 63.54 kB / gzip 67.51 kB；bundle 预算 70/80） | ✅ |

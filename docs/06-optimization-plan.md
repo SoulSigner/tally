@@ -394,6 +394,7 @@ OPT-01 心跳续期
 | 2026-11-29 | v1.39 | OPT-38 远端 CI run 46165255830 全绿（backend 733 passed + 2 skipped、93.71%；frontend 36s；docker 42s） |
 | 2026-11-29 | v1.40 | DeepSeek 成本单价配置（本地 2/8 元/M）；按真实报告 token 估算约 ¥0.3011 / 18 次 ≈ ¥0.0167/次；`cost_cny` 待重跑回填 |
 | 2026-11-29 | v1.41 | 登录/注册页最小化 + 自助注册（固定 acme-retail/analyst，201 自动登录，重复邮箱 409）；演示账号移至根目录 `DEMO_ACCOUNTS.md` |
+| 2026-11-29 | v1.42 | 登录/注册页 CI run 46170815106 全绿（backend 737 passed + 2 skipped、93.75%；frontend 39s；docker 44s） |
 
 ---
 
@@ -448,8 +449,8 @@ OPT-01 心跳续期
 
 | 项 | 当前值 |
 |---|---|
-| 后端测试 | **735 selected**（CI：733 passed + 2 skipped；另 2 条 `llm`） |
-| 后端覆盖率 | **93.71%**（CI：4874 行，299 行未覆盖） |
+| 后端测试 | **739 selected**（CI：737 passed + 2 skipped；另 2 条 `llm`） |
+| 后端覆盖率 | **93.75%**（CI：4874 行，299 行未覆盖） |
 | 前端测试 / 构建 | **69 passed**（含 ESLint 配置 meta test + 评测页拆分）+ lint 0 problems + coverage 门槛；首屏 entry **63.54 kB / gzip 67.51 kB**（React Router v7），markdown 拆到懒加载 chunk |
 | 评测（mock） | **20/20（完成类 18/18 + 拒绝类 2/2）**、12/12、P50 **523 ms** / P90 **575 ms** / P95 **603 ms**、`llm_calls=36`（plan_spec 18 / report 18）、fallback report 18（mock 模板回退） |
 | 评测（真实 DeepSeek） | **20/20（完成类 18/18 + 拒绝类 2/2）**、12/12、P50 **7,197** / P90 **12,427** / P95 **13,649 ms**、35 次成功调用（plan_spec 18 / report 17）、fallback 3/18（16.7%；空回答 2 + 数字不合规 1）；P95 在 15s 目标内 |

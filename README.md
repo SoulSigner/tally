@@ -18,7 +18,7 @@
 | P5（第 5 周）评测与加固 | 完成（20/20 标准题，12/12 拦截，P95 见下方实测） |
 | P6（第 6 周）作品集与缓冲 | 完成（审计/截图/录屏/评测面板；真实 Key 与远端 CI 待外部验证） |
 
-后端测试 **735 selected**（CI：733 passed + 2 skipped，因未构建 `frontend/dist`；另 2 条真实 DeepSeek `llm` 用例），覆盖率 **93.71%**（CI）；前端 69 tests + lint + build 通过。
+后端测试 **739 selected**（CI：737 passed + 2 skipped，因未构建 `frontend/dist`；另 2 条真实 DeepSeek `llm` 用例），覆盖率 **93.75%**（CI）；前端 72 tests + lint + build 通过。
 
 
 
