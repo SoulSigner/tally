@@ -170,9 +170,10 @@ npm run test:coverage          # 69 tests + 覆盖率门槛（lines/statements 7
 npm run build
 ```
 
-> CI 门槛：后端 coverage ≥ **93%**；前端 lines/statements ≥ **74%**、functions ≥ **75%**、
+> CI 门槛：后端 coverage ≥ **93%**；前端 lines/statements ≥ **72%**、functions ≥ **75%**、
 > branches ≥ **74%**。`check_doc_numbers` 同时校验 README 与 docs/04 的真实模型数字。
-> CI 还执行 `pip-audit` 与 `npm audit --omit=dev --audit-level=high`。
+> CI 还执行 `pip-audit`、`npm audit --omit=dev --audit-level=high`，以及首屏 bundle 预算
+> （entry ≤70 kB gzip、initial ≤80 kB；当前 57.80 / 61.77 kB）。
 
 ## 评测结果（实测）
 

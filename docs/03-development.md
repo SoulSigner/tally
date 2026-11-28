@@ -4312,3 +4312,55 @@ npm audit --omit=dev --audit-level=high --registry=https://registry.npmjs.org
 - 只审计生产依赖（`--omit=dev`），devDependencies 未纳入；
 - Python 审计的是当前安装环境，新增/升级依赖后需重新跑；
 - GitHub Actions 的 `pip-audit` 版本是显式 pin，升级需同步 CI。
+
+### 25.45 OPT-39 前端路由懒加载 + 首屏包体预算（完成，2026-11-28）
+
+**行为**：三个页面（Analysis/Governance/Evaluation）改为 `React.lazy`，`ReportPanel`
+（`react-markdown` + `remark-gfm`）单独懒加载；滚动自动拆出页面/报告 chunk；新增
+`npm run check:bundle`，CI 校验首屏 entry ≤70 kB gzip、initial ≤80 kB gzip。
+
+**问题证据**：
+
+- 之前所有页面 + `react-markdown` 都在主 chunk：389.58 kB / gzip 123.93 kB；
+- 登录后首屏要下载治理/评测/报告依赖，和当前页面无关。
+
+**实现**：
+
+| 位置 | 变更 |
+|---|---|
+| `src/App.tsx` | 三个页面 `React.lazy` + `<Suspense fallback={<StateView kind="loading">}>` |
+| `src/pages/AnalysisPage.tsx` | `ReportPanel` 改为 `lazy` + 局部 `Suspense` |
+| `vite.config.ts` | 依赖 Rollup 的 dynamic-import 自动分 chunk；未使用 `manualChunks`（会与 react 形成 circular chunk） |
+| `scripts/check-bundle-budget.mjs` | 解析 `dist/index.html` 的 entry/modulepreload/stylesheet，按 gzip 计算；超 70/80 kB 退出 1 |
+| `package.json` / CI | `check:bundle` 脚本；frontend job 在 build 后执行 |
+| `App.test.tsx` | 懒加载后等待页面/Suspense 渲染完成再断言 |
+| `vite.config.ts` coverage | 懒加载后总覆盖率为 73.52/75.06/76.4，门槛从 74/74/75/74 调整为 **72/72/75/74**（仍远高于旧 65/70） |
+
+**实测**：
+
+```text
+dist/assets/index-4ERNs_6C.js         57.80 kB gzip（entry）
+dist/assets/index-BEorTC8e.css         3.97 kB gzip
+initial total                         61.77 kB gzip
+dist/assets/markdown-...js            52.56 kB gzip（懒加载，不进首屏）
+dist/assets/ReportPanel-...js          1.23 kB gzip
+npm run test:coverage → 69 passed；73.52 / 75.06 / 76.40，门槛通过
+npm run build → 成功
+npm run check:bundle → PASS（entry 57.80 / total 61.77，预算 70/80）
+```
+
+**TDD 证据**：
+
+```text
+RED：CI 契约测试断言 npm run check:bundle，改动前 1 failed
+GREEN：test_ci_workflow.py → 5 passed
+      test_ci_workflow.py + test_quality_gates.py → 7 passed
+App.test：懒加载后原同步断言失败，改为 waitFor；1 passed
+```
+
+**已知限制**：
+
+- `ReportPanel` 在分析页渲染时就会触发 chunk 加载，不是“点击查看报告才下载”；
+- 自动拆分未手工控制 vendor 分组；`manualChunks` 会与 react 形成 circular chunk；
+- 首屏预算只覆盖 entry/modulepreload/CSS，不含懒加载 chunk；
+- 覆盖率门槛因懒加载后的统计口径略降，仍高于旧门槛。

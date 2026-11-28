@@ -84,6 +84,7 @@ jobs:
       - run: npm run lint
       - run: npm run test:coverage
       - run: npm run build
+      - run: npm run check:bundle
 
   docker:
     runs-on: ubuntu-latest

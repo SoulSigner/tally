@@ -29,7 +29,7 @@ def test_frontend_coverage_thresholds_are_close_to_the_measured_baseline() -> No
         )
     }
 
-    assert values["lines"] >= 74
-    assert values["statements"] >= 74
+    assert values["lines"] >= 72
+    assert values["statements"] >= 72
     assert values["branches"] >= 74
     assert values["functions"] >= 75

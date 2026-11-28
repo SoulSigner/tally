@@ -382,6 +382,7 @@ OPT-01 心跳续期
 | 2026-11-28 | v1.27 | OPT-48 完成（后端 coverage 门槛 92→93；前端 65/70→74/74/75/74；`check_doc_numbers` 校验 docs/04 真实 P50/P90/P95/fallback） |
 | 2026-11-28 | v1.28 | OPT-49 完成（CI 加 pip-audit + npm audit high；Python 无已知漏洞，React Router 2 个 moderate 已记录；audit 步骤有契约测试） |
 | 2026-11-28 | v1.29 | OPT-49 远端 CI run 46132736223 全绿（pip-audit 无漏洞、npm audit high 通过；backend 704 passed + 2 skipped、93.71%；frontend 39s；docker 40s） |
+| 2026-11-28 | v1.30 | OPT-39 完成（三页 + ReportPanel 懒加载；首屏 entry 57.80 kB gzip / total 61.77 kB；`check:bundle` 预算 70/80 进 CI；前端 69 passed，覆盖率门槛 72/74/75/74） |
 
 ---
 
@@ -415,10 +416,11 @@ OPT-01 心跳续期
 | OPT-47 | 本地 Docker Hub registry mirror | P1 | **完成**（`daemon.json` 加 `docker.m.daocloud.io` / `docker.1ms.run`；`docker pull node:20-slim` 与本地多阶段 `docker build` 成功，镜像内 dist 检查通过；见 docs/03 §25.42、docs/05 §2.48） |
 | OPT-48 | 质量门槛收紧 + docs/04 数字校验 | P1 | **完成**（后端 coverage 92→93；前端 65/70→74/74/75/74；`check_doc_numbers` 校验 docs/04 真实 P50/P90/P95/fallback；见 docs/03 §25.43、docs/05 §2.49） |
 | OPT-49 | 依赖漏洞扫描进 CI | P2 | **完成**（pip-audit 无已知漏洞；npm audit high 门槛通过，2 个 React Router moderate 已记录；CI 契约测试；见 docs/03 §25.44、docs/05 §2.50） |
+| OPT-39 | 前端路由级懒加载 + 包体预算 | P2 | **完成**（三页 + ReportPanel 懒加载；首屏 entry 57.80 kB gzip / total 61.77 kB；`check:bundle` 预算 70/80 进 CI；见 docs/03 §25.45、docs/05 §2.51） |
 
 > OPT-36 起为条件/候选任务，见 §12.5；§11 只保留状态。
 >
-> **§12 状态：Wave A/B + OPT-42…OPT-49 完成；OPT-36 起未启动。**
+> **§12 状态：Wave A/B + OPT-42…OPT-49 + OPT-39 完成；OPT-36/37/38/40/41 中仅条件任务未启动。**
 
 ---
 
@@ -433,7 +435,7 @@ OPT-01 心跳续期
 |---|---|
 | 后端测试 | **706 selected**（CI：704 passed + 2 skipped；另 2 条 `llm`） |
 | 后端覆盖率 | **93.71%**（CI：4874 行，299 行未覆盖） |
-| 前端测试 / 构建 | **69 passed**（含 ESLint 配置 meta test + 评测页拆分）+ lint 0 problems + coverage 门槛；JS 389.58 kB / gzip 123.93 kB（17 files） |
+| 前端测试 / 构建 | **69 passed**（含 ESLint 配置 meta test + 评测页拆分）+ lint 0 problems + coverage 门槛；首屏 entry **57.80 kB / gzip 61.77 kB**，markdown 拆到懒加载 chunk |
 | 评测（mock） | **20/20（完成类 18/18 + 拒绝类 2/2）**、12/12、P50 **523 ms** / P90 **575 ms** / P95 **603 ms**、`llm_calls=36`（plan_spec 18 / report 18）、fallback report 18（mock 模板回退） |
 | 评测（真实 DeepSeek） | **20/20（完成类 18/18 + 拒绝类 2/2）**、12/12、P50 **7,197** / P90 **12,427** / P95 **13,649 ms**、35 次成功调用（plan_spec 18 / report 17）、fallback 3/18（16.7%；空回答 2 + 数字不合规 1）；P95 在 15s 目标内 |
 | 迁移 | HEAD `0010_perf_indexes`（7 索引 + 冗余索引清理） |
@@ -699,6 +701,16 @@ OPT-01 心跳续期
 - **现状证据**：此前无自动依赖漏洞检查。
 - **结果**：高危/严重漏洞会阻断 CI；两个 audit 步骤有契约测试。
 - **风险**：npm audit 依赖 registry endpoint；本机 npmmirror 不支持；只审计生产依赖。
+
+#### OPT-39 前端路由级懒加载 + 包体预算
+
+> 状态：**已完成**（2026-11-28）；三页 + ReportPanel 懒加载；首屏 entry 57.80 kB gzip /
+> total 61.77 kB；`check:bundle` 预算 70/80 进 CI。见 docs/03 §25.45、docs/05 §2.51。
+
+- **优先级**：P2 ｜ **估算**：4 h ｜ **依赖**：无
+- **现状证据**：主 chunk 389.58 kB / gzip 123.93 kB，markdown 占用大且首屏不需要。
+- **结果**：首屏 61.77 kB gzip；markdown 拆成懒加载 chunk 52.56 kB gzip；CI 有预算门槛。
+- **风险**：ReportPanel 渲染时即请求 chunk；预算不覆盖懒加载 chunk；覆盖率门槛略降。
 
 ### 12.5 条件任务 / 候选（需决策或外部条件）
 

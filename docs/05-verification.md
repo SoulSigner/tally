@@ -1026,6 +1026,31 @@ CI 步骤：
 > `npm audit` 依赖 npm registry audit endpoint；本机 npmmirror 不支持，CI 使用默认 npmjs。
 > 只审计生产依赖，devDependencies 不在范围内。
 
+### 2.51 迭代验证（OPT-39 前端懒加载 + 包体预算，2026-11-28）
+
+```text
+npm run lint → 0 problems
+npm run test:coverage → 69 passed（19 files）
+  All files 73.52% lines / 75.06% branches / 76.40% functions；门槛 72/74/75/74 通过
+npm run build → 成功
+  entry index 57.80 kB gzip；initial total 61.77 kB gzip
+  ReportPanel chunk 171.45 kB / gzip 52.56 kB（懒加载）
+npm run check:bundle → PASS（budget entry 70 / total 80）
+pytest backend/tests/unit/test_ci_workflow.py -q → 5 passed
+```
+
+关键断言：
+
+- `App.tsx` 三页 `React.lazy`，`AnalysisPage` 的 `ReportPanel` 单独 `lazy`；
+- 首屏 `dist/index.html` 只引用 entry + CSS，不再预加载 markdown chunk；
+- 入口 57.80 kB gzip、总首屏 61.77 kB，均低于预算；
+- `check:bundle` 超预算 exit 1；CI frontend job 在 build 后执行；
+- 懒加载后 App 深链测试用 `waitFor` 等页面渲染，仍通过；
+- 覆盖率门槛调整为 72/74/75/74（实际 73.52/75.06/76.40）。
+
+> `ReportPanel` 在分析页渲染时即触发 chunk 请求，不是点击后才加载；预算只覆盖首屏引用，
+> 不含懒加载 chunk。
+
 ---
 
 ## 3. Definition of Done 对照
@@ -1036,7 +1061,7 @@ CI 步骤：
 | 最小实现转 GREEN | CI `pytest` 704 passed + 2 skipped（dist 未构建）；覆盖率 93.71% | ✅ |
 | 回归测试 | 全量 pytest + 前端测试 | ✅ |
 | `ruff check` | All checks passed | ✅ |
-| 前端构建 | `npm run build` 成功（389.58 kB / gzip 123.93 kB） | ✅ |
+| 前端构建 | `npm run build` 成功（首屏 entry 57.80 kB / gzip 61.77 kB；bundle 预算 70/80） | ✅ |
 | 前端 lint / 覆盖率 | `npm run lint` 0 problems；`npm run test:coverage` 69 passed、门槛通过 | ✅ |
 | PostgreSQL 集成测试 | 真实 PG 16：RLS、队列、恢复、API | ✅ |
 | 安全测试 | 12/12 拦截、0 误杀、PII 列拒绝 | ✅ |

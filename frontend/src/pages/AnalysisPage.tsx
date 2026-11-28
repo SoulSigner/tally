@@ -1,5 +1,5 @@
 import { Send } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Suspense, lazy, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 
 import { api } from "../api/client";
@@ -10,7 +10,6 @@ import CompositionPanel from "../components/CompositionPanel";
 import DrilldownPanel from "../components/DrilldownPanel";
 import EvidenceDrawer from "../components/EvidenceDrawer";
 import KpiStrip from "../components/KpiStrip";
-import ReportPanel from "../components/ReportPanel";
 import RunHistory from "../components/RunHistory";
 import RunRelations from "../components/RunRelations";
 import RunTimeline from "../components/RunTimeline";
@@ -19,6 +18,8 @@ import VerificationBadge from "../components/VerificationBadge";
 import { useRunHistory } from "../hooks/useRunHistory";
 import { useRunPolling } from "../hooks/useRunPolling";
 import { formatCents, statusLabel } from "../lib/format";
+
+const ReportPanel = lazy(() => import("../components/ReportPanel"));
 
 const DEMO_QUESTION =
   "2026 年 10 月，财务确认收入为 ¥8,420,000，订单系统成交额为 ¥8,792,000，差额 ¥372,000。请定位差异来源，生成对账报告，并说明哪些差异需要业务处理。";
@@ -300,7 +301,9 @@ export default function AnalysisPage() {
           {detail.bridge && <BridgeTable rows={detail.bridge} />}
           {detail.bridge && <CompositionPanel rows={detail.bridge} />}
           <DrilldownPanel drilldown={detail.drilldown} />
-          <ReportPanel runId={detail.run.id} reportUrl={detail.report_url} />
+          <Suspense fallback={<p className="muted">报告组件加载中…</p>}>
+            <ReportPanel runId={detail.run.id} reportUrl={detail.report_url} />
+          </Suspense>
           {detail.claims.length > 0 && (
             <ClaimsPanel claims={detail.claims} onOpenEvidence={setEvidenceKey} />
           )}

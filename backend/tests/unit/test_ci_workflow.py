@@ -59,6 +59,13 @@ def test_ci_runs_dependency_audits() -> None:
     assert "npm audit --omit=dev --audit-level=high" in frontend_commands
 
 
+def test_ci_enforces_the_frontend_bundle_budget() -> None:
+    frontend = workflow()["jobs"]["frontend"]
+    commands = "\n".join(str(step.get("run", "")) for step in frontend["steps"])
+
+    assert "npm run check:bundle" in commands
+
+
 def test_ci_verifies_the_spa_is_inside_the_runtime_image() -> None:
     docker = workflow()["jobs"]["docker"]
     commands = "\n".join(str(step.get("run", "")) for step in docker["steps"])
