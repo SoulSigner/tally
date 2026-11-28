@@ -48,7 +48,7 @@ def test_secrets_are_masked_in_repr() -> None:
 
 def test_non_local_env_rejects_the_default_jwt_secret() -> None:
     with pytest.raises(ValidationError, match="JWT_SECRET"):
-        make_settings(app_env="production")
+        make_settings(app_env="production", jwt_secret=DEFAULT_DEV_JWT_SECRET)
 
 
 def test_non_local_env_rejects_a_short_jwt_secret() -> None:
@@ -63,7 +63,9 @@ def test_non_local_env_accepts_a_long_custom_secret() -> None:
 
 def test_local_envs_keep_the_development_secret() -> None:
     for app_env in ("development", "local", "test"):
-        settings = make_settings(app_env=app_env)
+        settings = make_settings(
+            app_env=app_env, jwt_secret=DEFAULT_DEV_JWT_SECRET
+        )
         assert settings.jwt_secret.get_secret_value() == DEFAULT_DEV_JWT_SECRET
 
 

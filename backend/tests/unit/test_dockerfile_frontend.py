@@ -35,6 +35,15 @@ def test_the_runtime_stage_copies_the_built_assets_from_the_node_stage() -> None
     assert "COPY --chown=tally:tally frontend/dist" not in runtime
 
 
+def test_the_python_image_arg_is_global_before_the_first_from() -> None:
+    dockerfile = read_dockerfile()
+
+    python_arg = dockerfile.index("ARG PYTHON_IMAGE=")
+    first_from = dockerfile.index("FROM ")
+
+    assert python_arg < first_from, "ARG before FROM must be global, otherwise ${PYTHON_IMAGE} is blank"
+
+
 def test_the_docker_context_does_not_exclude_the_frontend_sources() -> None:
     ignored = {
         line.strip()

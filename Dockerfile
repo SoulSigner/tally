@@ -1,4 +1,6 @@
 ARG NODE_IMAGE=node:20-slim
+ARG PYTHON_IMAGE=python:3.13-slim
+
 FROM ${NODE_IMAGE} AS frontend
 
 WORKDIR /ui
@@ -11,7 +13,6 @@ COPY frontend/index.html frontend/tsconfig.json frontend/vite.config.ts ./
 COPY frontend/src ./src
 RUN npm run build
 
-ARG PYTHON_IMAGE=python:3.13-slim
 FROM ${PYTHON_IMAGE}
 
 ARG PIP_INDEX_URL=https://pypi.org/simple
