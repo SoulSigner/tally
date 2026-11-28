@@ -1732,7 +1732,7 @@ GitHub Actions（`.github/workflows/ci.yml`）：
 2. 安装 Python/Node；
 3. 运行迁移 + seed + golden；
 4. `ruff check backend`；
-5. `pytest -m "not llm" --cov=app --cov-fail-under=93`（覆盖率门槛，当前 CI 93.87%）；
+5. `pytest -m "not llm" --cov=app --cov-fail-under=93`（覆盖率门槛，当前 CI 93.71%）；
 6. `python -m app.scripts.verify_audit_chain`（审计链自检）；
 7. `python -m app.scripts.check_doc_numbers`（README 数字对比已提交基线）；
 8. `python -m app.scripts.check_doc_links`（本地 Markdown 链接/图片 404）；
@@ -4230,7 +4230,7 @@ docker run --rm tally-api:test python -c "import app.main" → app import ok
 
 **问题证据**：
 
-- 后端 CI 实测 **93.87%**，门槛仍是 92%；
+- 后端 CI 实测 **93.87%**（加新测试后 93.71%），门槛仍是 92%；
 - 前端实测 74.95 / 75.00 / 77.01，门槛只有 65/65/70/70；
 - docs/04 的真实模型数字仍手写，之前的 `check_doc_numbers` 只校验 README。
 
@@ -4270,5 +4270,5 @@ ruff check backend → All checks passed
 **已知限制**：
 
 - 真实报告重跑后需要同步 docs/04，否则 `check_doc_numbers` 失败（这是设计目的）；
-- 后端阈值 93% 离实测 93.87% 较近，若新增低覆盖代码可能先触发门槛；
+- 后端阈值 93% 离实测 93.71% 较近，若新增低覆盖代码可能先触发门槛；
 - docs/04 的其他数字（token/测试数）仍为手写。

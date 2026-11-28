@@ -428,8 +428,8 @@ OPT-01 心跳续期
 
 | 项 | 当前值 |
 |---|---|
-| 后端测试 | **700 selected**（CI：698 passed + 2 skipped；另 2 条 `llm`） |
-| 后端覆盖率 | **93.87%**（CI：4874 行，299 行未覆盖） |
+| 后端测试 | **705 selected**（CI：703 passed + 2 skipped；另 2 条 `llm`） |
+| 后端覆盖率 | **93.71%**（CI：4874 行，299 行未覆盖） |
 | 前端测试 / 构建 | **69 passed**（含 ESLint 配置 meta test + 评测页拆分）+ lint 0 problems + coverage 门槛；JS 389.58 kB / gzip 123.93 kB（17 files） |
 | 评测（mock） | **20/20（完成类 18/18 + 拒绝类 2/2）**、12/12、P50 **523 ms** / P90 **575 ms** / P95 **603 ms**、`llm_calls=36`（plan_spec 18 / report 18）、fallback report 18（mock 模板回退） |
 | 评测（真实 DeepSeek） | **20/20（完成类 18/18 + 拒绝类 2/2）**、12/12、P50 **7,197** / P90 **12,427** / P95 **13,649 ms**、35 次成功调用（plan_spec 18 / report 17）、fallback 3/18（16.7%；空回答 2 + 数字不合规 1）；P95 在 15s 目标内 |
