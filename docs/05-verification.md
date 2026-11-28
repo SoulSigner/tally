@@ -1173,6 +1173,29 @@ mypy → Success: no issues found in 44 source files
 > logout 撤销该用户所有 token（全端登出）；没有按 jti 的精确黑名单。
 > 远端 CI run `46165255830`：backend 733 passed + 2 skipped、93.71%；frontend 36s、docker 42s，全绿。
 
+### 2.56 成本单价与估算（2026-11-29）
+
+```text
+DEEPSEEK_MODEL=deepseek-flash
+report-real.json generated_at = 2026-11-27T11:26:39Z（北京时间 19:26，高峰）
+prompt=45,860 / completion=26,171（35 次成功调用，18 次完成 run）
+
+本地 .env：DEEPSEEK_PRICE_INPUT_PER_M_CNY=2
+          DEEPSEEK_PRICE_OUTPUT_PER_M_CNY=8
+
+45,860 / 1e6 * 2 + 26,171 / 1e6 * 8
+= 0.09172 + 0.209368
+= 0.301088 ≈ ¥0.3011（18 次合计）
+≈ ¥0.0167 / 次
+```
+
+关键说明：
+
+- 2/8 是 **高峰 + 输入缓存未命中** 的上界；命中/空闲档更低；
+- 当前代码只支持单档输入/输出，未拆分 cache hit/miss 与峰谷；
+- `eval/report-real.json` 的 `cost_cny` 仍为 `null`，因为没有重跑真实 API；
+- `.env.example` 仍保留 0，避免示例默认伪造成本。
+
 ---
 
 ## 3. Definition of Done 对照
@@ -1196,7 +1219,8 @@ mypy → Success: no issues found in 44 source files
 ## 4. 已知限制（不夸大）
 
 1. **真实 DeepSeek 稳定性有限**：2026-11-27 全量 20/20，fallback 3/18（16.7%）、
-   P95 13,649 ms 在 15s 目标内；成本未配置单价，35 次成功调用的 token 不含失败请求。
+   P95 13,649 ms 在 15s 目标内；成本按 deepseek-flash 高峰缓存未命中 2/8 元/M 估算约
+   ¥0.3011 / 18 次 ≈ ¥0.0167/次（上界；缓存命中/空闲更低），35 次成功调用的 token 不含失败请求。
 2. **CI 已跑通但本机全量未重跑**：远端 run `46128171617` 三个 job 全绿；
    本机 Windows 全量受宿主 Docker 磁盘 I/O 影响（seed 136s）未完成，修复由 CI 验证。
 3. **安全表述**：只声称“12/12 对抗用例被 AST Guard 拦截 + 数据库层 RLS/只读角色”，不声称绝对安全；未做正式渗透测试。

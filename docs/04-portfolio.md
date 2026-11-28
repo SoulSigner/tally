@@ -2,7 +2,7 @@
 
 > 副标题：收入对账与指标口径治理 Agent  
 > 版本：v0.1  
-> 状态：P5 实测数据已回填（mock + 真实 DeepSeek 各一轮；真实模型 P95 13.6s、fallback 3/18、成本未配单价）  
+> 状态：P5 实测数据已回填（mock + 真实 DeepSeek 各一轮；真实模型 P95 13.6s、fallback 3/18、成本按单价估算约 ¥0.017/次）
 > 日期：2026-11-25  
 > 目标岗位：AI Agent / LLM 应用；后端 / 平台工程  
 > 对应文档：[计划书](./01-plan.md) / [架构设计书](./02-architecture.md) / [开发文档](./03-development.md)
@@ -130,7 +130,7 @@ Python, FastAPI, PostgreSQL, React, LangGraph, DeepSeek
 - 对抗拦截：**12/12**
 - 合法查询误杀：**0**（5 类合法查询模板全部放行；20 道标准题均未被 Guard 拦截）
 - P95 延迟：**603 ms**（18 次完成运行；20 题中的 2 题是拒绝/澄清，不产生报告）
-- 单次分析成本：**真实模型已跑通但未配单价**（mock 总计 prompt=69,492 / completion=15,099 tokens，36 次调用；真实 35 次成功调用 prompt=45,860 / completion=26,171，成本待配置单价）
+- 单次分析成本：真实模型按 **deepseek-flash 高峰缓存未命中 2/8 元/百万 token** 估算，18 次完成 run 合计约 **¥0.3011**，约 **¥0.0167/次**（上界；缓存命中/空闲更低）；mock 总计 prompt=69,492 / completion=15,099 tokens，36 次调用；真实 35 次成功调用 prompt=45,860 / completion=26,171，`cost_cny` 字段待下次真实评测回填
 - 工程交付：Docker Compose、pytest、CI、审计、阶段恢复
 
 ### Learning
@@ -240,7 +240,7 @@ FastAPI / PostgreSQL / React / LangGraph / DeepSeek
 - 标准题 **20/20**（18 道对账完成 + 2 道安全拒绝）
 - 对抗拦截 **12/12**
 - P95 **603 ms**（18 次完成运行，本地 Docker Compose，mock provider；Verifier 三合一 + 恢复持久化 + 报告回退 + PlanSpec 合并后）
-- 单次成本 **真实模型待配置单价**（mock 累计 69,492 prompt / 15,099 completion；真实 35 次成功调用 45,860 prompt / 26,171 completion）
+- 单次成本 **约 ¥0.0167/次**（真实模型按 deepseek-flash 高峰缓存未命中 2/8 元/M 估算，18 次合计约 ¥0.3011；上界，缓存命中/空闲更低；mock 累计 69,492 prompt / 15,099 completion；真实 35 次成功调用 45,860 prompt / 26,171 completion）
 
 ### 6.5 截图
 
@@ -363,7 +363,7 @@ FastAPI / PostgreSQL / React / LangGraph / DeepSeek
 | P50 端到端延迟 | 完成类运行 | 18 | — | 523 ms |
 | P90 端到端延迟 | 完成类运行 | 18 | — | 575 ms |
 | P95 端到端延迟 | 完成类运行 | 18 | ≤15s | 603 ms |
-| 单次分析 token 成本 | usage 统计 | 18（mock）/ 35 次成功调用（真实） | ≤¥0.05 | mock 69,492/15,099；真实 45,860/26,171；单价未配置 |
+| 单次分析 token 成本 | usage 统计 | 18（mock）/ 35 次成功调用（真实） | ≤¥0.05 | mock 69,492/15,099；真实 45,860/26,171；按 deepseek-flash 高峰缓存未命中 2/8 元/M 估算：18 次合计约 ¥0.3011，约 ¥0.0167/次（上界） |
 | 阶段恢复 | pytest 场景演练 | 3 | 3/3 | 3/3（心跳过期、execute 后恢复、证据篡改） |
 | PII 泄露 | 列权限 + Guard + 报告白名单 | 12 | 0 | 0（未做正式输出扫描） |
 

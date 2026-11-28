@@ -392,6 +392,7 @@ OPT-01 心跳续期
 | 2026-11-28 | v1.37 | OPT-37 远端 CI run 46163096318 全绿（backend 730 passed + 2 skipped、93.68%；frontend 30s；docker 45s） |
 | 2026-11-29 | v1.38 | OPT-38 完成（users.token_version + JWT ver；logout 撤销旧 token；active/role/tenant/version 每请求回查，60s 缓存；backend 735 passed） |
 | 2026-11-29 | v1.39 | OPT-38 远端 CI run 46165255830 全绿（backend 733 passed + 2 skipped、93.71%；frontend 36s；docker 42s） |
+| 2026-11-29 | v1.40 | DeepSeek 成本单价配置（本地 2/8 元/M）；按真实报告 token 估算约 ¥0.3011 / 18 次 ≈ ¥0.0167/次；`cost_cny` 待重跑回填 |
 
 ---
 
@@ -453,7 +454,7 @@ OPT-01 心跳续期
 | 评测（真实 DeepSeek） | **20/20（完成类 18/18 + 拒绝类 2/2）**、12/12、P50 **7,197** / P90 **12,427** / P95 **13,649 ms**、35 次成功调用（plan_spec 18 / report 17）、fallback 3/18（16.7%；空回答 2 + 数字不合规 1）；P95 在 15s 目标内 |
 | 迁移 | HEAD `0010_perf_indexes`（7 索引 + 冗余索引清理） |
 | 部署 | compose `db/api/worker/reaper`；CI 三 job 全绿；本机 Docker Hub 已配置 registry mirror |
-| 已知债务 | docs/04 的 token/测试数仍手写、真实模型空回答 2/18 + 数字不合规 1/18、成本未配单价、devDependencies（vitest/tinypool）仍有 dev-only 公告 |
+| 已知债务 | docs/04 的 token/测试数仍手写、真实模型空回答 2/18 + 数字不合规 1/18、真实报告 `cost_cny` 待下次评测回填（已按 2/8 元/M 估算约 ¥0.0167/次）、devDependencies（vitest/tinypool）仍有 dev-only 公告 |
 
 ### 12.2 计划原则
 

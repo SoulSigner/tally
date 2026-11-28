@@ -231,7 +231,7 @@ python -m app.scripts.run_eval --provider deepseek   # 写 eval/report-real.{jso
 | 端到端 P50 / P90 / P95 | **7,197 / 12,427 / 13,649 ms** |
 | token（成功调用计量） | prompt 45,860 / completion 26,171（35 次调用：plan_spec 18 / report 17） |
 | LLM fallback | 3/18 次运行（16.7%）：plan 0、report 3（空回答 2 + 数字不合规 1） |
-| 成本 | 未配置单价（设置 `DEEPSEEK_PRICE_INPUT_PER_M_CNY` / `..._OUTPUT...` 后回填） |
+| 成本 | 按 deepseek-flash 高峰缓存未命中 2/8 元/M 估算：18 次完成 run 合计约 **¥0.3011**，约 **¥0.0167/次**（上界；缓存命中/空闲更低；`cost_cny` 待下次真实评测回填） |
 
 > 本轮全量 20 题继续 **20/20**；在 OPT-42 的错误分类 + 瞬时重试 + PlanSpec 2048 预算之上，
 > 报告阶段又对“空回答”做了一次有界重试：fallback 从 **4/18 降到 3/18**，其中 1 次空回答
