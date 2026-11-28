@@ -4272,3 +4272,43 @@ ruff check backend → All checks passed
 - 真实报告重跑后需要同步 docs/04，否则 `check_doc_numbers` 失败（这是设计目的）；
 - 后端阈值 93% 离实测 93.71% 较近，若新增低覆盖代码可能先触发门槛；
 - docs/04 的其他数字（token/测试数）仍为手写。
+
+### 25.44 OPT-49 依赖漏洞扫描进 CI（完成，2026-11-28）
+
+**行为**：CI backend job 安装 `pip-audit==2.10.1` 并执行 `python -m pip_audit`；frontend job
+执行 `npm audit --omit=dev --audit-level=high`。高危/严重漏洞会让 CI 失败。
+
+**问题证据**：
+
+- 依赖清单没有自动化漏洞检查，升级/新增依赖可能引入已知 CVE；
+- Python 侧目前 `pip-audit` 无已知漏洞；JS 侧有 2 个 React Router moderate 公告。
+
+**实现**：
+
+| 位置 | 变更 |
+|---|---|
+| `.github/workflows/ci.yml` | backend：`pip install pip-audit==2.10.1` + `python -m pip_audit --cache-dir .tmp/pip-audit-cache`；frontend：`npm audit --omit=dev --audit-level=high` |
+| `test_ci_workflow.py` | 新增 `test_ci_runs_dependency_audits`，断言两个 audit 步骤存在；共 4 条 CI 契约 |
+
+**本地验证**：
+
+```text
+python -m pip_audit --cache-dir .tmp\pip-audit-cache → No known vulnerabilities found
+npm audit --omit=dev --audit-level=high --registry=https://registry.npmjs.org
+  → 2 moderate（react-router 6.x），exit 0（high 门槛不拦截）
+```
+
+**已知漏洞与决策**：
+
+- `react-router` / `react-router-dom` 6.x 有 2 个 **moderate** 公告
+  （open redirect、SSR hydration constructor injection）；
+- 修复版本是 `react-router-dom@7.18.7`，属于 v6→v7 的 breaking major；
+  本轮不加 `--force` 升级，避免扩大 scope；
+- CI 门槛设在 **high**，moderate 不阻断；已在文档记录，后续若要升级 v7 单独评估。
+
+**已知限制**：
+
+- `npm audit` 依赖 npm registry 的 audit endpoint；本机 npmmirror 不支持，CI 使用默认 npmjs；
+- 只审计生产依赖（`--omit=dev`），devDependencies 未纳入；
+- Python 审计的是当前安装环境，新增/升级依赖后需重新跑；
+- GitHub Actions 的 `pip-audit` 版本是显式 pin，升级需同步 CI。

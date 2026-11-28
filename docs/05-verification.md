@@ -1000,6 +1000,32 @@ ruff check backend → All checks passed
 
 > 阈值保留约 1 个百分点余量；真实报告重跑后必须同步 docs/04。测试数仍是手写提示。
 
+### 2.50 迭代验证（OPT-49 依赖漏洞扫描，2026-11-28）
+
+```text
+pytest backend/tests/unit/test_ci_workflow.py -q → 4 passed
+python -m pip_audit --cache-dir .tmp\pip-audit-cache
+  → No known vulnerabilities found（exit 0）
+npm audit --omit=dev --audit-level=high --registry=https://registry.npmjs.org
+  → 2 moderate（react-router 6.x），exit 0
+ruff check backend → All checks passed
+```
+
+CI 步骤：
+
+- backend：`pip install pip-audit==2.10.1` → `python -m pip_audit --cache-dir .tmp/pip-audit-cache`；
+- frontend：`npm audit --omit=dev --audit-level=high`。
+
+关键结论：
+
+- Python 依赖当前无已知漏洞；
+- JS 有 2 个 **moderate** React Router 公告：open redirect、SSR hydration constructor injection；
+- 修复需要 `react-router-dom@7.18.7`（v6→v7 breaking），本轮不升级，CI 门槛设为 high；
+- 两个 audit 步骤都有 CI 契约测试，防止被删除。
+
+> `npm audit` 依赖 npm registry audit endpoint；本机 npmmirror 不支持，CI 使用默认 npmjs。
+> 只审计生产依赖，devDependencies 不在范围内。
+
 ---
 
 ## 3. Definition of Done 对照

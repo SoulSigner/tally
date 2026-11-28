@@ -380,6 +380,7 @@ OPT-01 心跳续期
 | 2026-11-28 | v1.25 | OPT-46 完成（Actions 升到 checkout/setup-node/setup-python v7，Node 24；run 46129076637 三 job 全绿、annotations 为空） |
 | 2026-11-28 | v1.26 | 本机 Docker Hub 不可达已解决：`daemon.json` 增加 `docker.m.daocloud.io` / `docker.1ms.run` mirrors；`docker pull node:20-slim` 与本地 `docker build` 成功，镜像内 dist 检查通过 |
 | 2026-11-28 | v1.27 | OPT-48 完成（后端 coverage 门槛 92→93；前端 65/70→74/74/75/74；`check_doc_numbers` 校验 docs/04 真实 P50/P90/P95/fallback） |
+| 2026-11-28 | v1.28 | OPT-49 完成（CI 加 pip-audit + npm audit high；Python 无已知漏洞，React Router 2 个 moderate 已记录；audit 步骤有契约测试） |
 
 ---
 
@@ -412,10 +413,11 @@ OPT-01 心跳续期
 | OPT-46 | GitHub Actions 升级到 Node 24 | P2 | **完成**（checkout/setup-node/setup-python 升到 v7，契约测试拒绝 v4/v5；run `46129076637` 三 job 全绿、annotations 为空；见 docs/03 §25.41、docs/05 §2.47） |
 | OPT-47 | 本地 Docker Hub registry mirror | P1 | **完成**（`daemon.json` 加 `docker.m.daocloud.io` / `docker.1ms.run`；`docker pull node:20-slim` 与本地多阶段 `docker build` 成功，镜像内 dist 检查通过；见 docs/03 §25.42、docs/05 §2.48） |
 | OPT-48 | 质量门槛收紧 + docs/04 数字校验 | P1 | **完成**（后端 coverage 92→93；前端 65/70→74/74/75/74；`check_doc_numbers` 校验 docs/04 真实 P50/P90/P95/fallback；见 docs/03 §25.43、docs/05 §2.49） |
+| OPT-49 | 依赖漏洞扫描进 CI | P2 | **完成**（pip-audit 无已知漏洞；npm audit high 门槛通过，2 个 React Router moderate 已记录；CI 契约测试；见 docs/03 §25.44、docs/05 §2.50） |
 
 > OPT-36 起为条件/候选任务，见 §12.5；§11 只保留状态。
 >
-> **§12 状态：Wave A/B + OPT-42…OPT-48 完成；OPT-36 起未启动。**
+> **§12 状态：Wave A/B + OPT-42…OPT-49 完成；OPT-36 起未启动。**
 
 ---
 
@@ -435,7 +437,7 @@ OPT-01 心跳续期
 | 评测（真实 DeepSeek） | **20/20（完成类 18/18 + 拒绝类 2/2）**、12/12、P50 **7,197** / P90 **12,427** / P95 **13,649 ms**、35 次成功调用（plan_spec 18 / report 17）、fallback 3/18（16.7%；空回答 2 + 数字不合规 1）；P95 在 15s 目标内 |
 | 迁移 | HEAD `0010_perf_indexes`（7 索引 + 冗余索引清理） |
 | 部署 | compose `db/api/worker/reaper`；CI 三 job 全绿；本机 Docker Hub 已配置 registry mirror |
-| 已知债务 | docs/04 的 token/测试数仍手写、platform 表无 RLS、JWT 无法撤销、快照语义偏名义、真实模型空回答 2/18 + 数字不合规 1/18、成本未配单价 |
+| 已知债务 | docs/04 的 token/测试数仍手写、platform 表无 RLS、JWT 无法撤销、快照语义偏名义、真实模型空回答 2/18 + 数字不合规 1/18、成本未配单价、React Router 2 个 moderate 未升级 |
 
 ### 12.2 计划原则
 
@@ -685,6 +687,17 @@ OPT-01 心跳续期
 - **现状证据**：实测 coverage 93.87%、前端 74.95/75.00/77.01，门槛仍为 92、65/70。
 - **结果**：门槛接近实测；docs/04 真实数字过期会让 CI 失败。
 - **风险**：阈值余量约 1 个百分点；真实报告更新后必须同步 docs/04。
+
+#### OPT-49 依赖漏洞扫描进 CI
+
+> 状态：**已完成**（2026-11-28）；backend 安装 `pip-audit==2.10.1` 并执行
+> `python -m pip_audit`；frontend 执行 `npm audit --omit=dev --audit-level=high`。
+> Python 无已知漏洞；React Router 2 个 moderate 已记录。见 docs/03 §25.44、docs/05 §2.50。
+
+- **优先级**：P2 ｜ **估算**：2 h ｜ **依赖**：CI 可用
+- **现状证据**：此前无自动依赖漏洞检查。
+- **结果**：高危/严重漏洞会阻断 CI；两个 audit 步骤有契约测试。
+- **风险**：npm audit 依赖 registry endpoint；本机 npmmirror 不支持；只审计生产依赖。
 
 ### 12.5 条件任务 / 候选（需决策或外部条件）
 

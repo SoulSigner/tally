@@ -46,6 +46,19 @@ def test_ci_actions_use_the_node24_majors() -> None:
     )
 
 
+def test_ci_runs_dependency_audits() -> None:
+    jobs = workflow()["jobs"]
+    backend_commands = "\n".join(
+        str(step.get("run", "")) for step in jobs["backend"]["steps"]
+    )
+    frontend_commands = "\n".join(
+        str(step.get("run", "")) for step in jobs["frontend"]["steps"]
+    )
+
+    assert "python -m pip_audit" in backend_commands
+    assert "npm audit --omit=dev --audit-level=high" in frontend_commands
+
+
 def test_ci_verifies_the_spa_is_inside_the_runtime_image() -> None:
     docker = workflow()["jobs"]["docker"]
     commands = "\n".join(str(step.get("run", "")) for step in docker["steps"])

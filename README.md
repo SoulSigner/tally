@@ -172,6 +172,7 @@ npm run build
 
 > CI 门槛：后端 coverage ≥ **93%**；前端 lines/statements ≥ **74%**、functions ≥ **75%**、
 > branches ≥ **74%**。`check_doc_numbers` 同时校验 README 与 docs/04 的真实模型数字。
+> CI 还执行 `pip-audit` 与 `npm audit --omit=dev --audit-level=high`。
 
 ## 评测结果（实测）
 
