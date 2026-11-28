@@ -27,8 +27,8 @@
 
 ```powershell
 ruff check backend        # All checks passed
-pytest -q                 # 696 passed, 2 deselected（默认排除 llm）；含 2 条 llm 共 698
-pytest --cov=app          # 后端覆盖率 94%（4874 行 / 300 未覆盖）
+pytest -q                 # CI: 697 passed, 2 skipped, 2 deselected；本地含 dist 时 699 selected
+pytest --cov=app          # CI: 93.87%（4874 行 / 299 未覆盖）
 cd frontend; npm run lint          # 0 problems
 cd frontend; npm run test:coverage # 69 passed；覆盖率门槛通过
 cd frontend; npm run build         # tsc --noEmit + vite build 成功
@@ -890,9 +890,16 @@ python -m app.scripts.run_eval --provider deepseek
 ```text
 pytest backend/tests/unit/test_ci_workflow.py -q → RED 2 failed (KeyError: 'docker')
   → GREEN 2 passed
-pytest backend/tests/unit -q → 394 passed
+pytest backend/tests/unit -q → 395 passed
 python -c yaml.safe_load(ci.yml) → jobs: backend, frontend, docker
 docker compose config --quiet → exit 0
+
+GitHub Actions run 46112484118 → failure
+  docker: ARG PYTHON_IMAGE 在 FROM 之后，${PYTHON_IMAGE} 为空
+  backend: test_config 继承 CI JWT_SECRET，2 failed
+fix cbf5a7d → run 46128171617 → success
+  frontend 26s；backend 2m47s（697 passed, 2 skipped, 2 deselected；93.87%）；
+  docker 39s（compose config → docker build → 镜像内 dist 检查）
 ```
 
 关键断言：
@@ -901,11 +908,13 @@ docker compose config --quiet → exit 0
 - job 内执行 `docker compose config --quiet`、`docker build -t tally-api:test .`；
 - 运行 `docker run --rm tally-api:test test -f /app/frontend/dist/index.html`，
   证明 SPA 是镜像内构建的，而不是来自构建上下文的 `frontend/dist`；
-- 本机 Docker Hub 仍不可达，`docker build` 未执行；仓库无 remote，Actions 未实际运行；
-- 本次全量 pytest 因宿主机 Docker 磁盘 I/O 被其他容器占满未跑完（seed 136s、约 1 分钟/测试）；
-  改动仅为 CI YAML + 2 条 unit 契约，运行时路径未变。
+- 首次 CI 抓到的两个问题已修：`PYTHON_IMAGE` 改为全局 ARG；config 测试显式传默认密钥；
+- 修复后 run [`46128171617`](https://github.com/SoulSigner/tally/actions/runs/46128171617)
+  三个 job 全绿；backend 有 2 条 frontend-dist 用例因 CI 未构建而 skip；
+- 本机 Docker Hub 仍不可达，`docker build` 只通过 CI 验证。
 
-> 首次远端 CI 才是多阶段构建的真实验收；`test -f` 只验证文件存在，不验证页面可加载。
+> `test -f` 只验证文件存在，不验证页面可加载；浏览器验证仍靠本地截图脚本。
+> Actions 还有 Node 20 deprecation 警告，不影响当前运行。
 
 ---
 
@@ -914,7 +923,7 @@ docker compose config --quiet → exit 0
 | 项 | 证据 | 状态 |
 |---|---|---|
 | 先写失败测试并确认 RED | 各阶段实现记录（P1 §20、P5 §23、恢复缺陷复现测试） | ✅ |
-| 最小实现转 GREEN | `pytest` 696 passed（默认）；后端覆盖率 94% | ✅ |
+| 最小实现转 GREEN | CI `pytest` 697 passed + 2 skipped（dist 未构建）；覆盖率 93.87% | ✅ |
 | 回归测试 | 全量 pytest + 前端测试 | ✅ |
 | `ruff check` | All checks passed | ✅ |
 | 前端构建 | `npm run build` 成功（389.58 kB / gzip 123.93 kB） | ✅ |
@@ -929,13 +938,14 @@ docker compose config --quiet → exit 0
 
 ## 4. 已知限制（不夸大）
 
-1. **真实 DeepSeek 稳定性有限**：2026-11-27 全量 20/20，fallback 4/18（22.2%，均为报告空回答）、
-   P95 13,842 ms 已回到 15s 目标内；成本未配置单价，34 次成功调用的 token 不含失败请求。
-2. **CI 远端未跑**：`.github/workflows/ci.yml` 已提交，本机无法访问 GitHub Actions；本地等价命令已固化。
+1. **真实 DeepSeek 稳定性有限**：2026-11-27 全量 20/20，fallback 3/18（16.7%）、
+   P95 13,649 ms 在 15s 目标内；成本未配置单价，35 次成功调用的 token 不含失败请求。
+2. **CI 已跑通但本机全量未重跑**：远端 run `46128171617` 三个 job 全绿；
+   本机 Windows 全量受宿主 Docker 磁盘 I/O 影响（seed 136s）未完成，修复由 CI 验证。
 3. **安全表述**：只声称“12/12 对抗用例被 AST Guard 拦截 + 数据库层 RLS/只读角色”，不声称绝对安全；未做正式渗透测试。
 4. **审计 PII 扫描**：报告数字走白名单、PII 列无数据库权限，但未实现输出级 PII 正则扫描（Should-have）。
-5. **Docker 镜像源**：本机无法访问 Docker Hub，`docker pull node:20-slim` 超时，OPT-30 的
-   `docker build` 未实际执行；已用 Dockerfile 契约测试 + 本机 npm 构建验证结构。标准
+5. **Docker 镜像源**：本机无法访问 Docker Hub，`docker build` 只在 CI 验证（docker job 39s 通过）；
+   本地仍建议用 `TALLY_NODE_IMAGE` 指向已有镜像。标准
    `docker compose build` 默认 `python:3.13-slim`、`node:20-slim`、`postgres:16`。
 
 ---

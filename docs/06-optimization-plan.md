@@ -376,6 +376,7 @@ OPT-01 心跳续期
 | 2026-11-27 | v1.21 | OPT-43 完成（评测页显示完成类 18/18 · 拒绝类 2/2 + P50/P90，旧报告兼容；前端 69 passed、页面覆盖率 4%→75%；截图/录屏复拍）；bundle 388.61→389.58 kB |
 | 2026-11-27 | v1.22 | OPT-44 完成（报告空回答在 max_attempts=2 内重试一次；真实 fallback 4/18→3/18、P95 13,842→13,649 ms、调用 34→35；回归 696 passed、覆盖率 94%） |
 | 2026-11-28 | v1.23 | OPT-45 完成（CI 新增 docker job：compose config + docker build + 镜像内 dist 检查；2 条契约测试；本机 Docker Hub 不可达、无 remote，CI 未实际运行；全量回归因宿主 Docker I/O 未跑完，unit 394 passed） |
+| 2026-11-28 | v1.24 | 首次远端 CI（run 46112484118）失败：`PYTHON_IMAGE` ARG 在 FROM 后、config 测试继承 CI `JWT_SECRET`；修复 cbf5a7d 后 run 46128171617 全绿（frontend 26s / backend 697 passed + 2 skipped, 93.87% / docker 39s） |
 
 ---
 
@@ -395,7 +396,7 @@ OPT-01 心跳续期
 | OPT-27 | 安全默认值：JWT 启动校验、`/audit` 强制租户、登录失败审计 | P1 | **完成**（非本地环境拒绝默认/短 JWT 密钥；跨租户审计 403；登录失败/限流 DENY 审计不含密码/邮箱；见 docs/03 §25.28、docs/05 §2.34） |
 | OPT-28 | 索引 0010（heartbeat/parent_run_id/updated_at/tenant+created+id）+ purge 分批 | P2 | **完成**（7 个索引含 3 个 partial；purge 每批 500 一个事务，`--batch-size`；见 docs/03 §25.29、docs/05 §2.35） |
 | OPT-29 | 评测口径（按 kind、fallback 率、P50/P90）+ CI 指标门槛 + 文档数字单一来源 | P2 | **完成**（完成类 18/18 与拒绝类 2/2 拆分；by_kind、P50/P90、fallback；`check_eval_thresholds` + `check_doc_numbers` 进 CI；两个偶发测试改确定性等待/隔离；见 docs/03 §25.30、docs/05 §2.36） |
-| OPT-30 | Docker 前端多阶段构建 + ESLint/覆盖率门槛 | P2 | **完成**（node stage 内 `npm ci && npm run build`，运行镜像只拷 dist；ESLint flat config + `npm run lint` 0 problems；coverage 门槛 lines/statements 65、functions/branches 70；CI 加 lint/coverage；本机 Docker Hub 不可达，`docker build` 未实测；见 docs/03 §25.32、docs/05 §2.38） |
+| OPT-30 | Docker 前端多阶段构建 + ESLint/覆盖率门槛 | P2 | **完成**（node stage 内 `npm ci && npm run build`，运行镜像只拷 dist；ESLint flat config + `npm run lint` 0 problems；coverage 门槛 lines/statements 65、functions/branches 70；CI 加 lint/coverage；docker build 已由 OPT-45 的 CI job 验证；见 docs/03 §25.32、docs/05 §2.38） |
 | OPT-31 | 真实 DeepSeek 全量复测（外部 Key） | P0（外部） | **完成**（2026-11-27：20/20（18 完成 + 2 拒绝）、12/12、P50 5,814 / P90 7,671 / P95 15,786 ms；19 次成功调用；fallback 11/18；见 docs/03 §25.31、docs/05 §2.37） |
 | OPT-33 | 可观测性：ops 指标端点 | P1 | **完成**（admin/`platform:ops` 的 `GET /api/v1/ops/metrics`：队列、runs_by_status、阶段 P50/P95、LLM token/fallback、worker/reaper、审计链；按租户 + 10s TTL；见 docs/03 §25.34、docs/05 §2.40） |
 | OPT-34 | 安全收口：响应头、请求体上限、DB 端口 | P1 | **完成**（CSP 强制 + nosniff/frame DENY/no-referrer；1 MB 请求体上限含 chunked 绕过防护；compose db 改 `127.0.0.1:5432`；Chrome headless 在 CSP 下渲染出登录页；见 docs/03 §25.33、docs/05 §2.39） |
@@ -404,7 +405,7 @@ OPT-01 心跳续期
 | OPT-42 | 真实模型稳定性：错误分类 + 瞬时重试 + PlanSpec 输出预算 | P0 | **完成**（plan fallback 7→0、总 fallback 11/18→4/18、P95 15,786→13,842 ms；错误 kind/status/attempts 写入 payload；`fallback_reasons`；见 docs/03 §25.37、docs/05 §2.43） |
 | OPT-43 | 评测页完成/拒绝拆分 + P50/P90 | P1 | **完成**（UI 显示完成类 18/18 · 拒绝类 2/2、P50 523 / P90 575；旧报告兼容；前端 69 tests、页面覆盖率 4%→75%；截图/录屏复拍；见 docs/03 §25.38、docs/05 §2.44） |
 | OPT-44 | 报告空回答有界重试（OPT-42 收尾） | P1 | **完成**（空回答在 `max_attempts=2` 内重试一次；真实 fallback 4/18→3/18、P95 13,842→13,649 ms、调用 34→35；见 docs/03 §25.39、docs/05 §2.45） |
-| OPT-45 | CI Docker 构建 job | P1 | **完成**（`docker` job：compose config → docker build → 检查镜像内 `frontend/dist/index.html`；2 条契约测试；本机 Docker Hub 不可达、无 remote，未实际跑 CI；见 docs/03 §25.40、docs/05 §2.46） |
+| OPT-45 | CI Docker 构建 job | P1 | **完成**（`docker` job：compose config → docker build → 检查镜像内 `frontend/dist/index.html`；首次 run 失败暴露 `PYTHON_IMAGE` ARG 位置与 config 测试环境依赖，修复后 run `46128171617` 三 job 全绿；见 docs/03 §25.40、docs/05 §2.46） |
 
 > OPT-36 起为条件/候选任务，见 §12.5；§11 只保留状态。
 >
@@ -421,14 +422,14 @@ OPT-01 心跳续期
 
 | 项 | 当前值 |
 |---|---|
-| 后端测试 | **698 passed**（默认 696 + 2 条 `llm`） |
-| 后端覆盖率 | **94%**（4874 行，300 行未覆盖） |
+| 后端测试 | **699 selected**（CI：697 passed + 2 skipped；另 2 条 `llm`） |
+| 后端覆盖率 | **93.87%**（CI：4874 行，299 行未覆盖） |
 | 前端测试 / 构建 | **69 passed**（含 ESLint 配置 meta test + 评测页拆分）+ lint 0 problems + coverage 门槛；JS 389.58 kB / gzip 123.93 kB（17 files） |
 | 评测（mock） | **20/20（完成类 18/18 + 拒绝类 2/2）**、12/12、P50 **523 ms** / P90 **575 ms** / P95 **603 ms**、`llm_calls=36`（plan_spec 18 / report 18）、fallback report 18（mock 模板回退） |
 | 评测（真实 DeepSeek） | **20/20（完成类 18/18 + 拒绝类 2/2）**、12/12、P50 **7,197** / P90 **12,427** / P95 **13,649 ms**、35 次成功调用（plan_spec 18 / report 17）、fallback 3/18（16.7%；空回答 2 + 数字不合规 1）；P95 在 15s 目标内 |
 | 迁移 | HEAD `0010_perf_indexes`（7 索引 + 冗余索引清理） |
 | 部署 | compose `db/api/worker/reaper`；无远端 CI 运行记录 |
-| 已知债务 | docs/04 数字仍手写、platform 表无 RLS、JWT 无法撤销、快照语义偏名义、真实模型空回答 2/18 + 数字不合规 1/18、成本未配单价、CI docker job 未远端实跑 |
+| 已知债务 | docs/04 数字仍手写、platform 表无 RLS、JWT 无法撤销、快照语义偏名义、真实模型空回答 2/18 + 数字不合规 1/18、成本未配单价、Actions Node 20 deprecation 警告 |
 
 ### 12.2 计划原则
 
@@ -637,8 +638,8 @@ OPT-01 心跳续期
 #### OPT-45 CI Docker 构建 job
 
 > 状态：**已完成**（2026-11-28）；CI 新增 `docker` job：compose config → docker build →
-> 镜像内 `/app/frontend/dist/index.html` 检查；2 条契约测试。本机 Docker Hub 不可达、
-> 仓库无 remote，CI 未实际运行。见 docs/03 §25.40、docs/05 §2.46。
+> 镜像内 `/app/frontend/dist/index.html` 检查；首次远端 run 暴露 ARG/环境问题，修复后
+> run `46128171617` 三 job 全绿。见 docs/03 §25.40、docs/05 §2.46。
 
 - **优先级**：P1 ｜ **估算**：1 h ｜ **依赖**：OPT-30
 - **现状证据**：OPT-30 只有 Dockerfile 契约测试；本机无法 `docker build`。

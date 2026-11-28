@@ -1,5 +1,7 @@
 # Tally
 
+[![CI](https://github.com/SoulSigner/tally/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/SoulSigner/tally/actions/workflows/ci.yml)
+
 收入对账与指标口径治理 Agent。财务确认收入与订单系统成交额对不上时，Tally 用**结构化 QuerySpec + 确定性 SQL 编译 + AST 策略门 + 只读角色/RLS + 独立 Verifier**，把差异拆成 5 类可复算的 bucket，并给出每个数字都能追溯到 SQL、快照和结果哈希的报告。
 
 > 核心不是“8 个自主 Agent”，而是 **2 个 LLM 决策节点 + 6 个确定性组件 + 独立验证 + 数据库层治理**。
@@ -16,7 +18,7 @@
 | P5（第 5 周）评测与加固 | 完成（20/20 标准题，12/12 拦截，P95 见下方实测） |
 | P6（第 6 周）作品集与缓冲 | 完成（审计/截图/录屏/评测面板；真实 Key 与远端 CI 待外部验证） |
 
-后端测试 **698 passed**（含 2 条真实 DeepSeek 用例；默认 pytest 以 marker 排除 llm → 696），覆盖率 **94%**（`pytest --cov=app`）；前端 69 tests + lint + build 通过。
+后端测试 **699 selected**（CI：697 passed + 2 skipped，因未构建 `frontend/dist`；另 2 条真实 DeepSeek `llm` 用例），覆盖率 **93.87%**（CI）；前端 69 tests + lint + build 通过。
 
 
 

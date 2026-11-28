@@ -4116,14 +4116,24 @@ python -c "yaml.safe_load(...)" → jobs = backend, frontend, docker
 docker compose config --quiet → exit 0
 ```
 
-**未完成验证（如实记录）**：
+**首次远端 CI 结果（2026-11-28）**：
 
-- 本机 `docker pull node:20-slim` 仍然超时（Docker Hub 不可达），`docker build` 未在本机执行；
-- 仓库没有配置 git remote（`git remote -v` 为空），GitHub Actions 的 docker job 尚未实际运行；
-- 本次尝试全量 pytest 时宿主机 Docker 磁盘 I/O 被其他容器占满（seed 136s、约 1 分钟/测试），
-  全量回归未跑完；改动仅为 CI YAML + 2 条 unit 契约，不影响运行时路径。
+- run `46112484118` 失败，暴露两个真实问题：
+  1. `Dockerfile` 把 `ARG PYTHON_IMAGE` 放在 frontend `FROM` 之后，导致运行阶段
+     `FROM ${PYTHON_IMAGE}` 解析为空，docker job 5s 失败；
+  2. `test_config.py` 的两个默认密钥用例继承了 CI 的 `JWT_SECRET=ci-only-...`，
+     非本地默认密钥断言失败（`2 failed, 694 passed, 2 skipped`）。
+- 修复提交 `cbf5a7d`：把 `ARG PYTHON_IMAGE` 移到第一个 `FROM` 之前；两个 config 测试显式传入
+  `jwt_secret=DEFAULT_DEV_JWT_SECRET`；新增“PYTHON_IMAGE 必须在首个 FROM 前”的契约测试。
+- run [`46128171617`](https://github.com/SoulSigner/tally/actions/runs/46128171617) **全部通过**：
+  - `frontend` 26s：npm ci → lint → coverage → build；
+  - `backend` 2m47s：697 passed、2 skipped（CI 未构建 frontend/dist）、2 deselected；
+    coverage 93.87%（4874 行 / 299 未覆盖）；
+  - `docker` 39s：compose config → `docker build` → 镜像内
+    `/app/frontend/dist/index.html` 存在。
 
 **风险**：
 
-- 首次远端 CI 运行才真正验证 `node:20-slim` 拉取与 `npm ci/build` 的网络/缓存行为；
-- `docker run ... test -f` 只检查文件存在，不验证页面可加载；浏览器验证仍靠本地截图脚本。
+- `docker run ... test -f` 只检查文件存在，不验证页面可加载；浏览器验证仍靠本地截图脚本；
+- GitHub Actions 对 `actions/checkout@v4` / `setup-python@v5` 有 Node 20 deprecation 警告，
+  当前不影响运行，后续可升级到 v5/v6。
