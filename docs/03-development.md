@@ -4651,6 +4651,8 @@ prompt=45,860，completion=26,171（35 次成功调用，18 次完成 run）
   副标题“输入账号和密码继续”、邮箱/密码、蓝色“登录”按钮、底部“创建账号”链接；
 - 注册页同布局但可明显区分：标题“注册页面”、副标题“创建账号后自动登录，默认加入
   acme-retail”、占位符“设置邮箱/设置密码”、蓝色“创建账号”按钮、底部“返回登录”链接；
+- 登录页支持选择登录角色：分析师（默认）/ 管理员；选择结果随登录请求发送，
+  后端校验账号角色，不匹配返回统一 401；
 - 两页差异只在文案、按钮和占位符，布局与配色保持一致；
 - 删除原登录页的品牌介绍、演示账号列表、右侧“为什么不是让大模型直接写 SQL”板块；
 - 注册接口 `POST /api/v1/auth/register`：默认写入 `acme-retail`、角色 `analyst`；
@@ -4662,11 +4664,11 @@ prompt=45,860，completion=26,171（35 次成功调用，18 次完成 run）
 
 | 位置 | 变更 |
 |---|---|
-| `api/schemas.py` | `RegisterRequest` |
-| `api/routes/auth.py` | `POST /auth/register`，201 + `LoginResponse` |
-| `services/auth.py` | `register()`：Argon2、固定租户/角色、审计 `auth.register`（不含 email） |
+| `api/schemas.py` | `RegisterRequest`；`LoginRequest.role` 可选 |
+| `api/routes/auth.py` | `POST /auth/register`，201 + `LoginResponse`；登录透传 role |
+| `services/auth.py` | `register()`；`login(role=...)` 校验角色，失败审计 `role_mismatch` |
 | `core/errors.py` | `EmailAlreadyRegistered` 409 |
-| `frontend/src/pages/LoginPage.tsx` | 极简登录表单 + 注册链接 |
+| `frontend/src/pages/LoginPage.tsx` | 极简登录表单 + 登录角色选择 + 注册链接 |
 | `frontend/src/pages/RegisterPage.tsx` | 注册表单 + 登录链接 |
 | `frontend/src/components/AuthShell.tsx` | 共用白色卡片与浅色背景 |
 | `frontend/src/auth/AuthProvider.tsx` / `api/client.ts` | `register()` 自动登录 |
@@ -4689,8 +4691,9 @@ pytest backend/tests/integration/test_auth_register.py -q → 4 passed
 
 前端：
 npx vitest run src/pages/RegisterPage.test.tsx → 3 passed
-npx vitest run → 20 files / 72 tests passed
-npm run test:coverage → 74.29 / 75.60 / 78.12，门槛通过
+npx vitest run src/pages/LoginPage.test.tsx → 9 passed（含角色选择请求）
+npx vitest run → 20 files / 73 tests passed
+npm run test:coverage → 74.47 / 75.66 / 78.35，门槛通过
 npm run lint → 0 problems
 远端 CI run 46170815106 → 737 passed + 2 skipped、93.75%；frontend 39s、docker 44s
 ```

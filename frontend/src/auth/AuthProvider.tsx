@@ -17,7 +17,7 @@ interface AuthContextValue {
   token: string | null;
   user: UserPayload | null;
   notice: string | null;
-  login: (email: string, password: string) => Promise<void>;
+  login: (email: string, password: string, role?: "analyst" | "admin") => Promise<void>;
   register: (email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
   clearNotice: () => void;
@@ -47,14 +47,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => setUnauthorizedHandler(null);
   }, []);
 
-  const login = useCallback(async (email: string, password: string) => {
-    const result = await api.login(email, password);
-    // Must be synchronous: children fetch in their own effects before ours run.
-    setAuthToken(result.access_token);
-    setToken(result.access_token);
-    setUser(result.user);
-    setNotice(null);
-  }, []);
+  const login = useCallback(
+    async (email: string, password: string, role?: "analyst" | "admin") => {
+      const result = await api.login(email, password, role);
+      // Must be synchronous: children fetch in their own effects before ours run.
+      setAuthToken(result.access_token);
+      setToken(result.access_token);
+      setUser(result.user);
+      setNotice(null);
+    },
+    [],
+  );
 
   const register = useCallback(async (email: string, password: string) => {
     const result = await api.register(email, password);

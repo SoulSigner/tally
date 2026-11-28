@@ -72,6 +72,30 @@ def test_login_returns_token_and_tenant(client: TestClient) -> None:
     assert payload["tenant"]["id"] == "acme-retail"
 
 
+def test_login_rejects_a_role_that_does_not_match_the_account(client: TestClient) -> None:
+    wrong = client.post(
+        "/api/v1/auth/login",
+        json={
+            "email": "analyst@acme.test",
+            "password": DEMO_PASSWORD,
+            "role": "admin",
+        },
+    )
+    assert wrong.status_code == 401
+    assert wrong.json()["error"]["code"] == "AUTH_REQUIRED"
+
+    right = client.post(
+        "/api/v1/auth/login",
+        json={
+            "email": "analyst@acme.test",
+            "password": DEMO_PASSWORD,
+            "role": "analyst",
+        },
+    )
+    assert right.status_code == 200
+    assert right.json()["user"]["role"] == "analyst"
+
+
 def test_wrong_password_is_rejected_without_enumeration(client: TestClient) -> None:
     response = client.post(
         "/api/v1/auth/login",

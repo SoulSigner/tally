@@ -1,9 +1,11 @@
-import { ArrowRight, Lock, User } from "lucide-react";
+import { ArrowRight, Lock, ShieldCheck, User } from "lucide-react";
 import { useState } from "react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 
 import { useAuth } from "../auth/AuthProvider";
 import AuthShell from "../components/AuthShell";
+
+type LoginRole = "analyst" | "admin";
 
 interface FormErrors {
   email?: string;
@@ -49,6 +51,7 @@ export default function LoginPage() {
   const nextPath = safeNextPath(searchParams.get("next"));
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [role, setRole] = useState<LoginRole>("analyst");
   const [errors, setErrors] = useState<FormErrors>({});
   const [submitting, setSubmitting] = useState(false);
 
@@ -65,7 +68,7 @@ export default function LoginPage() {
     }
     setSubmitting(true);
     try {
-      await login(email.trim(), password);
+      await login(email.trim(), password, role);
       navigate(nextPath, { replace: true });
     } catch (error) {
       setErrors({ form: error instanceof Error ? error.message : "登录失败，请稍后重试" });
@@ -82,6 +85,18 @@ export default function LoginPage() {
         </p>
       )}
       <form className="auth-form" onSubmit={handleSubmit} noValidate>
+        <label className="auth-field auth-role">
+          <ShieldCheck size={18} aria-hidden="true" />
+          <span className="auth-role-label">登录角色</span>
+          <select
+            aria-label="登录角色"
+            value={role}
+            onChange={(event) => setRole(event.target.value as LoginRole)}
+          >
+            <option value="analyst">分析师</option>
+            <option value="admin">管理员</option>
+          </select>
+        </label>
         <label className="auth-field">
           <User size={18} aria-hidden="true" />
           <input

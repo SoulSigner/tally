@@ -85,13 +85,16 @@ class AuthService:
         self._session_factory = session_factory or get_admin_session_factory()
         self._settings = settings or get_settings()
 
-    def login(self, email: str, password: str) -> LoginResult:
+    def login(self, email: str, password: str, role: str | None = None) -> LoginResult:
         normalized = email.strip().lower()
         with self._session_factory() as session:
             row = session.execute(_LOGIN_SQL, {"email": normalized}).mappings().one_or_none()
             digest = row["password_hash"] if row is not None else _DUMMY_HASH
             password_ok = verify_password(password, digest)
-            if row is None or not row["active"] or not password_ok:
+            role_mismatch = (
+                row is not None and role is not None and str(row["role"]) != role
+            )
+            if row is None or not row["active"] or not password_ok or role_mismatch:
                 record_audit(
                     session,
                     tenant_id=str(row["tenant_id"]) if row is not None else "unknown",
@@ -105,12 +108,14 @@ class AuthService:
                             if row is None
                             else "inactive"
                             if not row["active"]
+                            else "role_mismatch"
+                            if role_mismatch
                             else "bad_credentials"
                         )
                     },
                 )
                 session.commit()
-                raise AuthError("邮箱或密码不正确")
+                raise AuthError("邮箱、密码或角色不正确")
             user = AuthUser(
                 id=str(row["id"]),
                 tenant_id=str(row["tenant_id"]),

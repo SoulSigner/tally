@@ -1203,8 +1203,8 @@ pytest backend/tests/integration/test_auth_register.py -q
   → RED 4 failed（/auth/register 404）
   → GREEN 4 passed
 npx vitest run src/pages/RegisterPage.test.tsx → 3 passed
-npx vitest run → 20 files / 72 tests passed
-npm run test:coverage → 74.29 / 75.60 / 78.12，门槛通过
+npx vitest run → 20 files / 73 tests passed
+npm run test:coverage → 74.47 / 75.66 / 78.35，门槛通过
 npm run lint → 0 problems
 ```
 
@@ -1213,9 +1213,10 @@ npm run lint → 0 problems
 - 注册返回 201 + token，`tenant=acme-retail`、`role=analyst`；
 - 重复邮箱 409 `EMAIL_ALREADY_REGISTERED`；短密码 422；
 - 审计 `auth.register` 的 `actor_id` 对应用户，detail 不含 email；
-- 登录页：标题/副标题、邮箱/密码、“登录”按钮、“创建账号”链接；
+- 登录页：标题/副标题、登录角色选择、邮箱/密码、“登录”按钮、“创建账号”链接；
 - 注册页：标题/副标题、设置邮箱/密码、“创建账号”按钮、“返回登录”链接；
 - 两页布局、配色与卡片一致，仅文案/按钮/占位符不同，跳转可识别；
+- 登录角色与账号不匹配时返回统一 401，审计 reason=role_mismatch；
 - 根目录 `DEMO_ACCOUNTS.md` 列出账号/密码/租户/角色。
 
 > 自助注册是演示功能：固定租户、无邮箱验证/验证码/注册限流；生产需邀请或管理员创建。

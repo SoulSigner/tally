@@ -81,6 +81,31 @@ describe("LoginPage", () => {
     expect(screen.getByLabelText("密码")).toHaveAttribute("type", "password");
   });
 
+  it("sends the selected login role", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(LOGIN_PAYLOAD));
+    vi.stubGlobal("fetch", fetchMock);
+    renderLogin();
+
+    fireEvent.change(screen.getByLabelText("登录角色"), {
+      target: { value: "admin" },
+    });
+    fireEvent.change(screen.getByLabelText("邮箱"), {
+      target: { value: "analyst@acme.test" },
+    });
+    fireEvent.change(screen.getByLabelText("密码"), {
+      target: { value: "tally-demo-2026" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "登录" }));
+
+    await waitFor(() =>
+      expect(screen.getByTestId("location")).toHaveTextContent("/analysis"),
+    );
+    const body = JSON.parse(
+      String((fetchMock.mock.calls[0][1] as RequestInit).body),
+    ) as { role: string };
+    expect(body.role).toBe("admin");
+  });
+
   it("navigates to the analysis page after a successful login", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse(LOGIN_PAYLOAD)));
     renderLogin();

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -15,10 +15,16 @@ class LoginRequest(BaseModel):
 
     email: str = Field(min_length=3, max_length=254)
     password: str = Field(min_length=8, max_length=128)
+    role: Literal["analyst", "admin"] | None = None
 
 
-class RegisterRequest(LoginRequest):
-    """Self-registration uses the same credentials as login."""
+class RegisterRequest(BaseModel):
+    """Self-registration uses the same credentials as login, without a role."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    email: str = Field(min_length=3, max_length=254)
+    password: str = Field(min_length=8, max_length=128)
 
 
 class UserPayload(BaseModel):

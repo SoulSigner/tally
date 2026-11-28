@@ -109,12 +109,16 @@ export interface CreateRunBody {
 }
 
 export const api = {
-  login(email: string, password: string): Promise<LoginResponse> {
+  login(
+    email: string,
+    password: string,
+    role?: "analyst" | "admin",
+  ): Promise<LoginResponse> {
     return request<LoginResponse>(
       "/auth/login",
       {
         method: "POST",
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email, password, role }),
       },
       { notifyUnauthorized: false },
     );

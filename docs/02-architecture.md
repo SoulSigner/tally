@@ -520,7 +520,8 @@ snapshot_id = sha256(data_version | as_of | rule_version | tenant_id)
 
 ### 7.2 认证
 
-- `POST /auth/login`：email + password → `access_token` + `expires_in` + `user` + `tenant`；
+- `POST /auth/login`：email + password + 可选 `role`（analyst/admin）→
+  `access_token` + `expires_in` + `user` + `tenant`；角色与账号不匹配时返回统一 401；
 - `POST /auth/register`：公开自助注册；默认写入 `acme-retail`、角色 `analyst`，返回同登录 shape；
 - JWT claims：`sub`、`tenant_id`、`role`、`scope`、`exp`、`iat`、`jti`、`ver`；
 - 密码哈希：Argon2id（或 bcrypt）；

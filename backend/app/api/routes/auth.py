@@ -57,7 +57,7 @@ def login(
         )
         raise RateLimited(retry_after_seconds=decision.retry_after_seconds)
     try:
-        result = service.login(payload.email, payload.password)
+        result = service.login(payload.email, payload.password, role=payload.role)
     except AuthError:
         limiter.hit(key)
         raise
