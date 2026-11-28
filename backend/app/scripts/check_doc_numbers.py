@@ -19,6 +19,8 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[3]
 README = ROOT / "README.md"
 REPORT_JSON = ROOT / "eval" / "report.json"
+PORTFOLIO = ROOT / "docs" / "04-portfolio.md"
+REPORT_JSON_REAL = ROOT / "eval" / "report-real.json"
 
 
 def _row_value(text: str, label: str) -> str | None:
@@ -166,10 +168,71 @@ def _int_or_none(value: Any) -> int | None:
         return None
 
 
+def _check_ms(
+    failures: list[str],
+    text: str,
+    label: str,
+    expected: int | None,
+    source: str,
+) -> None:
+    value = _row_value(text, label)
+    if value is None:
+        failures.append(f"docs/04 is missing the {label} row")
+        return
+    match = re.search(r"([\d,]+)\s*ms", value)
+    found = int(match.group(1).replace(",", "")) if match else None
+    if expected is None:
+        failures.append(f"{source} is missing the latency for {label}")
+    elif found != expected:
+        failures.append(f"docs/04 {label}: {value} != {source} {expected} ms")
+
+
+def check_portfolio(
+    text: str,
+    report: Mapping[str, Any],
+    real_report: Mapping[str, Any],
+) -> list[str]:
+    """Check the machine-readable real-model rows in docs/04."""
+    failures: list[str] = []
+    real_metrics = real_report.get("metrics")
+    if not isinstance(real_metrics, Mapping):
+        return ["eval/report-real.json has no metrics object"]
+    for label, key in (
+        ("真实 P50", "p50_latency_ms"),
+        ("真实 P90", "p90_latency_ms"),
+        ("真实 P95", "p95_latency_ms"),
+    ):
+        _check_ms(
+            failures,
+            text,
+            label,
+            _int_or_none(real_metrics.get(key)),
+            "eval/report-real.json",
+        )
+
+    value = _row_value(text, "真实 fallback")
+    found = _pair(value)
+    expected = (
+        _int_or_none(real_metrics.get("fallback_runs")),
+        _int_or_none(real_metrics.get("positive_total")),
+    )
+    if value is None:
+        failures.append("docs/04 is missing the 真实 fallback row")
+    elif None in expected:
+        failures.append("eval/report-real.json is missing fallback_runs/positive_total")
+    elif found != expected:
+        failures.append(
+            f"docs/04 真实 fallback: {value} != report {expected[0]}/{expected[1]}"
+        )
+    return failures
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Check README numbers against eval/report.json")
     parser.add_argument("--readme", type=Path, default=README)
     parser.add_argument("--report", type=Path, default=REPORT_JSON)
+    parser.add_argument("--portfolio", type=Path, default=PORTFOLIO)
+    parser.add_argument("--real-report", type=Path, default=REPORT_JSON_REAL)
     args = parser.parse_args(list(argv) if argv is not None else None)
 
     if not args.readme.is_file():
@@ -178,14 +241,23 @@ def main(argv: Sequence[str] | None = None) -> int:
     if not args.report.is_file():
         print(f"doc numbers: FAIL (1)\n- report not found: {args.report}")
         return 1
+    if not args.portfolio.is_file():
+        print(f"doc numbers: FAIL (1)\n- portfolio not found: {args.portfolio}")
+        return 1
+    if not args.real_report.is_file():
+        print(f"doc numbers: FAIL (1)\n- real report not found: {args.real_report}")
+        return 1
     readme_text = args.readme.read_text(encoding="utf-8")
+    portfolio_text = args.portfolio.read_text(encoding="utf-8")
     try:
         report = json.loads(args.report.read_text(encoding="utf-8"))
+        real_report = json.loads(args.real_report.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         print(f"doc numbers: FAIL (1)\n- report is unreadable: {type(exc).__name__}")
         return 1
 
     failures = check_doc(readme_text, report)
+    failures.extend(check_portfolio(portfolio_text, report, real_report))
     hint = _test_count_hint(readme_text)
     if failures:
         print(f"doc numbers: FAIL ({len(failures)})")

@@ -1,4 +1,4 @@
-﻿name: CI
+name: CI
 
 on:
   push:
@@ -50,7 +50,7 @@ jobs:
       - name: Type check (core modules)
         run: mypy
       - name: Test with coverage (unit + integration + security, no real LLM)
-        run: pytest -m "not llm" -q --cov=app --cov-report=term-missing --cov-fail-under=92
+        run: pytest -m "not llm" -q --cov=app --cov-report=term-missing --cov-fail-under=93
       - name: Verify the audit hash chain
         run: python -m app.scripts.verify_audit_chain
       - name: Check README numbers against the committed eval baseline

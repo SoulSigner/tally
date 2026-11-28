@@ -379,6 +379,7 @@ OPT-01 心跳续期
 | 2026-11-28 | v1.24 | 首次远端 CI（run 46112484118）失败：`PYTHON_IMAGE` ARG 在 FROM 后、config 测试继承 CI `JWT_SECRET`；修复 cbf5a7d 后 run 46128171617 全绿（frontend 26s / backend 697 passed + 2 skipped, 93.87% / docker 39s） |
 | 2026-11-28 | v1.25 | OPT-46 完成（Actions 升到 checkout/setup-node/setup-python v7，Node 24；run 46129076637 三 job 全绿、annotations 为空） |
 | 2026-11-28 | v1.26 | 本机 Docker Hub 不可达已解决：`daemon.json` 增加 `docker.m.daocloud.io` / `docker.1ms.run` mirrors；`docker pull node:20-slim` 与本地 `docker build` 成功，镜像内 dist 检查通过 |
+| 2026-11-28 | v1.27 | OPT-48 完成（后端 coverage 门槛 92→93；前端 65/70→74/74/75/74；`check_doc_numbers` 校验 docs/04 真实 P50/P90/P95/fallback） |
 
 ---
 
@@ -398,7 +399,7 @@ OPT-01 心跳续期
 | OPT-27 | 安全默认值：JWT 启动校验、`/audit` 强制租户、登录失败审计 | P1 | **完成**（非本地环境拒绝默认/短 JWT 密钥；跨租户审计 403；登录失败/限流 DENY 审计不含密码/邮箱；见 docs/03 §25.28、docs/05 §2.34） |
 | OPT-28 | 索引 0010（heartbeat/parent_run_id/updated_at/tenant+created+id）+ purge 分批 | P2 | **完成**（7 个索引含 3 个 partial；purge 每批 500 一个事务，`--batch-size`；见 docs/03 §25.29、docs/05 §2.35） |
 | OPT-29 | 评测口径（按 kind、fallback 率、P50/P90）+ CI 指标门槛 + 文档数字单一来源 | P2 | **完成**（完成类 18/18 与拒绝类 2/2 拆分；by_kind、P50/P90、fallback；`check_eval_thresholds` + `check_doc_numbers` 进 CI；两个偶发测试改确定性等待/隔离；见 docs/03 §25.30、docs/05 §2.36） |
-| OPT-30 | Docker 前端多阶段构建 + ESLint/覆盖率门槛 | P2 | **完成**（node stage 内 `npm ci && npm run build`，运行镜像只拷 dist；ESLint flat config + `npm run lint` 0 problems；coverage 门槛 lines/statements 65、functions/branches 70；CI 加 lint/coverage；docker build 已由 OPT-45 的 CI job 验证；见 docs/03 §25.32、docs/05 §2.38） |
+| OPT-30 | Docker 前端多阶段构建 + ESLint/覆盖率门槛 | P2 | **完成**（node stage 内 `npm ci && npm run build`，运行镜像只拷 dist；ESLint flat config + `npm run lint` 0 problems；coverage 门槛已收紧到 lines/statements 74、functions 75、branches 74（OPT-48）；CI 加 lint/coverage；docker build 已由 OPT-45 的 CI job 验证；见 docs/03 §25.32、docs/05 §2.38） |
 | OPT-31 | 真实 DeepSeek 全量复测（外部 Key） | P0（外部） | **完成**（2026-11-27：20/20（18 完成 + 2 拒绝）、12/12、P50 5,814 / P90 7,671 / P95 15,786 ms；19 次成功调用；fallback 11/18；见 docs/03 §25.31、docs/05 §2.37） |
 | OPT-33 | 可观测性：ops 指标端点 | P1 | **完成**（admin/`platform:ops` 的 `GET /api/v1/ops/metrics`：队列、runs_by_status、阶段 P50/P95、LLM token/fallback、worker/reaper、审计链；按租户 + 10s TTL；见 docs/03 §25.34、docs/05 §2.40） |
 | OPT-34 | 安全收口：响应头、请求体上限、DB 端口 | P1 | **完成**（CSP 强制 + nosniff/frame DENY/no-referrer；1 MB 请求体上限含 chunked 绕过防护；compose db 改 `127.0.0.1:5432`；Chrome headless 在 CSP 下渲染出登录页；见 docs/03 §25.33、docs/05 §2.39） |
@@ -410,10 +411,11 @@ OPT-01 心跳续期
 | OPT-45 | CI Docker 构建 job | P1 | **完成**（`docker` job：compose config → docker build → 检查镜像内 `frontend/dist/index.html`；首次 run 失败暴露 `PYTHON_IMAGE` ARG 位置与 config 测试环境依赖，修复后 run `46128171617` 三 job 全绿；见 docs/03 §25.40、docs/05 §2.46） |
 | OPT-46 | GitHub Actions 升级到 Node 24 | P2 | **完成**（checkout/setup-node/setup-python 升到 v7，契约测试拒绝 v4/v5；run `46129076637` 三 job 全绿、annotations 为空；见 docs/03 §25.41、docs/05 §2.47） |
 | OPT-47 | 本地 Docker Hub registry mirror | P1 | **完成**（`daemon.json` 加 `docker.m.daocloud.io` / `docker.1ms.run`；`docker pull node:20-slim` 与本地多阶段 `docker build` 成功，镜像内 dist 检查通过；见 docs/03 §25.42、docs/05 §2.48） |
+| OPT-48 | 质量门槛收紧 + docs/04 数字校验 | P1 | **完成**（后端 coverage 92→93；前端 65/70→74/74/75/74；`check_doc_numbers` 校验 docs/04 真实 P50/P90/P95/fallback；见 docs/03 §25.43、docs/05 §2.49） |
 
 > OPT-36 起为条件/候选任务，见 §12.5；§11 只保留状态。
 >
-> **§12 状态：Wave A/B + OPT-42/43/44/45/46/47 完成；OPT-36 起未启动。**
+> **§12 状态：Wave A/B + OPT-42…OPT-48 完成；OPT-36 起未启动。**
 
 ---
 
@@ -433,7 +435,7 @@ OPT-01 心跳续期
 | 评测（真实 DeepSeek） | **20/20（完成类 18/18 + 拒绝类 2/2）**、12/12、P50 **7,197** / P90 **12,427** / P95 **13,649 ms**、35 次成功调用（plan_spec 18 / report 17）、fallback 3/18（16.7%；空回答 2 + 数字不合规 1）；P95 在 15s 目标内 |
 | 迁移 | HEAD `0010_perf_indexes`（7 索引 + 冗余索引清理） |
 | 部署 | compose `db/api/worker/reaper`；CI 三 job 全绿；本机 Docker Hub 已配置 registry mirror |
-| 已知债务 | docs/04 数字仍手写、platform 表无 RLS、JWT 无法撤销、快照语义偏名义、真实模型空回答 2/18 + 数字不合规 1/18、成本未配单价 |
+| 已知债务 | docs/04 的 token/测试数仍手写、platform 表无 RLS、JWT 无法撤销、快照语义偏名义、真实模型空回答 2/18 + 数字不合规 1/18、成本未配单价 |
 
 ### 12.2 计划原则
 
@@ -672,6 +674,17 @@ OPT-01 心跳续期
 - **现状证据**：`registry-1.docker.io:443`/`auth.docker.io` 不可达，`docker pull` 超时。
 - **结果**：mirror 可达；本地 build 成功（默认 `python:3.13-slim`，416MB；3.12 缓存 418MB）。
 - **风险**：第三方代理，生产固定 digest 或自有 registry；Docker Desktop 重启会中断容器。
+
+#### OPT-48 质量门槛收紧 + docs/04 数字校验
+
+> 状态：**已完成**（2026-11-28）；后端 coverage 门槛 92→93；前端
+> lines/statements 74、functions 75、branches 74；`check_doc_numbers` 校验 docs/04
+> 真实 P50/P90/P95/fallback。见 docs/03 §25.43、docs/05 §2.49。
+
+- **优先级**：P1 ｜ **估算**：1 h ｜ **依赖**：OPT-43/44 的覆盖率与真实数字
+- **现状证据**：实测 coverage 93.87%、前端 74.95/75.00/77.01，门槛仍为 92、65/70。
+- **结果**：门槛接近实测；docs/04 真实数字过期会让 CI 失败。
+- **风险**：阈值余量约 1 个百分点；真实报告更新后必须同步 docs/04。
 
 ### 12.5 条件任务 / 候选（需决策或外部条件）
 

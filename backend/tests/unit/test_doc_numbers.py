@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from app.scripts.check_doc_numbers import check_doc, main
+from app.scripts.check_doc_numbers import check_doc, check_portfolio, main
 
 README_FIXTURE = """
 # Tally
@@ -23,6 +23,31 @@ README_FIXTURE = """
 | LLM 调用次数 | 36（plan_spec 18 / report 18） |
 | fallback 率 | 0%（0/18） |
 """
+
+PORTFOLIO_FIXTURE = """
+| 指标 | 实测 |
+|---|---:|
+| 真实 P50 | 7,197 ms |
+| 真实 P90 | 12,427 ms |
+| 真实 P95 | 13,649 ms |
+| 真实 fallback | 3/18（16.7%） |
+"""
+
+
+def _real_report(**overrides: Any) -> dict[str, Any]:
+    report: dict[str, Any] = {
+        "provider": "deepseek",
+        "metrics": {
+            "p50_latency_ms": 7197,
+            "p90_latency_ms": 12427,
+            "p95_latency_ms": 13649,
+            "fallback_runs": 3,
+            "positive_total": 18,
+        },
+    }
+    for key, value in overrides.items():
+        report[key] = value
+    return report
 
 
 def _report(**overrides: Any) -> dict[str, Any]:
@@ -48,6 +73,26 @@ def _report(**overrides: Any) -> dict[str, Any]:
 
 def test_the_readme_matches_the_committed_baseline() -> None:
     assert check_doc(README_FIXTURE, _report()) == []
+
+
+def test_the_portfolio_real_numbers_match_the_real_report() -> None:
+    assert check_portfolio(PORTFOLIO_FIXTURE, _report(), _real_report()) == []
+
+
+def test_a_stale_portfolio_p95_is_reported() -> None:
+    text = PORTFOLIO_FIXTURE.replace("| 真实 P95 | 13,649 ms |", "| 真实 P95 | 13,842 ms |")
+
+    assert any("真实 P95" in item and "13,842" in item for item in check_portfolio(
+        text, _report(), _real_report()
+    ))
+
+
+def test_a_stale_portfolio_fallback_is_reported() -> None:
+    text = PORTFOLIO_FIXTURE.replace("| 真实 fallback | 3/18（16.7%） |", "| 真实 fallback | 4/18（22.2%） |")
+
+    assert any("真实 fallback" in item for item in check_portfolio(
+        text, _report(), _real_report()
+    ))
 
 
 def test_a_stale_standard_count_is_reported() -> None:

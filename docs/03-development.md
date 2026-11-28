@@ -1732,7 +1732,7 @@ GitHub Actions（`.github/workflows/ci.yml`）：
 2. 安装 Python/Node；
 3. 运行迁移 + seed + golden；
 4. `ruff check backend`；
-5. `pytest -m "not llm" --cov=app --cov-fail-under=92`（覆盖率门槛，当前实测 94%）；
+5. `pytest -m "not llm" --cov=app --cov-fail-under=93`（覆盖率门槛，当前 CI 93.87%）；
 6. `python -m app.scripts.verify_audit_chain`（审计链自检）；
 7. `python -m app.scripts.check_doc_numbers`（README 数字对比已提交基线）；
 8. `python -m app.scripts.check_doc_links`（本地 Markdown 链接/图片 404）；
@@ -4221,3 +4221,54 @@ docker run --rm tally-api:test python -c "import app.main" → app import ok
 - Docker Desktop 重启会短暂中断所有本地容器；
 - 配置在用户目录，不在仓库内；README 已记录可复现命令；
 - 本机与 CI 均已用默认 `python:3.13-slim` 构建通过。
+
+### 25.43 OPT-48 质量门槛收紧 + docs/04 数字校验（完成，2026-11-28）
+
+**行为**：后端 CI 覆盖率门槛 92% → **93%**；前端 coverage 门槛从 65/65/70/70
+收紧到 lines 74 / statements 74 / functions 75 / branches 74；
+`check_doc_numbers` 新增 docs/04 的真实模型 P50/P90/P95/fallback 校验。
+
+**问题证据**：
+
+- 后端 CI 实测 **93.87%**，门槛仍是 92%；
+- 前端实测 74.95 / 75.00 / 77.01，门槛只有 65/65/70/70；
+- docs/04 的真实模型数字仍手写，之前的 `check_doc_numbers` 只校验 README。
+
+**实现**：
+
+| 位置 | 变更 |
+|---|---|
+| `.github/workflows/ci.yml` | `--cov-fail-under=92` → **93** |
+| `frontend/vite.config.ts` | lines 65→74、statements 65→74、functions 70→75、branches 70→74 |
+| `scripts/check_doc_numbers.py` | 新增 `check_portfolio()`：读取 docs/04 的「真实 P50/P90/P95/fallback」行，与 `eval/report-real.json` 对比；CLI 增加 `--portfolio` / `--real-report` |
+| `docs/04-portfolio.md` | 补 mock P50/P90 行；新增「真实 DeepSeek 的机器可校验数字」2 列表 |
+| 测试 | `test_quality_gates.py` 2 条；`test_doc_numbers.py` 新增 4 条 portfolio 用例 |
+
+**TDD 证据**：
+
+```text
+RED：
+pytest backend/tests/unit/test_quality_gates.py -q → 2 failed
+  assert 92 >= 93 / assert 65 >= 74
+
+GREEN：
+pytest backend/tests/unit/test_quality_gates.py -q → 2 passed
+pytest backend/tests/unit/test_doc_numbers.py \
+  backend/tests/unit/test_quality_gates.py -q → 12 passed
+python -m app.scripts.check_doc_numbers → PASS
+npm run test:coverage → 69 passed；74.95 / 75.00 / 77.01，门槛通过
+pytest backend/tests/unit -q → 401 passed
+ruff check backend → All checks passed
+```
+
+**说明**：
+
+- 阈值保留约 1 个百分点余量，避免格式化/环境抖动误伤；
+- docs/04 只校验真实模型 P50/P90/P95/fallback；mock 数字仍由 README 校验；
+- 测试数仍是手写提示，不强制。
+
+**已知限制**：
+
+- 真实报告重跑后需要同步 docs/04，否则 `check_doc_numbers` 失败（这是设计目的）；
+- 后端阈值 93% 离实测 93.87% 较近，若新增低覆盖代码可能先触发门槛；
+- docs/04 的其他数字（token/测试数）仍为手写。

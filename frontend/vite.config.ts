@@ -20,14 +20,14 @@ export default defineConfig({
     coverage: {
       provider: "v8",
       reporter: ["text", "json-summary"],
-      // Set from the 2026-11-27 baseline (lines 66.3%, branches 74.4%,
-      // functions 72.1%): a regression fails, but the threshold is not an
-      // aspirational number that forces unrelated test churn.
+      // Set from the 2026-11-28 baseline (lines 74.95%, branches 75.0%,
+      // functions 77.0%). Keep a small margin so formatting-only changes do
+      // not fail the build, while real regressions do.
       thresholds: {
-        lines: 65,
-        statements: 65,
-        functions: 70,
-        branches: 70,
+        lines: 74,
+        statements: 74,
+        functions: 75,
+        branches: 74,
       },
     },
   },

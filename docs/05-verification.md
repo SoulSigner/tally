@@ -974,6 +974,32 @@ docker run --rm tally-api:test python -c "import app.main" → app import ok
 > mirror 为第三方代理，适合公开基础镜像；生产构建应固定 digest 或使用自有 registry。
 > Docker Desktop 重启会短暂中断本地容器；本机与 CI 均已用默认 3.13 构建通过。
 
+### 2.49 迭代验证（OPT-48 质量门槛 + docs/04 数字，2026-11-28）
+
+```text
+pytest backend/tests/unit/test_quality_gates.py -q
+  → RED 2 failed（92 < 93；frontend lines 65 < 74）
+  → GREEN 2 passed
+pytest backend/tests/unit/test_doc_numbers.py backend/tests/unit/test_quality_gates.py -q
+  → 12 passed
+python -m app.scripts.check_doc_numbers → PASS
+npm run test:coverage → 69 passed；All files 74.95 / 75.00 / 77.01，门槛通过
+pytest backend/tests/unit -q → 401 passed
+ruff check backend → All checks passed
+```
+
+关键断言：
+
+- 后端 CI 门槛 93%，CI 实测 93.87%；
+- 前端 lines 74、statements 74、functions 75、branches 74，实测
+  74.95 / 74.95 / 77.01 / 75.00；
+- docs/04 的「真实 P50/P90/P95/fallback」与 `eval/report-real.json` 对齐：
+  7,197 / 12,427 / 13,649 ms、3/18；
+- `check_doc_numbers` 现在同时校验 README（mock）与 docs/04（真实）；
+- 缺失行、过期 P95、过期 fallback 都有单测覆盖。
+
+> 阈值保留约 1 个百分点余量；真实报告重跑后必须同步 docs/04。测试数仍是手写提示。
+
 ---
 
 ## 3. Definition of Done 对照

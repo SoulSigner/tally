@@ -166,9 +166,12 @@ $env:LLM_PROVIDER="deepseek"; pytest -m llm -q   # 真实 DeepSeek（本地手�
 
 cd frontend
 npm run lint                   # ESLint flat config（TS + react-hooks + jsx-a11y）
-npm run test:coverage          # 67 tests + 覆盖率门槛（lines/statements 65、functions/branches 70）
+npm run test:coverage          # 69 tests + 覆盖率门槛（lines/statements 74、functions 75、branches 74）
 npm run build
 ```
+
+> CI 门槛：后端 coverage ≥ **93%**；前端 lines/statements ≥ **74%**、functions ≥ **75%**、
+> branches ≥ **74%**。`check_doc_numbers` 同时校验 README 与 docs/04 的真实模型数字。
 
 ## 评测结果（实测）
 
