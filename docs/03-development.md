@@ -4651,8 +4651,8 @@ prompt=45,860，completion=26,171（35 次成功调用，18 次完成 run）
   副标题“输入账号和密码继续”、邮箱/密码、蓝色“登录”按钮、底部“创建账号”链接；
 - 注册页同布局但可明显区分：标题“注册页面”、副标题“创建账号后自动登录，默认加入
   acme-retail”、占位符“设置邮箱/设置密码”、蓝色“创建账号”按钮、底部“返回登录”链接；
-- 登录页支持选择登录角色：分析师（默认）/ 管理员；选择结果随登录请求发送，
-  后端校验账号角色，不匹配返回统一 401；
+- 登录页支持选择登录角色：分析师（默认）/ 管理员，使用两段蓝色/白色分段按钮，
+  选择结果随登录请求发送；后端校验账号角色，不匹配返回统一 401；
 - 两页差异只在文案、按钮和占位符，布局与配色保持一致；
 - 删除原登录页的品牌介绍、演示账号列表、右侧“为什么不是让大模型直接写 SQL”板块；
 - 注册接口 `POST /api/v1/auth/register`：默认写入 `acme-retail`、角色 `analyst`；
@@ -4694,7 +4694,7 @@ pytest backend/tests/integration/test_api.py::test_login_rejects_a_role_that_doe
 npx vitest run src/pages/RegisterPage.test.tsx → 3 passed
 npx vitest run src/pages/LoginPage.test.tsx → 9 passed（含角色选择请求）
 npx vitest run → 20 files / 73 tests passed
-npm run test:coverage → 74.47 / 75.66 / 78.35，门槛通过
+npm run test:coverage → 74.52 / 75.83 / 77.55，门槛通过
 npm run lint → 0 problems
 远端 CI run 46174772041 → 738 passed + 2 skipped、93.75%；frontend 40s、docker 40s
 ```

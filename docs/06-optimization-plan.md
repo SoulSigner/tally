@@ -398,6 +398,7 @@ OPT-01 心跳续期
 | 2026-11-29 | v1.43 | 登录/注册页改用 Tally 原有浅色/蓝色配色，并在副标题、按钮文案、占位符、底部链接上做可识别差异；前端 72 passed |
 | 2026-11-29 | v1.44 | 登录页新增角色选择（分析师/管理员）；后端校验角色匹配，不匹配统一 401 并审计 role_mismatch；前端 73 passed |
 | 2026-11-29 | v1.45 | 角色选择 CI run 46174772041 全绿（backend 738 passed + 2 skipped、93.75%；frontend 40s；docker 40s） |
+| 2026-11-29 | v1.46 | 角色选择从原生 select 改为分析师/管理员分段按钮，选中态蓝色；前端 73 passed |
 
 ---
 
@@ -454,7 +455,7 @@ OPT-01 心跳续期
 |---|---|
 | 后端测试 | **740 selected**（CI：738 passed + 2 skipped；另 2 条 `llm`） |
 | 后端覆盖率 | **93.75%**（CI：4874 行，299 行未覆盖） |
-| 前端测试 / 构建 | **72 passed**（含 ESLint 配置 meta test + 评测页拆分）+ lint 0 problems + coverage 门槛；首屏 entry **63.62 kB / gzip 67.67 kB**（React Router v7），markdown 拆到懒加载 chunk |
+| 前端测试 / 构建 | **73 passed**（含 ESLint 配置 meta test + 评测页拆分）+ lint 0 problems + coverage 门槛；首屏 entry **63.89 kB / gzip 68.03 kB**（React Router v7），markdown 拆到懒加载 chunk |
 | 评测（mock） | **20/20（完成类 18/18 + 拒绝类 2/2）**、12/12、P50 **523 ms** / P90 **575 ms** / P95 **603 ms**、`llm_calls=36`（plan_spec 18 / report 18）、fallback report 18（mock 模板回退） |
 | 评测（真实 DeepSeek） | **20/20（完成类 18/18 + 拒绝类 2/2）**、12/12、P50 **7,197** / P90 **12,427** / P95 **13,649 ms**、35 次成功调用（plan_spec 18 / report 17）、fallback 3/18（16.7%；空回答 2 + 数字不合规 1）；P95 在 15s 目标内 |
 | 迁移 | HEAD `0010_perf_indexes`（7 索引 + 冗余索引清理） |

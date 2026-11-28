@@ -1204,7 +1204,7 @@ pytest backend/tests/integration/test_auth_register.py -q
   → GREEN 4 passed
 npx vitest run src/pages/RegisterPage.test.tsx → 3 passed
 npx vitest run → 20 files / 73 tests passed
-npm run test:coverage → 74.47 / 75.66 / 78.35，门槛通过
+npm run test:coverage → 74.52 / 75.83 / 77.55，门槛通过
 npm run lint → 0 problems
 ```
 
@@ -1213,7 +1213,7 @@ npm run lint → 0 problems
 - 注册返回 201 + token，`tenant=acme-retail`、`role=analyst`；
 - 重复邮箱 409 `EMAIL_ALREADY_REGISTERED`；短密码 422；
 - 审计 `auth.register` 的 `actor_id` 对应用户，detail 不含 email；
-- 登录页：标题/副标题、登录角色选择、邮箱/密码、“登录”按钮、“创建账号”链接；
+- 登录页：标题/副标题、角色分段按钮（分析师默认/管理员）、邮箱/密码、“登录”按钮、“创建账号”链接；
 - 注册页：标题/副标题、设置邮箱/密码、“创建账号”按钮、“返回登录”链接；
 - 两页布局、配色与卡片一致，仅文案/按钮/占位符不同，跳转可识别；
 - 登录角色与账号不匹配时返回统一 401，审计 reason=role_mismatch；
@@ -1232,7 +1232,7 @@ npm run lint → 0 problems
 | 最小实现转 GREEN | CI `pytest` 738 passed + 2 skipped（dist 未构建）；覆盖率 93.75% | ✅ |
 | 回归测试 | 全量 pytest + 前端测试 | ✅ |
 | `ruff check` | All checks passed | ✅ |
-| 前端构建 | `npm run build` 成功（首屏 entry 63.62 kB / gzip 67.67 kB；bundle 预算 70/80） | ✅ |
+| 前端构建 | `npm run build` 成功（首屏 entry 63.89 kB / gzip 68.03 kB；bundle 预算 70/80） | ✅ |
 | 前端 lint / 覆盖率 | `npm run lint` 0 problems；`npm run test:coverage` 69 passed、门槛通过 | ✅ |
 | PostgreSQL 集成测试 | 真实 PG 16：RLS、队列、恢复、API | ✅ |
 | 安全测试 | 12/12 拦截、0 误杀、PII 列拒绝 | ✅ |

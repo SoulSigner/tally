@@ -85,18 +85,26 @@ export default function LoginPage() {
         </p>
       )}
       <form className="auth-form" onSubmit={handleSubmit} noValidate>
-        <label className="auth-field auth-role">
-          <ShieldCheck size={18} aria-hidden="true" />
-          <span className="auth-role-label">登录角色</span>
-          <select
-            aria-label="登录角色"
-            value={role}
-            onChange={(event) => setRole(event.target.value as LoginRole)}
+        <div className="auth-role" role="group" aria-label="登录角色">
+          <button
+            type="button"
+            className={`auth-role__option${role === "analyst" ? " is-active" : ""}`}
+            aria-pressed={role === "analyst"}
+            onClick={() => setRole("analyst")}
           >
-            <option value="analyst">分析师</option>
-            <option value="admin">管理员</option>
-          </select>
-        </label>
+            <User size={15} aria-hidden="true" />
+            分析师
+          </button>
+          <button
+            type="button"
+            className={`auth-role__option${role === "admin" ? " is-active" : ""}`}
+            aria-pressed={role === "admin"}
+            onClick={() => setRole("admin")}
+          >
+            <ShieldCheck size={15} aria-hidden="true" />
+            管理员
+          </button>
+        </div>
         <label className="auth-field">
           <User size={18} aria-hidden="true" />
           <input

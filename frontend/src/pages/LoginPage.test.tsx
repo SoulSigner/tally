@@ -79,6 +79,11 @@ describe("LoginPage", () => {
     renderLogin();
     expect(screen.getByLabelText("邮箱")).toHaveAttribute("type", "email");
     expect(screen.getByLabelText("密码")).toHaveAttribute("type", "password");
+    expect(screen.getByRole("group", { name: "登录角色" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "分析师" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
   });
 
   it("sends the selected login role", async () => {
@@ -86,9 +91,7 @@ describe("LoginPage", () => {
     vi.stubGlobal("fetch", fetchMock);
     renderLogin();
 
-    fireEvent.change(screen.getByLabelText("登录角色"), {
-      target: { value: "admin" },
-    });
+    fireEvent.click(screen.getByRole("button", { name: "管理员" }));
     fireEvent.change(screen.getByLabelText("邮箱"), {
       target: { value: "analyst@acme.test" },
     });
