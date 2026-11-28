@@ -4642,3 +4642,58 @@ prompt=45,860，completion=26,171（35 次成功调用，18 次完成 run）
 - `eval/report-real.json` 的 `cost_cny` 仍是 `null`，因为本轮没有重跑真实 API；
   下次带单价重跑后会回填。
 - 若按缓存命中或空闲档，实际成本更低（约 ¥0.0084–0.0117/次）。
+
+### 25.51 登录/注册页最小化 + 自助注册（完成，2026-11-29）
+
+**行为**：
+
+- 登录页改为参考图的极简双栏底色 + 白色卡片：标题“登录页面”、邮箱/密码、箭头提交、底部“注册”链接；
+- 新增 `/register` 注册页：标题“注册页面”、邮箱/密码、箭头提交、底部“登录”链接；
+- 删除原登录页的品牌介绍、演示账号列表、右侧“为什么不是让大模型直接写 SQL”板块；
+- 注册接口 `POST /api/v1/auth/register`：默认写入 `acme-retail`、角色 `analyst`；
+  成功后直接返回登录 token，前端进入分析工作台；
+- 重复邮箱返回 409 `EMAIL_ALREADY_REGISTERED`；密码沿用 ≥8 位校验；
+- 演示账号统一移到根目录 [DEMO_ACCOUNTS.md](../DEMO_ACCOUNTS.md)。
+
+**实现**：
+
+| 位置 | 变更 |
+|---|---|
+| `api/schemas.py` | `RegisterRequest` |
+| `api/routes/auth.py` | `POST /auth/register`，201 + `LoginResponse` |
+| `services/auth.py` | `register()`：Argon2、固定租户/角色、审计 `auth.register`（不含 email） |
+| `core/errors.py` | `EmailAlreadyRegistered` 409 |
+| `frontend/src/pages/LoginPage.tsx` | 极简登录表单 + 注册链接 |
+| `frontend/src/pages/RegisterPage.tsx` | 注册表单 + 登录链接 |
+| `frontend/src/components/AuthShell.tsx` | 共用白色卡片/分栏背景 |
+| `frontend/src/auth/AuthProvider.tsx` / `api/client.ts` | `register()` 自动登录 |
+| `frontend/src/App.tsx` | `/register` 路由 |
+| `frontend/src/styles/global.css` | `.auth-*` 样式；删除旧 login 板块 |
+| `DEMO_ACCOUNTS.md` | 演示账号、租户、角色 |
+
+**TDD 证据**：
+
+```text
+RED：
+pytest backend/tests/integration/test_auth_register.py -q → 4 failed（路由 404）
+
+GREEN：
+pytest backend/tests/integration/test_auth_register.py -q → 4 passed
+  - 注册后 role=analyst / tenant=acme-retail / token 可用
+  - 重复邮箱 409
+  - 短密码 422
+  - 审计行 actor_id 匹配、detail 不含 email
+
+前端：
+npx vitest run src/pages/RegisterPage.test.tsx → 3 passed
+npx vitest run → 20 files / 72 tests passed
+npm run test:coverage → 74.3 / 75.54 / 78.12，门槛通过
+npm run lint → 0 problems
+```
+
+**已知限制**：
+
+- 自助注册固定到 `acme-retail`，不提供租户选择/邀请码；生产需要邀请或管理员创建；
+- 没有邮箱验证、验证码、注册限流；公开接口只适合本地演示；
+- 注册成功直接登录，未做“去登录页”二次确认；
+- 登录页不再展示演示账号，账号见根目录 MD。

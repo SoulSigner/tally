@@ -5,6 +5,7 @@ import AppShell from "./components/AppShell";
 import ErrorBoundary from "./components/ErrorBoundary";
 import StateView from "./components/StateView";
 import LoginPage from "./pages/LoginPage";
+import RegisterPage from "./pages/RegisterPage";
 
 const AnalysisPage = lazy(() => import("./pages/AnalysisPage"));
 const EvaluationPage = lazy(() => import("./pages/EvaluationPage"));
@@ -20,6 +21,7 @@ export default function App() {
       <Suspense fallback={<PageFallback />}>
         <Routes>
           <Route path="/login" element={<LoginPage />} />
+          <Route path="/register" element={<RegisterPage />} />
           <Route element={<AppShell />}>
             <Route path="/analysis" element={<AnalysisPage />} />
             <Route path="/analysis/:runId" element={<AnalysisPage />} />

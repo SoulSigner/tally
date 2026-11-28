@@ -17,6 +17,10 @@ class LoginRequest(BaseModel):
     password: str = Field(min_length=8, max_length=128)
 
 
+class RegisterRequest(LoginRequest):
+    """Self-registration uses the same credentials as login."""
+
+
 class UserPayload(BaseModel):
     id: str
     email: str

@@ -37,6 +37,12 @@ class AuthError(TallyError):
     public_message = "Authentication required"
 
 
+class EmailAlreadyRegistered(TallyError):
+    code = "EMAIL_ALREADY_REGISTERED"
+    http_status = 409
+    public_message = "该邮箱已注册"
+
+
 class RateLimited(TallyError):
     code = "RATE_LIMITED"
     http_status = 429

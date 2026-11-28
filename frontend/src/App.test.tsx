@@ -94,7 +94,7 @@ describe("deep link restoration", () => {
     );
 
     await waitFor(() =>
-      expect(screen.getByRole("heading", { name: "登录" })).toBeInTheDocument(),
+      expect(screen.getByRole("heading", { name: "登录页面" })).toBeInTheDocument(),
     );
     expect(screen.getByTestId("location")).toHaveTextContent("next=%2Fanalysis%2Frun_7");
 

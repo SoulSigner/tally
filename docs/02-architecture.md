@@ -521,6 +521,7 @@ snapshot_id = sha256(data_version | as_of | rule_version | tenant_id)
 ### 7.2 认证
 
 - `POST /auth/login`：email + password → `access_token` + `expires_in` + `user` + `tenant`；
+- `POST /auth/register`：公开自助注册；默认写入 `acme-retail`、角色 `analyst`，返回同登录 shape；
 - JWT claims：`sub`、`tenant_id`、`role`、`scope`、`exp`、`iat`、`jti`、`ver`；
 - 密码哈希：Argon2id（或 bcrypt）；
 - Token TTL：30 分钟；
@@ -535,6 +536,7 @@ snapshot_id = sha256(data_version | as_of | rule_version | tenant_id)
 | 方法 | 路径 | 权限 | 说明 |
 |---|---|---|---|
 | POST | `/auth/login` | public | 登录 |
+| POST | `/auth/register` | public | 自助注册（默认 acme-retail / analyst） |
 | POST | `/auth/logout` | auth | 递增 token_version、写审计并令旧 token 失效 |
 | GET | `/me` | auth | 当前用户、租户、角色 |
 | POST | `/analyses` | analyst/admin | 创建分析任务，支持 `Idempotency-Key`；带 `parent_run_id` + `clarification` 时续跑 |

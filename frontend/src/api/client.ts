@@ -119,6 +119,16 @@ export const api = {
       { notifyUnauthorized: false },
     );
   },
+  register(email: string, password: string): Promise<LoginResponse> {
+    return request<LoginResponse>(
+      "/auth/register",
+      {
+        method: "POST",
+        body: JSON.stringify({ email, password }),
+      },
+      { notifyUnauthorized: false },
+    );
+  },
   logout(): Promise<{ status: string }> {
     return request<{ status: string }>("/auth/logout", { method: "POST" });
   },

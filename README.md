@@ -265,11 +265,7 @@ python -m app.scripts.run_eval --provider deepseek   # 写 eval/report-real.{jso
 
 ## 演示账号（本地合成数据）
 
-| 账号 | 密码 | 租户 | 角色 |
-|---|---|---|---|
-| `analyst@acme.test` | `tally-demo-2026` | `acme-retail` | analyst |
-| `admin@acme.test` | `tally-demo-2026` | `acme-retail` | admin |
-| `analyst@globex.test` | `tally-demo-2026` | `globex-demo` | analyst |
+演示账号、租户和角色统一维护在 [DEMO_ACCOUNTS.md](DEMO_ACCOUNTS.md)。
 
 这些账号只存在于本地合成数据中，不包含真实客户信息。
 

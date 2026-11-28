@@ -1196,6 +1196,29 @@ prompt=45,860 / completion=26,171（35 次成功调用，18 次完成 run）
 - `eval/report-real.json` 的 `cost_cny` 仍为 `null`，因为没有重跑真实 API；
 - `.env.example` 仍保留 0，避免示例默认伪造成本。
 
+### 2.57 迭代验证（登录/注册页 + 自助注册，2026-11-29）
+
+```text
+pytest backend/tests/integration/test_auth_register.py -q
+  → RED 4 failed（/auth/register 404）
+  → GREEN 4 passed
+npx vitest run src/pages/RegisterPage.test.tsx → 3 passed
+npx vitest run → 20 files / 72 tests passed
+npm run test:coverage → 74.30 / 75.54 / 78.12，门槛通过
+npm run lint → 0 problems
+```
+
+关键断言：
+
+- 注册返回 201 + token，`tenant=acme-retail`、`role=analyst`；
+- 重复邮箱 409 `EMAIL_ALREADY_REGISTERED`；短密码 422；
+- 审计 `auth.register` 的 `actor_id` 对应用户，detail 不含 email；
+- 登录页只保留标题、邮箱/密码、箭头提交、注册链接；
+- 注册页同布局，底部链接回登录；
+- 根目录 `DEMO_ACCOUNTS.md` 列出账号/密码/租户/角色。
+
+> 自助注册是演示功能：固定租户、无邮箱验证/验证码/注册限流；生产需邀请或管理员创建。
+
 ---
 
 ## 3. Definition of Done 对照

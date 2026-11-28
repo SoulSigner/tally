@@ -11,6 +11,7 @@ from app.api.schemas import (
     LoginRequest,
     LoginResponse,
     LogoutResponse,
+    RegisterRequest,
     TenantPayload,
     UserPayload,
 )
@@ -61,6 +62,26 @@ def login(
         limiter.hit(key)
         raise
     limiter.reset_key(key)
+    return LoginResponse(
+        access_token=result.access_token,
+        expires_in=result.expires_in,
+        user=_user_payload(
+            result.user.id,
+            result.user.email,
+            result.user.role,
+            result.user.tenant_id,
+            result.user.scopes,
+        ),
+        tenant=TenantPayload(id=result.user.tenant_id),
+    )
+
+
+@router.post("/auth/register", response_model=LoginResponse, status_code=201)
+def register(
+    payload: RegisterRequest,
+    service: Annotated[AuthService, Depends(get_auth_service)],
+) -> LoginResponse:
+    result = service.register(payload.email, payload.password)
     return LoginResponse(
         access_token=result.access_token,
         expires_in=result.expires_in,
