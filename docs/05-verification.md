@@ -27,7 +27,7 @@
 
 ```powershell
 ruff check backend        # All checks passed
-pytest -q                 # CI: 704 passed, 2 skipped, 2 deselected；本地含 dist 时 706 selected
+pytest -q                 # CI: 705 passed, 2 skipped, 2 deselected；本地含 dist 时 707 selected
 pytest --cov=app          # CI: 93.71%（4874 行 / 299 未覆盖）
 cd frontend; npm run lint          # 0 problems
 cd frontend; npm run test:coverage # 69 passed；覆盖率门槛通过
@@ -1058,7 +1058,7 @@ pytest backend/tests/unit/test_ci_workflow.py -q → 5 passed
 | 项 | 证据 | 状态 |
 |---|---|---|
 | 先写失败测试并确认 RED | 各阶段实现记录（P1 §20、P5 §23、恢复缺陷复现测试） | ✅ |
-| 最小实现转 GREEN | CI `pytest` 704 passed + 2 skipped（dist 未构建）；覆盖率 93.71% | ✅ |
+| 最小实现转 GREEN | CI `pytest` 705 passed + 2 skipped（dist 未构建）；覆盖率 93.71% | ✅ |
 | 回归测试 | 全量 pytest + 前端测试 | ✅ |
 | `ruff check` | All checks passed | ✅ |
 | 前端构建 | `npm run build` 成功（首屏 entry 57.80 kB / gzip 61.77 kB；bundle 预算 70/80） | ✅ |
