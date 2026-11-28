@@ -381,6 +381,7 @@ OPT-01 心跳续期
 | 2026-11-28 | v1.26 | 本机 Docker Hub 不可达已解决：`daemon.json` 增加 `docker.m.daocloud.io` / `docker.1ms.run` mirrors；`docker pull node:20-slim` 与本地 `docker build` 成功，镜像内 dist 检查通过 |
 | 2026-11-28 | v1.27 | OPT-48 完成（后端 coverage 门槛 92→93；前端 65/70→74/74/75/74；`check_doc_numbers` 校验 docs/04 真实 P50/P90/P95/fallback） |
 | 2026-11-28 | v1.28 | OPT-49 完成（CI 加 pip-audit + npm audit high；Python 无已知漏洞，React Router 2 个 moderate 已记录；audit 步骤有契约测试） |
+| 2026-11-28 | v1.29 | OPT-49 远端 CI run 46132736223 全绿（pip-audit 无漏洞、npm audit high 通过；backend 704 passed + 2 skipped、93.71%；frontend 39s；docker 40s） |
 
 ---
 
@@ -430,7 +431,7 @@ OPT-01 心跳续期
 
 | 项 | 当前值 |
 |---|---|
-| 后端测试 | **705 selected**（CI：703 passed + 2 skipped；另 2 条 `llm`） |
+| 后端测试 | **706 selected**（CI：704 passed + 2 skipped；另 2 条 `llm`） |
 | 后端覆盖率 | **93.71%**（CI：4874 行，299 行未覆盖） |
 | 前端测试 / 构建 | **69 passed**（含 ESLint 配置 meta test + 评测页拆分）+ lint 0 problems + coverage 门槛；JS 389.58 kB / gzip 123.93 kB（17 files） |
 | 评测（mock） | **20/20（完成类 18/18 + 拒绝类 2/2）**、12/12、P50 **523 ms** / P90 **575 ms** / P95 **603 ms**、`llm_calls=36`（plan_spec 18 / report 18）、fallback report 18（mock 模板回退） |
