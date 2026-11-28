@@ -4647,7 +4647,8 @@ prompt=45,860，completion=26,171（35 次成功调用，18 次完成 run）
 
 **行为**：
 
-- 登录页改为参考图的极简双栏底色 + 白色卡片：标题“登录页面”、邮箱/密码、箭头提交、底部“注册”链接；
+- 登录页改为极简布局：原项目浅色背景 + 蓝色主色 + 白色卡片，标题“登录页面”、
+  邮箱/密码、箭头提交、底部“注册”链接；不照搬参考图配色；
 - 新增 `/register` 注册页：标题“注册页面”、邮箱/密码、箭头提交、底部“登录”链接；
 - 删除原登录页的品牌介绍、演示账号列表、右侧“为什么不是让大模型直接写 SQL”板块；
 - 注册接口 `POST /api/v1/auth/register`：默认写入 `acme-retail`、角色 `analyst`；
@@ -4665,7 +4666,7 @@ prompt=45,860，completion=26,171（35 次成功调用，18 次完成 run）
 | `core/errors.py` | `EmailAlreadyRegistered` 409 |
 | `frontend/src/pages/LoginPage.tsx` | 极简登录表单 + 注册链接 |
 | `frontend/src/pages/RegisterPage.tsx` | 注册表单 + 登录链接 |
-| `frontend/src/components/AuthShell.tsx` | 共用白色卡片/分栏背景 |
+| `frontend/src/components/AuthShell.tsx` | 共用白色卡片与浅色背景 |
 | `frontend/src/auth/AuthProvider.tsx` / `api/client.ts` | `register()` 自动登录 |
 | `frontend/src/App.tsx` | `/register` 路由 |
 | `frontend/src/styles/global.css` | `.auth-*` 样式；删除旧 login 板块 |
