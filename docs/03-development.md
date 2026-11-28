@@ -3663,8 +3663,8 @@ pytest -q --cov=app → 656 passed, 2 deselected；94%（4515 行 / 254 未覆�
 
 **已知限制**：
 
-- 本机 Docker Hub 不可达（`docker pull node:20-slim` 超时），未能实际执行 `docker build`；已用 Dockerfile 契约测试 + 本机同目录 `npm ci/build` 覆盖结构，CI 的 Ubuntu runner 需拉取 `node:20-slim`；
-- 覆盖率阈值按当前基线设置，lines/statements 只有 65%，不是 70%；提高需要补页面测试（`EvaluationPage` 仍 4%）；
+- 本机 Docker Hub 直连不可达；当时未执行 `docker build`，后由 OPT-47/§25.42 的 registry mirror 解决，本地与 CI 构建均通过；
+- 覆盖率阈值按当前基线设置，lines/statements 只有 65%，不是 70%；当时 `EvaluationPage` 约 4%（OPT-43 后已到约 75%）；
 - ESLint 暂只启用两条经典 hooks 规则，未启用 React Compiler 规则集（会大面积命中现有组件，留待单独任务）；
 - `scripts/*.mjs` 只声明 globals，没有做 Playwright 脚本级测试。
 
@@ -4174,3 +4174,50 @@ ruff check backend → All checks passed
 - v7 action 要求 runner 支持 Node 24；GitHub-hosted `ubuntu-latest` 已满足，自托管 runner 需
   `actions-runner >= 2.327.1`；
 - 升级只影响 CI 工具链，不改变应用运行时。
+
+### 25.42 OPT-47 本地 Docker Hub 不可达：registry mirror（完成，2026-11-28）
+
+**行为**：本机 `registry-1.docker.io:443` / `auth.docker.io` / `production.cloudflare.docker.com`
+不可达；在 Docker Desktop 的 `%USERPROFILE%\.docker\daemon.json` 配置
+`registry-mirrors`，使 `docker pull node:20-slim` 与本地 `docker build` 可用。
+
+**诊断证据**：
+
+```text
+Test-NetConnection registry-1.docker.io 443            → False
+Test-NetConnection auth.docker.io 443                  → False
+Test-NetConnection production.cloudflare.docker.com 443→ False
+Test-NetConnection docker.m.daocloud.io 443            → True
+Test-NetConnection docker.1ms.run 443                  → True
+docker info RegistryConfig.Mirrors                      → []（配置前）
+docker pull node:20-slim                                → 超时
+```
+
+**实现**：
+
+| 位置 | 变更 |
+|---|---|
+| `%USERPROFILE%\.docker\daemon.json` | 增加 `"registry-mirrors": ["https://docker.m.daocloud.io", "https://docker.1ms.run"]`；原文件备份为 `daemon.json.bak`（BOM 已去除） |
+| Docker Desktop | `docker desktop stop` → 写配置 → `docker desktop start`；重启后容器自动恢复 |
+
+**验证**：
+
+```text
+docker info --format '{{json .RegistryConfig.Mirrors}}'
+  → ["https://docker.m.daocloud.io/","https://docker.1ms.run/"]
+docker pull node:20-slim → Downloaded newer image（镜像 293MB）
+docker build -t tally-api:test --build-arg PYTHON_IMAGE=python:3.12-slim .
+  → 成功，镜像 418MB（先用本机已有 3.12 缓存验证）
+docker pull python:3.13-slim → 成功（mirror）
+docker build -t tally-api:test . → 成功，镜像 416MB（默认 3.13，与 CI 一致）
+docker run --rm tally-api:test test -f /app/frontend/dist/index.html
+  → exit 0
+docker run --rm tally-api:test python -c "import app.main" → app import ok
+```
+
+**已知限制**：
+
+- mirror 是第三方代理，适合公开基础镜像；生产建议固定 digest 或使用自有 registry；
+- Docker Desktop 重启会短暂中断所有本地容器；
+- 配置在用户目录，不在仓库内；README 已记录可复现命令；
+- 本机与 CI 均已用默认 `python:3.13-slim` 构建通过。

@@ -378,6 +378,7 @@ OPT-01 心跳续期
 | 2026-11-28 | v1.23 | OPT-45 完成（CI 新增 docker job：compose config + docker build + 镜像内 dist 检查；2 条契约测试；本机 Docker Hub 不可达、无 remote，CI 未实际运行；全量回归因宿主 Docker I/O 未跑完，unit 394 passed） |
 | 2026-11-28 | v1.24 | 首次远端 CI（run 46112484118）失败：`PYTHON_IMAGE` ARG 在 FROM 后、config 测试继承 CI `JWT_SECRET`；修复 cbf5a7d 后 run 46128171617 全绿（frontend 26s / backend 697 passed + 2 skipped, 93.87% / docker 39s） |
 | 2026-11-28 | v1.25 | OPT-46 完成（Actions 升到 checkout/setup-node/setup-python v7，Node 24；run 46129076637 三 job 全绿、annotations 为空） |
+| 2026-11-28 | v1.26 | 本机 Docker Hub 不可达已解决：`daemon.json` 增加 `docker.m.daocloud.io` / `docker.1ms.run` mirrors；`docker pull node:20-slim` 与本地 `docker build` 成功，镜像内 dist 检查通过 |
 
 ---
 
@@ -408,10 +409,11 @@ OPT-01 心跳续期
 | OPT-44 | 报告空回答有界重试（OPT-42 收尾） | P1 | **完成**（空回答在 `max_attempts=2` 内重试一次；真实 fallback 4/18→3/18、P95 13,842→13,649 ms、调用 34→35；见 docs/03 §25.39、docs/05 §2.45） |
 | OPT-45 | CI Docker 构建 job | P1 | **完成**（`docker` job：compose config → docker build → 检查镜像内 `frontend/dist/index.html`；首次 run 失败暴露 `PYTHON_IMAGE` ARG 位置与 config 测试环境依赖，修复后 run `46128171617` 三 job 全绿；见 docs/03 §25.40、docs/05 §2.46） |
 | OPT-46 | GitHub Actions 升级到 Node 24 | P2 | **完成**（checkout/setup-node/setup-python 升到 v7，契约测试拒绝 v4/v5；run `46129076637` 三 job 全绿、annotations 为空；见 docs/03 §25.41、docs/05 §2.47） |
+| OPT-47 | 本地 Docker Hub registry mirror | P1 | **完成**（`daemon.json` 加 `docker.m.daocloud.io` / `docker.1ms.run`；`docker pull node:20-slim` 与本地多阶段 `docker build` 成功，镜像内 dist 检查通过；见 docs/03 §25.42、docs/05 §2.48） |
 
 > OPT-36 起为条件/候选任务，见 §12.5；§11 只保留状态。
 >
-> **§12 状态：Wave A/B + OPT-42/43/44/45/46 完成；OPT-36 起未启动。**
+> **§12 状态：Wave A/B + OPT-42/43/44/45/46/47 完成；OPT-36 起未启动。**
 
 ---
 
@@ -430,7 +432,7 @@ OPT-01 心跳续期
 | 评测（mock） | **20/20（完成类 18/18 + 拒绝类 2/2）**、12/12、P50 **523 ms** / P90 **575 ms** / P95 **603 ms**、`llm_calls=36`（plan_spec 18 / report 18）、fallback report 18（mock 模板回退） |
 | 评测（真实 DeepSeek） | **20/20（完成类 18/18 + 拒绝类 2/2）**、12/12、P50 **7,197** / P90 **12,427** / P95 **13,649 ms**、35 次成功调用（plan_spec 18 / report 17）、fallback 3/18（16.7%；空回答 2 + 数字不合规 1）；P95 在 15s 目标内 |
 | 迁移 | HEAD `0010_perf_indexes`（7 索引 + 冗余索引清理） |
-| 部署 | compose `db/api/worker/reaper`；无远端 CI 运行记录 |
+| 部署 | compose `db/api/worker/reaper`；CI 三 job 全绿；本机 Docker Hub 已配置 registry mirror |
 | 已知债务 | docs/04 数字仍手写、platform 表无 RLS、JWT 无法撤销、快照语义偏名义、真实模型空回答 2/18 + 数字不合规 1/18、成本未配单价 |
 
 ### 12.2 计划原则
@@ -491,7 +493,8 @@ OPT-01 心跳续期
 
 > 状态：**已完成**（2026-11-27）；Dockerfile 契约测试 3 passed、`npm run lint` 0 problems、
 > `npm run test:coverage` 67 passed（66.28% lines / 74.43% branches / 72.09% functions）；
-> 本机 Docker Hub 不可达，`docker build` 未实测。见 docs/03 §25.32、docs/05 §2.38。
+> 本机 Docker Hub 不可达已通过 registry mirror 解决；`docker build` 与镜像内 dist 检查均通过。
+> 见 docs/03 §25.42、docs/05 §2.48。
 
 - **优先级**：P1 ｜ **估算**：8 h ｜ **依赖**：无
 - **现状证据**：
@@ -658,6 +661,17 @@ OPT-01 心跳续期
 - **现状证据**：首次 CI 出现 Node 20 deprecation 注解，action 被强制跑在 Node 24。
 - **结果**：升级到 v7 后注解消失；自托管 runner 需 `actions-runner >= 2.327.1`。
 - **风险**：v7 是新 major，后续如遇输入变化按 release notes 调整。
+
+#### OPT-47 本地 Docker Hub registry mirror
+
+> 状态：**已完成**（2026-11-28）；`daemon.json` 加 `docker.m.daocloud.io` / `docker.1ms.run`；
+> `docker pull node:20-slim` 与本地多阶段 `docker build` 成功，镜像内 dist 检查通过。
+> 见 docs/03 §25.42、docs/05 §2.48。
+
+- **优先级**：P1 ｜ **估算**：0.5 h ｜ **依赖**：无
+- **现状证据**：`registry-1.docker.io:443`/`auth.docker.io` 不可达，`docker pull` 超时。
+- **结果**：mirror 可达；本地 build 成功（默认 `python:3.13-slim`，416MB；3.12 缓存 418MB）。
+- **风险**：第三方代理，生产固定 digest 或自有 registry；Docker Desktop 重启会中断容器。
 
 ### 12.5 条件任务 / 候选（需决策或外部条件）
 

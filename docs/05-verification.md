@@ -911,7 +911,7 @@ fix cbf5a7d → run 46128171617 → success
 - 首次 CI 抓到的两个问题已修：`PYTHON_IMAGE` 改为全局 ARG；config 测试显式传默认密钥；
 - 修复后 run [`46128171617`](https://github.com/SoulSigner/tally/actions/runs/46128171617)
   三个 job 全绿；backend 有 2 条 frontend-dist 用例因 CI 未构建而 skip；
-- 本机 Docker Hub 仍不可达，`docker build` 只通过 CI 验证。
+- 本机 Docker Hub 已通过 registry mirror 解决（§2.48）；本地 `docker build` 与 CI docker job 均通过。
 
 > `test -f` 只验证文件存在，不验证页面可加载；浏览器验证仍靠本地截图脚本。
 > Node 20 deprecation 注解已由 OPT-46 升级到 v7 消除。
@@ -939,6 +939,40 @@ GitHub Actions run 46129076637 → success
 - 远端 CI 三个 job 全绿，Annotations 无 Node 20 警告；
 - v7 要求 runner 支持 Node 24；GitHub-hosted `ubuntu-latest` 满足，自托管需
   `actions-runner >= 2.327.1`。
+
+### 2.48 本地 Docker Hub mirror 验证（2026-11-28）
+
+```text
+registry-1.docker.io:443 / auth.docker.io:443 / production.cloudflare.docker.com:443
+  → TCP False
+docker.m.daocloud.io:443 / docker.1ms.run:443
+  → TCP True
+
+%USERPROFILE%\.docker\daemon.json:
+  "registry-mirrors": ["https://docker.m.daocloud.io","https://docker.1ms.run"]
+docker desktop restart
+docker info --format '{{json .RegistryConfig.Mirrors}}'
+  → ["https://docker.m.daocloud.io/","https://docker.1ms.run/"]
+
+docker pull node:20-slim → success（293MB）
+docker pull python:3.13-slim → success
+docker build -t tally-api:test --build-arg PYTHON_IMAGE=python:3.12-slim . → success（418MB）
+docker build -t tally-api:test . → success（416MB，默认 3.13，与 CI 一致）
+docker run --rm tally-api:test test -f /app/frontend/dist/index.html → exit 0
+docker run --rm tally-api:test python -c "import app.main" → app import ok
+```
+
+关键断言：
+
+- Docker Hub 三个域名 TCP 不可达，两个 mirror 可达；
+- daemon 重启后 `RegistryConfig.Mirrors` 生效；
+- `docker pull node:20-slim` 与 `python:3.13-slim` 均通过 mirror 成功；
+- 本地多阶段构建成功（3.12 与默认 3.13 各一次），node stage 产出 `/ui/dist`，
+  运行镜像内 `/app/frontend/dist/index.html` 存在，`import app.main` 成功；
+- 原 `daemon.json` 已备份为 `daemon.json.bak`，BOM 已去除。
+
+> mirror 为第三方代理，适合公开基础镜像；生产构建应固定 digest 或使用自有 registry。
+> Docker Desktop 重启会短暂中断本地容器；本机与 CI 均已用默认 3.13 构建通过。
 
 ---
 
@@ -968,8 +1002,10 @@ GitHub Actions run 46129076637 → success
    本机 Windows 全量受宿主 Docker 磁盘 I/O 影响（seed 136s）未完成，修复由 CI 验证。
 3. **安全表述**：只声称“12/12 对抗用例被 AST Guard 拦截 + 数据库层 RLS/只读角色”，不声称绝对安全；未做正式渗透测试。
 4. **审计 PII 扫描**：报告数字走白名单、PII 列无数据库权限，但未实现输出级 PII 正则扫描（Should-have）。
-5. **Docker 镜像源**：本机无法访问 Docker Hub，`docker build` 只在 CI 验证（docker job 39s 通过）；
-   本地仍建议用 `TALLY_NODE_IMAGE` 指向已有镜像。标准
+5. **Docker 镜像源**：本机 Docker Hub 直连不可达，已通过 `daemon.json` 的
+   `docker.m.daocloud.io` / `docker.1ms.run` mirrors 解决；`docker pull node:20-slim`
+   与本地多阶段 `docker build` 均已通过。mirror 是第三方代理，生产建议固定 digest 或自有 registry；
+   标准
    `docker compose build` 默认 `python:3.13-slim`、`node:20-slim`、`postgres:16`。
 
 ---

@@ -102,6 +102,37 @@ docker compose --profile seed run --rm seed
 > CI 另有独立 `docker` job：从干净 checkout 执行 `docker compose config --quiet`、
 > `docker build -t tally-api:test .`，并检查镜像内 `/app/frontend/dist/index.html`。
 
+### Docker Hub 不可达时（本机已配置 registry mirror）
+
+本机对 `registry-1.docker.io:443` 不可达，但 `docker.m.daocloud.io` / `docker.1ms.run`
+可达。已在 `%USERPROFILE%\.docker\daemon.json` 加入 mirror（原文件备份为
+`daemon.json.bak`）：
+
+```json
+{
+  "registry-mirrors": [
+    "https://docker.m.daocloud.io",
+    "https://docker.1ms.run"
+  ]
+}
+```
+
+重启 Docker Desktop 并验证：
+
+```powershell
+docker desktop restart
+docker info --format '{{json .RegistryConfig.Mirrors}}'
+# ["https://docker.m.daocloud.io/","https://docker.1ms.run/"]
+
+docker pull node:20-slim
+docker pull python:3.13-slim
+docker build -t tally-api:test .
+docker run --rm tally-api:test test -f /app/frontend/dist/index.html
+```
+
+> mirror 是第三方镜像代理，适合公开基础镜像；生产构建建议固定 digest，或配置自有 registry。
+> 本地先用 `python:3.12-slim` 缓存验证，随后默认 `python:3.13-slim` 构建通过（与 CI 一致）。
+
 ### 方式二：本地进程
 
 ```powershell
