@@ -27,8 +27,8 @@
 
 ```powershell
 ruff check backend        # All checks passed
-pytest -q                 # CI: 730 passed, 2 skipped, 2 deselected；本地含 dist 时 732 selected
-pytest --cov=app          # CI: 93.68%（4874 行 / 299 未覆盖）
+pytest -q                 # CI: 733 passed, 2 skipped, 2 deselected；本地含 dist 时 735 selected
+pytest --cov=app          # CI: 93.71%（4874 行 / 299 未覆盖）
 cd frontend; npm run lint          # 0 problems
 cd frontend; npm run test:coverage # 69 passed；覆盖率门槛通过
 cd frontend; npm run build         # tsc --noEmit + vite build 成功
@@ -1171,6 +1171,7 @@ mypy → Success: no issues found in 44 source files
 - 旧 token 无 `ver` 时按 0 兼容迁移前 token。
 
 > logout 撤销该用户所有 token（全端登出）；没有按 jti 的精确黑名单。
+> 远端 CI run `46165255830`：backend 733 passed + 2 skipped、93.71%；frontend 36s、docker 42s，全绿。
 
 ---
 
@@ -1179,7 +1180,7 @@ mypy → Success: no issues found in 44 source files
 | 项 | 证据 | 状态 |
 |---|---|---|
 | 先写失败测试并确认 RED | 各阶段实现记录（P1 §20、P5 §23、恢复缺陷复现测试） | ✅ |
-| 最小实现转 GREEN | CI `pytest` 730 passed + 2 skipped（dist 未构建）；覆盖率 93.68% | ✅ |
+| 最小实现转 GREEN | CI `pytest` 733 passed + 2 skipped（dist 未构建）；覆盖率 93.71% | ✅ |
 | 回归测试 | 全量 pytest + 前端测试 | ✅ |
 | `ruff check` | All checks passed | ✅ |
 | 前端构建 | `npm run build` 成功（首屏 entry 63.54 kB / gzip 67.51 kB；bundle 预算 70/80） | ✅ |

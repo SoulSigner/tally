@@ -4596,6 +4596,7 @@ pytest backend/tests/integration/test_api.py -q → 25 passed
 pytest -m "not llm" -q → 735 passed, 2 deselected
 ruff → All checks passed
 mypy → Success: no issues found in 44 source files
+远端 CI run 46165255830 → 733 passed + 2 skipped、93.71%；frontend 36s、docker 42s
 ```
 
 **已知限制**：
