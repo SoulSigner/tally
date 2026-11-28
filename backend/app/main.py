@@ -16,6 +16,7 @@ from app.api.errors import register_error_handlers
 from app.api.routes import analyses, audit, auth, catalog, eval, health, ops
 from app.core.http_security import BodySizeLimitMiddleware, SecurityHeadersMiddleware
 from app.core.request_context import RequestIdMiddleware
+from app.core.tenant_context import TenantContextMiddleware
 
 FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 RESERVED_PREFIXES = ("api/", "healthz", "readyz", "docs", "openapi.json", "redoc")
@@ -74,6 +75,7 @@ def create_app() -> FastAPI:
         description="收入对账与指标口径治理 Agent",
     )
     app.add_middleware(RequestIdMiddleware)
+    app.add_middleware(TenantContextMiddleware)
     app.add_middleware(GZipMiddleware, minimum_size=500)
     app.add_middleware(BodySizeLimitMiddleware)
     # Added last: outermost, so error/413 responses also get the headers.

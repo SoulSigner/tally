@@ -2138,7 +2138,7 @@ pytest -q
 | 2.5 | Worker + `SKIP LOCKED` + heartbeat | 完成 | 两 worker 领取不同 run；只允许持锁者续心跳 |
 | 2.6 | LangGraph 骨架 + resume_router | 完成 | 9 个阶段事件写入 `run_events` |
 | 2.7 | 阶段级恢复 + reaper | 完成 | `execute` 后崩溃恢复，evidence 不重复 |
-| 2.8 | RLS / 租户隔离 | 完成 | API 跨租户 403；执行器错配租户返回 0 行 |
+| 2.8 | RLS / 租户隔离 | 完成 | API 跨租户 run 404（RLS 隐藏）；审计参数 403；执行器错配租户返回 0 行 |
 | 2.9 | 第 2 周测试 | 完成 | 全量 371 passed |
 
 ### 21.2 API（当前）
@@ -2592,7 +2592,7 @@ GREEN cd frontend; npm run build
 
 - 3 条演示 run 的 `query_evidence` / `claims` / `reports` 均为 0 行（没有执行查询、没有报告）；
 - 状态全部为终态且 `locked_by IS NULL`，worker 的 `claim_next` 不可能领到；
-- globex 租户的列表不含演示 run，直接访问返回 403 `TENANT_MISMATCH`。
+- globex 租户的列表不含演示 run，直接访问返回 404 `RUN_NOT_FOUND`（RLS 隐藏行）。
 
 **运行方式**：
 
@@ -4483,3 +4483,73 @@ mypy → Success: no issues found in 43 source files
 - `execute` 单查询仍可独立使用（verifier 外部调用时），此时是单语句事务；
 - 长事务在极端并发写入下可能增加 vacuum 压力；
 - 本地集成测试因宿主 Docker I/O 很慢（2 条 398s，resume 660s），CI 仍会跑完整套件。
+
+### 25.48 OPT-37 platform 表 RLS + worker 服务角色（完成，2026-11-28）
+
+**行为**：
+
+- `platform.users`、`analysis_runs`、`audit_events`、`idempotency_keys` 直接按
+  `tenant_id = current_setting('app.tenant_id', true)` 过滤；
+- `run_events`、`query_evidence`、`claims`、`reports` 通过
+  `EXISTS (analysis_runs ... tenant_id = current_setting(...))` 继承租户；
+- API 中间件从 JWT 解出 tenant，写入 ContextVar；SQLAlchemy `after_begin` 在每笔事务内
+  `set_config('app.tenant_id', ..., true)`；
+- worker 使用独立的 `tally_worker` **BYPASSRLS** 角色，跨租户 claim/心跳/恢复；
+- 登录使用 `tally_admin` 会话（跨租户按 email 查找），避免 `users` RLS 阻断登录；
+- 审计链需要全局前一哈希：新增 `SECURITY DEFINER` 函数
+  `platform.last_audit_hash()`，app 只能读取一个哈希，不能读其他租户的审计行。
+
+**问题证据**：
+
+- 旧 `0004_grants_rls` 只给 analytics 表加 RLS；platform 表依赖应用层 `WHERE tenant_id`；
+- 登录按 email 跨租户查 `users`，worker 跨租户扫 queue，直接加 RLS 会阻断两条路径；
+- 审计链的 `_last_entry_hash()` 读全表，RLS 后 app 只能看到本租户，链会断。
+
+**实现**：
+
+| 位置 | 变更 |
+|---|---|
+| `alembic/versions/0011_platform_rls.py` | 创建 `tally_worker` BYPASSRLS 角色、授权、8 张 platform 表的 RLS policy |
+| `alembic/versions/0012_audit_hash_fn.py` | `platform.last_audit_hash()` SECURITY DEFINER + 仅授 app/worker EXECUTE |
+| `app/db/session.py` | `SessionFactory` 按 app/worker/admin 选引擎；`worker_scope()`；tenant ContextVar；`after_begin` 注入 `app.tenant_id` |
+| `app/core/tenant_context.py` | 从 Bearer JWT 解 tenant；登录路径用保留租户 `unknown` 写失败审计 |
+| `app/api/deps.py` | API `RunService` 显式注入 app 角色；`RunService` 默认 worker 角色供 CLI/worker |
+| `app/services/runs.py` | 所有 session 改用 `self._scope()`，支持 worker 注入 |
+| `app/graph/workflow.py` | `execute_run` 全程 `worker_scope()` |
+| `app/workers/health.py` / `analysis_worker.py` | 健康标记/轮询在 worker scope |
+| `app/services/audit.py` | `record`/`list` 设置 tenant；无 tenant 的全局链读取走 worker；`verify_chain` worker |
+| `app/services/ops.py` | 按 tenant 构造指标；审计链由 worker 校验 |
+| 测试 | platform RLS 8 条 schema + 4 条跨租户/角色测试；跨租户 run 改为 404；audit/eval/resume 测试补 worker scope |
+
+**验证**：
+
+```text
+alembic upgrade head → 0011_platform_rls / 0012_audit_hash_fn
+pytest -m "not llm" -q → 732 passed, 2 deselected
+
+test_rls.py：18 passed
+  - app 按 tenant 只见自己的 users/analysis_runs/run_events/idempotency_keys
+  - 无 tenant context 时 6 张表均 0 行
+  - app 不能插入其他租户的 run
+  - worker 可跨租户读 users
+test_schema.py：113 passed（含 platform RLS policy / worker BYPASSRLS）
+test_audit_chain_integration.py：5 passed（全局链 + 篡改检测）
+test_ops_metrics.py：5 passed
+ruff / mypy：通过
+```
+
+**安全语义**：
+
+- `tally_app` `NOBYPASSRLS`；没有 `app.tenant_id` 时 platform 查询返回 0 行；
+- `tally_reader` 仍无 platform schema 权限；
+- `tally_worker` 是受信任的跨租户编排角色，只授予 platform 表/序列，审计仍只 INSERT/SELECT；
+- 跨租户 run 现在返回 404 `RUN_NOT_FOUND`（RLS 隐藏行），不再泄露“存在但无权限”；审计参数跨租户仍 403；
+- 登录仍统一失败信息，不泄露 email 是否存在。
+
+**已知限制**：
+
+- `tally_admin` 在本地是 Postgres 超级用户/表 owner；生产应使用独立迁移账号并限制网络；
+- worker BYPASSRLS 是信任边界，需要独立部署与凭据管理；
+- `last_audit_hash()` 只返回哈希，不泄露行；但它依赖 owner 权限；
+- `tally_app` 查询 `users` 仍受 RLS，登录必须走 admin 会话；
+- platform RLS 对 `eval_runs` / `app_meta` 不生效（全局表，刻意）；

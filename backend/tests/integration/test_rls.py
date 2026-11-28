@@ -28,6 +28,15 @@ def fetch_as_reader(
         return conn.execute(sql, params).fetchall()
 
 
+def fetch_as_app(
+    app_dsn: str, tenant_id: str | None, sql: str, params: Sequence[Any] | None = None
+) -> list[tuple[Any, ...]]:
+    with psycopg.connect(app_dsn) as conn, conn.transaction():
+        if tenant_id is not None:
+            conn.execute("SELECT set_config('app.tenant_id', %s, true)", (tenant_id,))
+        return conn.execute(sql, params).fetchall()
+
+
 def scalar_as_reader(reader_dsn: str, tenant_id: str | None, sql: str) -> Any:
     rows = fetch_as_reader(reader_dsn, tenant_id, sql)
     return None if not rows else rows[0][0]
@@ -135,3 +144,66 @@ def test_admin_connection_sees_all_tenants(seeded_database: None, admin_conn: An
         for row in admin_conn.execute("SELECT DISTINCT tenant_id FROM analytics.orders").fetchall()
     }
     assert tenants == {DEMO_TENANT, ISOLATION_TENANT}
+
+
+def _platform_counts(admin_conn: Any, table: str) -> dict[str, int]:
+    if table in {"run_events", "query_evidence", "claims", "reports"}:
+        return dict(
+            admin_conn.execute(
+                f"SELECT r.tenant_id, COUNT(*)"
+                f" FROM platform.{table} child"
+                f" JOIN platform.analysis_runs r ON r.id = child.run_id"
+                f" GROUP BY r.tenant_id"
+            ).fetchall()
+        )
+    return dict(
+        admin_conn.execute(
+            f"SELECT tenant_id, COUNT(*) FROM platform.{table} GROUP BY tenant_id"
+        ).fetchall()
+    )
+
+
+def test_app_role_sees_only_its_platform_tenant(
+    seeded_database: None, app_dsn: str, admin_conn: Any
+) -> None:
+    for table in ("users", "analysis_runs", "run_events", "idempotency_keys"):
+        expected = _platform_counts(admin_conn, table)
+        for tenant in (DEMO_TENANT, ISOLATION_TENANT):
+            rows = fetch_as_app(
+                app_dsn, tenant, f"SELECT COUNT(*) FROM platform.{table}"
+            )
+            assert rows[0][0] == expected.get(tenant, 0), table
+
+
+def test_app_role_sees_zero_rows_without_a_tenant_context(
+    seeded_database: None, app_dsn: str
+) -> None:
+    for table in ("users", "analysis_runs", "run_events", "query_evidence", "claims", "reports"):
+        rows = fetch_as_app(app_dsn, None, f"SELECT COUNT(*) FROM platform.{table}")
+        assert rows[0][0] == 0, table
+
+
+def test_app_role_cannot_insert_a_run_for_another_tenant(
+    seeded_database: None, app_dsn: str, admin_conn: Any
+) -> None:
+    user_id = admin_conn.execute(
+        "SELECT id::text FROM platform.users WHERE tenant_id = %s LIMIT 1", (DEMO_TENANT,)
+    ).fetchone()[0]
+    with psycopg.connect(app_dsn) as conn, conn.transaction():
+        conn.execute("SELECT set_config('app.tenant_id', %s, true)", (DEMO_TENANT,))
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            conn.execute(
+                "INSERT INTO platform.analysis_runs"
+                " (id, tenant_id, user_id, question, status, current_stage)"
+                " VALUES (%s, %s, %s::uuid, 'cross-tenant', 'QUEUED', 'QUEUED')",
+                ("run_rls_cross_tenant", ISOLATION_TENANT, user_id),
+            )
+
+
+def test_worker_role_bypasses_platform_rls(
+    seeded_database: None, worker_dsn: str, admin_conn: Any
+) -> None:
+    with psycopg.connect(worker_dsn) as conn:
+        users = conn.execute("SELECT COUNT(*) FROM platform.users").fetchone()[0]
+    expected = admin_conn.execute("SELECT COUNT(*) FROM platform.users").fetchone()[0]
+    assert users == expected > 0

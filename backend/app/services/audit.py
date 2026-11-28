@@ -22,16 +22,14 @@ from app.core.audit_chain import (
     verify_entries,
 )
 from app.core.canonical import canonical_json
-from app.db.session import get_session_factory
+from app.db.session import get_session_factory, reset_tenant_id, set_tenant_id, worker_scope
 
 AUDIT_CHAIN_LOCK_KEY = "platform.audit_events"
 
 
 def _last_entry_hash(session: Session) -> str:
     return (
-        session.execute(
-            text("SELECT entry_hash FROM platform.audit_events ORDER BY id DESC LIMIT 1")
-        ).scalar_one_or_none()
+        session.execute(text("SELECT platform.last_audit_hash()")).scalar_one_or_none()
         or GENESIS_HASH
     )
 
@@ -121,18 +119,22 @@ class AuditService:
         resource: str | None = None,
         detail: dict[str, Any] | None = None,
     ) -> None:
-        with self._session_factory() as session:
-            record_audit(
-                session,
-                tenant_id=tenant_id,
-                action=action,
-                decision=decision,
-                actor_id=actor_id,
-                run_id=run_id,
-                resource=resource,
-                detail=detail,
-            )
-            session.commit()
+        token = set_tenant_id(tenant_id)
+        try:
+            with self._session_factory() as session:
+                record_audit(
+                    session,
+                    tenant_id=tenant_id,
+                    action=action,
+                    decision=decision,
+                    actor_id=actor_id,
+                    run_id=run_id,
+                    resource=resource,
+                    detail=detail,
+                )
+                session.commit()
+        finally:
+            reset_tenant_id(token)
 
     def list(
         self,
@@ -170,17 +172,36 @@ class AuditService:
             clauses.append("id < :before_id")
             params["before_id"] = before_id
         where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
-        with self._session_factory() as session:
-            rows = session.execute(
-                text(
-                    "SELECT id, tenant_id, actor_id::text AS actor_id, run_id, action,"
-                    "       resource, decision, detail_json, created_at, prev_hash, entry_hash"
-                    " FROM platform.audit_events"
-                    f"{where}"
-                    " ORDER BY id DESC LIMIT :limit"
-                ),
-                params,
-            ).mappings().all()
+        if tenant_id is None:
+            # No tenant filter means the caller is inspecting the global chain
+            # (CLI/tests); use the trusted worker role for that cross-tenant read.
+            with worker_scope(), self._session_factory() as session:
+                rows = session.execute(
+                    text(
+                        "SELECT id, tenant_id, actor_id::text AS actor_id, run_id, action,"
+                        "       resource, decision, detail_json, created_at, prev_hash, entry_hash"
+                        " FROM platform.audit_events"
+                        f"{where}"
+                        " ORDER BY id DESC LIMIT :limit"
+                    ),
+                    params,
+                ).mappings().all()
+        else:
+            token = set_tenant_id(tenant_id)
+            try:
+                with self._session_factory() as session:
+                    rows = session.execute(
+                        text(
+                            "SELECT id, tenant_id, actor_id::text AS actor_id, run_id, action,"
+                            "       resource, decision, detail_json, created_at, prev_hash, entry_hash"
+                            " FROM platform.audit_events"
+                            f"{where}"
+                            " ORDER BY id DESC LIMIT :limit"
+                        ),
+                        params,
+                    ).mappings().all()
+            finally:
+                reset_tenant_id(token)
         return [
             AuditEventRecord(
                 id=int(row["id"]),
@@ -199,8 +220,8 @@ class AuditService:
         ]
 
     def verify_chain(self) -> ChainVerification:
-        """Verify every audit row in id order."""
-        with self._session_factory() as session:
+        """Verify every audit row in id order (worker-role cross-tenant read)."""
+        with worker_scope(), self._session_factory() as session:
             rows = session.execute(
                 text(
                     "SELECT id, tenant_id, actor_id::text AS actor_id, run_id, action,"

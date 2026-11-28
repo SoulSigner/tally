@@ -12,6 +12,7 @@ from uuid import uuid4
 
 from app.config import Settings, get_settings
 from app.core.logging import configure_logging
+from app.db.session import worker_scope
 from app.graph.nodes import StageDependencies
 from app.graph.workflow import build_dependencies, execute_run
 from app.services.runs import RunService
@@ -106,7 +107,8 @@ class AnalysisWorker:
     def _record_poll(self) -> None:
         """Refresh the liveness marker; a DB hiccup must not kill the loop."""
         try:
-            record_worker_poll(self.worker_id)
+            with worker_scope():
+                record_worker_poll(self.worker_id)
         except Exception:
             logger.warning(
                 "could not record the worker poll marker",

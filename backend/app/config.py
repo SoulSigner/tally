@@ -13,13 +13,16 @@ from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEFAULT_DATABASE_URL = (
-    "postgresql+psycopg://tally_app:dev_app_password@localhost:5432/tally"
+    "postgresql+psycopg://tally_app:dev_app_password@127.0.0.1:5432/tally"
 )
 DEFAULT_READER_DATABASE_URL = (
-    "postgresql+psycopg://tally_reader:dev_reader_password@localhost:5432/tally"
+    "postgresql+psycopg://tally_reader:dev_reader_password@127.0.0.1:5432/tally"
 )
 DEFAULT_ADMIN_DATABASE_URL = (
-    "postgresql+psycopg://tally_admin:dev_admin_password@localhost:5432/tally"
+    "postgresql+psycopg://tally_admin:dev_admin_password@127.0.0.1:5432/tally"
+)
+DEFAULT_WORKER_DATABASE_URL = (
+    "postgresql+psycopg://tally_worker:dev_worker_password@127.0.0.1:5432/tally"
 )
 DEFAULT_DEV_JWT_SECRET = "dev-only-jwt-secret-change-me-0123456789"
 LOCAL_APP_ENVS = frozenset({"development", "local", "test"})
@@ -39,6 +42,7 @@ class Settings(BaseSettings):
     database_url: str = DEFAULT_DATABASE_URL
     reader_database_url: str = DEFAULT_READER_DATABASE_URL
     admin_database_url: str = DEFAULT_ADMIN_DATABASE_URL
+    worker_database_url: str = DEFAULT_WORKER_DATABASE_URL
 
     jwt_secret: SecretStr = SecretStr(DEFAULT_DEV_JWT_SECRET)
     jwt_ttl_minutes: int = Field(default=30, ge=1, le=1440)

@@ -191,6 +191,47 @@ def test_runtime_roles_do_not_bypass_rls(admin_conn: Any) -> None:
     assert dict(rows) == {"tally_app": False, "tally_reader": False}
 
 
+def test_worker_role_bypasses_rls_for_cross_tenant_queue_work(admin_conn: Any) -> None:
+    assert scalar(
+        admin_conn,
+        "SELECT rolbypassrls FROM pg_roles WHERE rolname = 'tally_worker'",
+    )
+
+
+PLATFORM_TENANT_TABLES = [
+    "users",
+    "analysis_runs",
+    "audit_events",
+    "idempotency_keys",
+    "run_events",
+    "query_evidence",
+    "claims",
+    "reports",
+]
+
+
+@pytest.mark.parametrize("table", PLATFORM_TENANT_TABLES)
+def test_platform_tenant_tables_have_row_level_security(admin_conn: Any, table: str) -> None:
+    assert scalar(
+        admin_conn,
+        "SELECT relrowsecurity FROM pg_class WHERE oid = %(relation)s::regclass",
+        {"relation": f"platform.{table}"},
+    )
+
+
+@pytest.mark.parametrize("table", PLATFORM_TENANT_TABLES)
+def test_platform_rls_policies_reference_the_session_tenant(
+    admin_conn: Any, table: str
+) -> None:
+    rows = admin_conn.execute(
+        "SELECT qual, with_check FROM pg_policies"
+        " WHERE schemaname = 'platform' AND tablename = %(table)s",
+        {"table": table},
+    ).fetchall()
+    assert rows, f"no RLS policy for platform.{table}"
+    assert all("app.tenant_id" in (row[0] or "") for row in rows)
+
+
 def test_reader_has_no_usage_on_platform_schema(admin_conn: Any) -> None:
     assert not scalar(admin_conn, "SELECT has_schema_privilege('tally_reader', 'platform', 'USAGE')")
 

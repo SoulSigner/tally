@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from app.config import Settings, get_settings
 from app.core.errors import AuthError
 from app.core.security import create_access_token, hash_password, scopes_for_role, verify_password
-from app.db.session import get_session_factory
+from app.db.session import get_admin_session_factory
 from app.services.audit import record_audit
 
 _DUMMY_HASH = hash_password("tally-dummy-password-for-timing")
@@ -62,7 +62,7 @@ class AuthService:
         session_factory: Any | None = None,
         settings: Settings | None = None,
     ) -> None:
-        self._session_factory = session_factory or get_session_factory()
+        self._session_factory = session_factory or get_admin_session_factory()
         self._settings = settings or get_settings()
 
     def login(self, email: str, password: str) -> LoginResult:

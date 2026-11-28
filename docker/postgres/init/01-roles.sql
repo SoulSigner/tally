@@ -19,12 +19,18 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'tally_reader') THEN
         CREATE ROLE tally_reader LOGIN PASSWORD 'dev_reader_password';
     END IF;
+
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'tally_worker') THEN
+        CREATE ROLE tally_worker LOGIN PASSWORD 'dev_worker_password';
+    END IF;
 END
 $$;
 
 ALTER ROLE tally_app NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS;
 ALTER ROLE tally_reader NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS;
+ALTER ROLE tally_worker NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT BYPASSRLS;
 
 -- Neither runtime role may create objects anywhere.
 REVOKE CREATE ON SCHEMA public FROM tally_app;
 REVOKE CREATE ON SCHEMA public FROM tally_reader;
+REVOKE CREATE ON SCHEMA public FROM tally_worker;

@@ -7,7 +7,8 @@ stage-level recovery possible without a LangGraph checkpointer.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from hashlib import sha256
@@ -27,7 +28,7 @@ from app.core.errors import (
     TenantMismatch,
     UnsupportedPeriod,
 )
-from app.db.session import get_session_factory, session_scope
+from app.db.session import get_worker_session_factory
 from app.domain.catalog import get_catalog
 from app.domain.stages import (
     EVENT_RUN_CLAIMED,
@@ -155,9 +156,21 @@ class RunService:
         session_factory: Any | None = None,
         settings: Settings | None = None,
     ) -> None:
-        self._session_factory = session_factory or get_session_factory()
+        self._session_factory = session_factory or get_worker_session_factory()
         self._settings = settings or get_settings()
         self._catalog = get_catalog()
+
+    @contextmanager
+    def _scope(self) -> Iterator[Session]:
+        session = self._session_factory()
+        try:
+            yield session
+            session.commit()
+        except Exception:
+            session.rollback()
+            raise
+        finally:
+            session.close()
 
     # ------------------------------------------------------------------ read
     def _fetch(self, session: Session, run_id: str) -> RunRecord | None:
@@ -290,7 +303,7 @@ class RunService:
             )
         )
         run_id = f"run_{uuid4().hex}"
-        with session_scope() as session:
+        with self._scope() as session:
             if idempotency_key:
                 existing = self._find_idempotent(session, user.tenant_id, idempotency_key)
                 if existing is not None:
@@ -420,7 +433,7 @@ class RunService:
 
     # ----------------------------------------------------------------- queue
     def claim_next(self, worker_id: str) -> RunRecord | None:
-        with session_scope() as session:
+        with self._scope() as session:
             row = session.execute(
                 text(
                     "WITH next AS ("
@@ -459,7 +472,7 @@ class RunService:
         EXECUTING, ...), so ownership - not `status = 'RUNNING'` - is the
         contract the keepalive relies on.
         """
-        with session_scope() as session:
+        with self._scope() as session:
             result = session.execute(
                 text(
                     "UPDATE platform.analysis_runs"
@@ -478,7 +491,7 @@ class RunService:
     # ---------------------------------------------------------------- stages
     def mark_stage_started(self, run_id: str, stage: str) -> None:
         status = STAGE_TO_STATUS[stage]
-        with session_scope() as session:
+        with self._scope() as session:
             self._require(session, run_id)
             session.execute(
                 text(
@@ -506,7 +519,7 @@ class RunService:
         payload: Mapping[str, Any] | None = None,
     ) -> None:
         terminal = stage == STAGE_REPORT
-        with session_scope() as session:
+        with self._scope() as session:
             run = self._require(session, run_id)
             if terminal:
                 session.execute(
@@ -563,7 +576,7 @@ class RunService:
     ) -> None:
         if status not in TERMINAL_STATUSES:
             raise ValueError(f"{status} is not a terminal status")
-        with session_scope() as session:
+        with self._scope() as session:
             run = self._require(session, run_id)
             session.execute(
                 text(
@@ -601,7 +614,7 @@ class RunService:
             )
 
     def store_plan(self, run_id: str, plan: Mapping[str, Any]) -> None:
-        with session_scope() as session:
+        with self._scope() as session:
             self._require(session, run_id)
             session.execute(
                 text(
@@ -665,7 +678,7 @@ class RunService:
         if batch_size < 1:
             raise ValueError("batch_size must be at least 1")
         if dry_run:
-            with session_scope() as session:
+            with self._scope() as session:
                 run_ids = self._expired_run_ids(session, retention_days)
                 dependent = self._dependent_counts(session, run_ids)
                 return PurgeReport(
@@ -689,7 +702,7 @@ class RunService:
             "idempotency_keys": 0,
         }
         while True:
-            with session_scope() as session:
+            with self._scope() as session:
                 run_ids = self._expired_run_ids(
                     session, retention_days, limit=batch_size
                 )
@@ -704,7 +717,7 @@ class RunService:
             totals["idempotency_keys"] += deleted.get("idempotency_keys", 0)
 
         # Keys that never belonged to a purged run still age out by themselves.
-        with session_scope() as session:
+        with self._scope() as session:
             result = session.execute(
                 text(
                     "DELETE FROM platform.idempotency_keys"
@@ -768,7 +781,7 @@ class RunService:
         seconds = older_than_seconds or self._settings.stale_heartbeat_seconds
         attempts = max_attempts or self._settings.max_attempts
         recovered = 0
-        with session_scope() as session:
+        with self._scope() as session:
             rows = session.execute(
                 text(
                     "SELECT id, tenant_id, attempt FROM platform.analysis_runs"

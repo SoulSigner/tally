@@ -388,6 +388,7 @@ OPT-01 心跳续期
 | 2026-11-28 | v1.33 | OPT-50 远端 CI run 46136063398 全绿（npm audit 0；bundle 63.54/67.51 kB；backend 706 passed + 2 skipped、93.71%；frontend 48s；docker 40s） |
 | 2026-11-28 | v1.34 | OPT-36 完成（snapshot_id 稳定哈希；execute 所有查询共享 REPEATABLE READ 事务，verify 复用、report 前关闭；resume 断言 ID 不变；unit 405 passed） |
 | 2026-11-28 | v1.35 | OPT-36 远端 CI run 46154091523 全绿（backend 709 passed + 2 skipped、93.72%；frontend 27s；docker 42s） |
+| 2026-11-28 | v1.36 | OPT-37 完成（platform 8 表 RLS；app 请求级 `app.tenant_id`；worker `tally_worker` BYPASSRLS；登录 admin、审计链 SECURITY DEFINER；backend 732 passed） |
 
 ---
 
@@ -424,10 +425,11 @@ OPT-01 心跳续期
 | OPT-39 | 前端路由级懒加载 + 包体预算 | P2 | **完成**（三页 + ReportPanel 懒加载；首屏 entry 57.80 kB gzip / total 61.77 kB；`check:bundle` 预算 70/80 进 CI；见 docs/03 §25.45、docs/05 §2.51） |
 | OPT-50 | React Router v7 升级 | P1 | **完成**（`react-router-dom@7.18.7`；npm audit moderate 0；契约测试拒绝 v6；entry 63.54/67.51 kB gzip 仍在预算内；见 docs/03 §25.46、docs/05 §2.52） |
 | OPT-36 | 快照语义：稳定 `snapshot_id` + run 级 reader 事务 | P2 | **完成**（ID 改为 tenant/data_version/rule_version/period 稳定哈希；execute 所有查询共享 REPEATABLE READ 事务，verify 复用并在 report 前关闭；resume 断言 ID 不变；见 docs/03 §25.47、docs/05 §2.53） |
+| OPT-37 | platform 表 RLS + worker 服务角色 | P3 | **完成**（8 张 platform 表 RLS；app 请求级 tenant，worker `tally_worker` BYPASSRLS；登录 admin、审计链 SECURITY DEFINER；见 docs/03 §25.48、docs/05 §2.54） |
 
 > OPT-36 起为条件/候选任务，见 §12.5；§11 只保留状态。
 >
-> **§12 状态：Wave A/B + OPT-42…OPT-50 + OPT-36 + OPT-39 完成；OPT-37/38 条件任务未启动。**
+> **§12 状态：Wave A/B + OPT-42…OPT-50 + OPT-36 + OPT-37 + OPT-39 完成；OPT-38 条件任务未启动。**
 
 ---
 
@@ -447,7 +449,7 @@ OPT-01 心跳续期
 | 评测（真实 DeepSeek） | **20/20（完成类 18/18 + 拒绝类 2/2）**、12/12、P50 **7,197** / P90 **12,427** / P95 **13,649 ms**、35 次成功调用（plan_spec 18 / report 17）、fallback 3/18（16.7%；空回答 2 + 数字不合规 1）；P95 在 15s 目标内 |
 | 迁移 | HEAD `0010_perf_indexes`（7 索引 + 冗余索引清理） |
 | 部署 | compose `db/api/worker/reaper`；CI 三 job 全绿；本机 Docker Hub 已配置 registry mirror |
-| 已知债务 | docs/04 的 token/测试数仍手写、platform 表无 RLS、JWT 无法撤销、真实模型空回答 2/18 + 数字不合规 1/18、成本未配单价、devDependencies（vitest/tinypool）仍有 dev-only 公告 |
+| 已知债务 | docs/04 的 token/测试数仍手写、JWT 无法撤销、真实模型空回答 2/18 + 数字不合规 1/18、成本未配单价、devDependencies（vitest/tinypool）仍有 dev-only 公告 |
 
 ### 12.2 计划原则
 
@@ -735,7 +737,7 @@ OPT-01 心跳续期
 | ID | 任务 | 优先级 | 触发条件 | 估算 |
 |---|---|---|---|---|
 | OPT-36 | 快照语义：稳定 `snapshot_id` + run 级 reader 事务 | P2 | **完成**（2026-11-28；见 docs/03 §25.47、docs/05 §2.53） |
-| OPT-37 | platform 表 RLS（应用层 WHERE 之外的 DB 防线） | P3 | 明确要讲“DB 层租户隔离覆盖 platform”时 | 8 h |
+| OPT-37 | platform 表 RLS（应用层 WHERE 之外的 DB 防线） | P3 | **完成**（2026-11-28；见 docs/03 §25.48、docs/05 §2.54） |
 | OPT-38 | JWT 撤销/登出黑名单 + active/role 回查 | P3 | 安全叙事需要“登出即失效”时 | 4 h |
 | OPT-39 | 前端路由级懒加载 + 包体预算（拆 react-markdown） | P2 | 首屏性能成为演示重点时 | 4 h |
 | OPT-40 | 远端 CI 首跑（GitHub Actions 绿色 + 徽章） | P0（外部） | 仓库配置 remote 后 | 2 h |
@@ -743,7 +745,9 @@ OPT-01 心跳续期
 
 **OPT-36 要点**：`snapshot_id` 改为 `(tenant,data_version,rule_version,period)` 的稳定哈希；executor 在 run 级复用一个 `REPEATABLE READ READ ONLY` 连接/事务，而不是每条 SQL 新建连接；测试两条查询看到同一快照、resume 不改变 snapshot_id。
 
-**OPT-37 要点**：`platform.*` 目前靠应用层 `WHERE tenant_id`；加 RLS 需要 app 角色在事务内 `SET LOCAL app.tenant_id`，worker/admin 路径要显式上下文；先写跨租户集成测试，再迁移；风险高，建议单独一轮。
+**OPT-37 要点**：2026-11-28 已完成。`platform.*` 的 8 张租户表加 RLS；API 在事务内注入
+`app.tenant_id`，worker 用独立 `tally_worker` BYPASSRLS 角色，登录用 admin 会话，
+审计链用 `SECURITY DEFINER` 的 `last_audit_hash()`；跨租户 run 改为 404。见 docs/03 §25.48。
 
 **OPT-38 要点**：`users.token_version` 或 `revoked_jti` 表；logout 递增/插入；`get_current_user` 每请求回查（60 s 缓存）；测试登出后旧 token 401、角色变更即时生效。
 
@@ -757,7 +761,7 @@ OPT-01 心跳续期
 | Q2 | 可观测性用 JSON 端点还是 Prometheus 依赖 | OPT-33 | JSON 端点，零新依赖 |
 | Q3 | CSP 是否直接强制，还是先 Report-Only | OPT-34 | 先 Report-Only 一轮，再强制 |
 | Q4 | worker 扩展用 `--scale` 还是 compose `deploy.replicas` | OPT-35 | 文档化 `--scale`，不引入 Swarm |
-| Q5 | platform 表是否要 RLS | OPT-37 | 默认文档化限制，不加 RLS |
+| Q5 | platform 表是否要 RLS | OPT-37 | **已决定：加 RLS**；app 请求级 tenant，worker 独立 BYPASSRLS 角色，登录 admin |
 | Q6 | 是否接受 JWT 每请求回查/撤销表 | OPT-38 | 若做，用 `token_version` + 60s 缓存 |
 | Q7 | 是否接受路由懒加载带来的 Suspense 改动 | OPT-39 | 接受；设包体预算 |
 | Q8 | 远端仓库/CI 何时可用 | OPT-40 | 外部阻塞，保持本地等价命令 |

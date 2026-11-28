@@ -16,7 +16,7 @@ from typing import Any
 
 from sqlalchemy import text
 
-from app.db.session import get_session_factory
+from app.db.session import get_session_factory, reset_tenant_id, set_tenant_id
 from app.services.audit import AuditService
 
 DEFAULT_TTL_SECONDS = 10.0
@@ -47,83 +47,90 @@ class OpsMetricsService:
         return payload
 
     def _build(self, tenant_id: str) -> dict[str, Any]:
-        with get_session_factory()() as session:
-            queue = (
-                session.execute(
-                    text(
-                        "SELECT"
-                        "  count(*) FILTER (WHERE available_at <= now()) AS queued,"
-                        "  count(*) FILTER (WHERE available_at > now()) AS delayed,"
-                        "  COALESCE(EXTRACT(EPOCH FROM ("
-                        "    now() - min(created_at) FILTER (WHERE available_at <= now())"
-                        "  )), 0) AS oldest_queued_age_s"
-                        " FROM platform.analysis_runs"
-                        " WHERE tenant_id = :tenant_id AND status = 'QUEUED'"
-                    ),
-                    {"tenant_id": tenant_id},
-                )
-                .mappings()
-                .one()
+        token = set_tenant_id(tenant_id)
+        try:
+            with get_session_factory()() as session:
+                return self._build_with_session(session, tenant_id)
+        finally:
+            reset_tenant_id(token)
+
+    def _build_with_session(self, session: Any, tenant_id: str) -> dict[str, Any]:
+        queue = (
+            session.execute(
+                text(
+                    "SELECT"
+                    "  count(*) FILTER (WHERE available_at <= now()) AS queued,"
+                    "  count(*) FILTER (WHERE available_at > now()) AS delayed,"
+                    "  COALESCE(EXTRACT(EPOCH FROM ("
+                    "    now() - min(created_at) FILTER (WHERE available_at <= now())"
+                    "  )), 0) AS oldest_queued_age_s"
+                    " FROM platform.analysis_runs"
+                    " WHERE tenant_id = :tenant_id AND status = 'QUEUED'"
+                ),
+                {"tenant_id": tenant_id},
             )
-            status_rows = (
-                session.execute(
-                    text(
-                        "SELECT status, count(*) AS count"
-                        " FROM platform.analysis_runs"
-                        " WHERE tenant_id = :tenant_id"
-                        " GROUP BY status"
-                    ),
-                    {"tenant_id": tenant_id},
-                )
-                .mappings()
-                .all()
+            .mappings()
+            .one()
+        )
+        status_rows = (
+            session.execute(
+                text(
+                    "SELECT status, count(*) AS count"
+                    " FROM platform.analysis_runs"
+                    " WHERE tenant_id = :tenant_id"
+                    " GROUP BY status"
+                ),
+                {"tenant_id": tenant_id},
             )
-            latency = (
-                session.execute(
-                    text(
-                        "SELECT"
-                        "  COALESCE(percentile_cont(0.5) WITHIN GROUP"
-                        "    (ORDER BY e.duration_ms), 0) AS p50,"
-                        "  COALESCE(percentile_cont(0.95) WITHIN GROUP"
-                        "    (ORDER BY e.duration_ms), 0) AS p95,"
-                        "  count(*) AS samples"
-                        " FROM platform.run_events e"
-                        " JOIN platform.analysis_runs r ON r.id = e.run_id"
-                        " WHERE r.tenant_id = :tenant_id"
-                        "   AND e.event_type = 'stage_completed'"
-                        "   AND e.duration_ms IS NOT NULL"
-                        "   AND e.created_at > now() - make_interval(hours => :hours)"
-                    ),
-                    {"tenant_id": tenant_id, "hours": LATENCY_WINDOW_HOURS},
-                )
-                .mappings()
-                .one()
+            .mappings()
+            .all()
+        )
+        latency = (
+            session.execute(
+                text(
+                    "SELECT"
+                    "  COALESCE(percentile_cont(0.5) WITHIN GROUP"
+                    "    (ORDER BY e.duration_ms), 0) AS p50,"
+                    "  COALESCE(percentile_cont(0.95) WITHIN GROUP"
+                    "    (ORDER BY e.duration_ms), 0) AS p95,"
+                    "  count(*) AS samples"
+                    " FROM platform.run_events e"
+                    " JOIN platform.analysis_runs r ON r.id = e.run_id"
+                    " WHERE r.tenant_id = :tenant_id"
+                    "   AND e.event_type = 'stage_completed'"
+                    "   AND e.duration_ms IS NOT NULL"
+                    "   AND e.created_at > now() - make_interval(hours => :hours)"
+                ),
+                {"tenant_id": tenant_id, "hours": LATENCY_WINDOW_HOURS},
             )
-            llm = (
-                session.execute(
-                    text(
-                        "SELECT"
-                        "  count(*) FILTER"
-                        "    (WHERE e.payload_json->>'model' IS NOT NULL) AS calls,"
-                        "  COALESCE(sum("
-                        "    (e.payload_json->>'prompt_tokens')::bigint), 0) AS prompt_tokens,"
-                        "  COALESCE(sum("
-                        "    (e.payload_json->>'completion_tokens')::bigint), 0) AS completion_tokens,"
-                        "  COALESCE(avg(CASE"
-                        "    WHEN e.payload_json->>'used_fallback' = 'true'"
-                        "    THEN 1.0 ELSE 0.0 END), 0) AS fallback_rate"
-                        " FROM platform.run_events e"
-                        " JOIN platform.analysis_runs r ON r.id = e.run_id"
-                        " WHERE r.tenant_id = :tenant_id"
-                        "   AND e.stage IN ('plan', 'report')"
-                        "   AND e.event_type = 'stage_completed'"
-                        "   AND e.created_at > now() - make_interval(hours => :hours)"
-                    ),
-                    {"tenant_id": tenant_id, "hours": LATENCY_WINDOW_HOURS},
-                )
-                .mappings()
-                .one()
+            .mappings()
+            .one()
+        )
+        llm = (
+            session.execute(
+                text(
+                    "SELECT"
+                    "  count(*) FILTER"
+                    "    (WHERE e.payload_json->>'model' IS NOT NULL) AS calls,"
+                    "  COALESCE(sum("
+                    "    (e.payload_json->>'prompt_tokens')::bigint), 0) AS prompt_tokens,"
+                    "  COALESCE(sum("
+                    "    (e.payload_json->>'completion_tokens')::bigint), 0) AS completion_tokens,"
+                    "  COALESCE(avg(CASE"
+                    "    WHEN e.payload_json->>'used_fallback' = 'true'"
+                    "    THEN 1.0 ELSE 0.0 END), 0) AS fallback_rate"
+                    " FROM platform.run_events e"
+                    " JOIN platform.analysis_runs r ON r.id = e.run_id"
+                    " WHERE r.tenant_id = :tenant_id"
+                    "   AND e.stage IN ('plan', 'report')"
+                    "   AND e.event_type = 'stage_completed'"
+                    "   AND e.created_at > now() - make_interval(hours => :hours)"
+                ),
+                {"tenant_id": tenant_id, "hours": LATENCY_WINDOW_HOURS},
             )
+            .mappings()
+            .one()
+        )
 
         workers, reaper = self._poll_markers()
         audit_ok = AuditService().verify_chain().ok

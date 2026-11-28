@@ -13,6 +13,7 @@ from uuid import uuid4
 
 import pytest
 
+from app.db.session import worker_scope
 from app.domain.context import ExecutionContext
 from app.domain.plan_spec_agent import PlanSpecAgent, PlanSpecOutcome
 from app.domain.queryspec import QuerySpec
@@ -146,7 +147,8 @@ def test_a_resumed_run_uses_the_persisted_query_specs(
     finished = runs.get_run_internal(claimed.id)
     assert finished.status == "COMPLETED"
 
-    evidence = EvidenceService().load(claimed.id)
+    with worker_scope():
+        evidence = EvidenceService().load(claimed.id)
     drill = next(item for item in evidence if item["query_key"] == "drill_channel")
     assert drill["result"]
     assert all(str(row["dimension_value"]).startswith("r-") for row in drill["result"])
@@ -177,7 +179,8 @@ def test_a_crash_after_plan_reloads_the_specs_from_the_plan_payload(
 
     finished = runs.get_run_internal(claimed.id)
     assert finished.status == "COMPLETED"
-    evidence = EvidenceService().load(claimed.id)
+    with worker_scope():
+        evidence = EvidenceService().load(claimed.id)
     drill = next(item for item in evidence if item["query_key"] == "drill_channel")
     assert drill["result"]
     assert all(str(row["dimension_value"]).startswith("r-") for row in drill["result"])

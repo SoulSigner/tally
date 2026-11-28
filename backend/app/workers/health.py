@@ -18,7 +18,7 @@ from datetime import UTC, datetime
 from sqlalchemy import text
 
 from app.core.canonical import canonical_json
-from app.db.session import get_session_factory, session_scope
+from app.db.session import get_session_factory, session_scope, worker_scope
 
 WORKER_POLL_KEY = "worker_last_poll"
 REAPER_POLL_KEY = "reaper_last_poll"
@@ -37,7 +37,7 @@ def worker_poll_key(worker_id: str) -> str:
 
 
 def _write_marker(key: str, payload: dict[str, object]) -> None:
-    with session_scope() as session:
+    with worker_scope(), session_scope() as session:
         session.execute(
             text(
                 "INSERT INTO platform.app_meta (key, value)"
@@ -80,7 +80,7 @@ def _parse_marker(raw: object) -> dict[str, object] | None:
 
 
 def _read_worker_markers() -> list[tuple[str, dict[str, object] | None]]:
-    with get_session_factory()() as session:
+    with worker_scope(), get_session_factory()() as session:
         session.execute(text("SELECT 1"))
         rows = (
             session.execute(
@@ -97,7 +97,7 @@ def _read_worker_markers() -> list[tuple[str, dict[str, object] | None]]:
 
 
 def _read_marker(key: str) -> dict[str, object] | None:
-    with get_session_factory()() as session:
+    with worker_scope(), get_session_factory()() as session:
         session.execute(text("SELECT 1"))
         raw = session.execute(
             text("SELECT value FROM platform.app_meta WHERE key = :key"),
@@ -119,7 +119,7 @@ def _marker_moment(payload: dict[str, object]) -> tuple[str, datetime] | None:
 
 
 def _has_active_run(window_seconds: float) -> bool:
-    with get_session_factory()() as session:
+    with worker_scope(), get_session_factory()() as session:
         return (
             session.execute(
                 text(

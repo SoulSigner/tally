@@ -25,6 +25,7 @@ import yaml
 
 from app.config import get_settings
 from app.core.errors import UnsupportedPeriod
+from app.db.session import worker_scope
 from app.domain.compiler import CompiledQuery, SqlCompiler
 from app.domain.context import ExecutionContext
 from app.domain.plan import AnalysisPlan, PlanWithSpecs
@@ -630,6 +631,11 @@ def _cost_text(result: dict[str, Any]) -> str:
 
 
 def run_eval(limit: int | None = None, provider: str | None = None) -> dict[str, Any]:
+    with worker_scope():
+        return _run_eval(limit=limit, provider=provider)
+
+
+def _run_eval(limit: int | None = None, provider: str | None = None) -> dict[str, Any]:
     golden = load_golden()
     questions = load_yaml(QUESTIONS_PATH)["questions"]
     attacks = load_yaml(ATTACKS_PATH)["attacks"]

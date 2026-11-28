@@ -38,7 +38,9 @@ def get_auth_service(settings: Annotated[Settings, Depends(get_settings)]) -> Au
 
 
 def get_run_service(settings: Annotated[Settings, Depends(get_settings)]) -> RunService:
-    return RunService(settings=settings)
+    # Explicit app-role factory: RunService defaults to the worker role for
+    # CLI/worker callers.
+    return RunService(session_factory=get_session_factory(), settings=settings)
 
 
 def get_current_user(

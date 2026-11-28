@@ -140,7 +140,7 @@ def test_unknown_evidence_is_404(
     assert response.json()["error"]["code"] == "EVIDENCE_NOT_FOUND"
 
 
-def test_cross_tenant_results_are_forbidden(
+def test_cross_tenant_results_are_not_visible(
     client: TestClient,
     analyst_headers: dict[str, str],
     globex_headers: dict[str, str],
@@ -149,13 +149,13 @@ def test_cross_tenant_results_are_forbidden(
     run_id = complete_run(client, analyst_headers, admin_conn)
     assert (
         client.get(f"/api/v1/analyses/{run_id}/report", headers=globex_headers).status_code
-        == 403
+        == 404
     )
     assert (
         client.get(
             f"/api/v1/analyses/{run_id}/evidence/control_totals", headers=globex_headers
         ).status_code
-        == 403
+        == 404
     )
 
 

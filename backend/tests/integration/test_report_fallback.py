@@ -12,6 +12,7 @@ from uuid import uuid4
 
 import pytest
 
+from app.db.session import worker_scope
 from app.domain.report import ReportWriter
 from app.graph.workflow import build_dependencies
 from app.llm.mock import MockLLMProvider
@@ -69,7 +70,8 @@ def test_a_report_with_unverified_numbers_falls_back_instead_of_failing(
     finished = runs.get_run_internal(run.id)
     assert finished.status == "COMPLETED"
 
-    report = ReportService().load(run.id)
+    with worker_scope():
+        report = ReportService().load(run.id)
     assert report is not None
     assert "999,999.99" not in report["markdown"]
     assert "¥8,792,000.00" in report["markdown"]

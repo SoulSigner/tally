@@ -156,7 +156,7 @@ cd frontend; npm run build                               → 成功（dist JS 38
 - `python -m app.scripts.seed_demo_failures` 连跑两次仍是 3 条（固定 id），全部终态、无持锁；
 - 3 条演示 run 的 `query_evidence` / `claims` / `reports` 均为 0 行，worker `claim_next` 领不到；
 - `GET /api/v1/analyses` 返回 `is_demo=true`；BLOCKED 详情含 `govern/stage_failed` 事件与公开错误码；
-- globex 租户列表不含演示 run，直接访问 403；前端列表出现“演示样例”标签。
+- globex 租户列表不含演示 run，直接访问 404（RLS 隐藏行）；前端列表出现“演示样例”标签。
 
 ### 2.12 迭代验证（OPT-08 PII 输出扫描，2026-11-26）
 
@@ -1114,6 +1114,36 @@ mypy → Success: no issues found in 43 source files
 
 > snapshot_id 描述快照身份，不等于“数据库永远冻结”；新 run 仍会在新事务中读取当前数据。
 > execute 批次失败会整批回滚，resume 重跑缺失查询。
+
+### 2.54 迭代验证（OPT-37 platform RLS + worker 角色，2026-11-28）
+
+```text
+alembic upgrade head → 0011_platform_rls, 0012_audit_hash_fn
+pytest -m "not llm" -q → 732 passed, 2 deselected
+
+test_rls.py → 18 passed
+  app + tenant 只见本租户 users/runs/events/idempotency
+  app 无 tenant → 6 张 platform 表均 0 行
+  app 跨租户 INSERT → InsufficientPrivilege
+  worker BYPASSRLS → 可跨租户读 users
+test_schema.py → 113 passed（platform RLS policy / worker 角色）
+test_audit_chain_integration.py → 5 passed（全局链、篡改、并发）
+test_ops_metrics.py → 5 passed
+test_api.py → 23 passed（登录/创建/跨租户 404）
+ruff / mypy → 通过
+```
+
+关键断言：
+
+- 8 张 platform 表 `relrowsecurity = true`，policy 引用 `app.tenant_id`；
+- `tally_app` / `tally_reader` `rolbypassrls = false`；`tally_worker` 为 true；
+- API middleware 把 JWT tenant 写入 ContextVar，`after_begin` 注入事务；
+- 登录走 admin 会话，RLS 不阻断跨租户 email 查找；
+- 审计链 `last_audit_hash()` 只暴露一个哈希，app 仍不能读其他租户审计行；
+- 跨租户 run 由 403 改为 **404 `RUN_NOT_FOUND`**，不泄露存在性；审计参数跨租户仍 403。
+
+> `tally_worker` 是受信任的跨租户角色；生产需独立凭据与网络边界。`app_meta`/`eval_runs`
+> 是全局表，刻意不加 RLS。
 
 ---
 

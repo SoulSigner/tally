@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.db.session import worker_scope
 from app.domain.stages import STAGE_PLAN, STAGE_QUERY_PLAN
 from app.graph.build import build_analysis_graph
 from app.graph.nodes import StageDependencies, build_nodes
@@ -79,13 +80,14 @@ def execute_run(
     graph: Any | None = None,
 ) -> AnalysisState:
     compiled_graph = graph or build_analysis_graph(build_nodes(deps))
-    state = build_state(run, deps, deps.runs)
-    try:
-        final: AnalysisState = compiled_graph.invoke(
-            state, config={"configurable": {"run_id": run.id}}
-        )
-        return final
-    finally:
-        # A failed stage between execute and verify must not leak a reader
-        # transaction into the next run handled by this worker.
-        deps.executor.close(run.id)  # type: ignore[union-attr]
+    with worker_scope():
+        state = build_state(run, deps, deps.runs)
+        try:
+            final: AnalysisState = compiled_graph.invoke(
+                state, config={"configurable": {"run_id": run.id}}
+            )
+            return final
+        finally:
+            # A failed stage between execute and verify must not leak a reader
+            # transaction into the next run handled by this worker.
+            deps.executor.close(run.id)  # type: ignore[union-attr]

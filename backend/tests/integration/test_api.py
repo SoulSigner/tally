@@ -235,7 +235,7 @@ def test_unknown_run_is_404(client: TestClient, acme_login: dict[str, Any]) -> N
     assert response.json()["error"]["code"] == "RUN_NOT_FOUND"
 
 
-def test_cross_tenant_run_access_is_forbidden(
+def test_cross_tenant_run_access_is_not_visible(
     client: TestClient,
     acme_login: dict[str, Any],
     globex_login: dict[str, Any],
@@ -248,8 +248,10 @@ def test_cross_tenant_run_access_is_forbidden(
     response = client.get(
         f"/api/v1/analyses/{created['run_id']}", headers=auth_header(globex_login)
     )
-    assert response.status_code == 403
-    assert response.json()["error"]["code"] == "TENANT_MISMATCH"
+    # RLS hides the row, so the API returns 404 rather than revealing that the
+    # run exists in another tenant (the old app-layer check returned 403).
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "RUN_NOT_FOUND"
 
 
 def test_events_support_after_seq_filter(

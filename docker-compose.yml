@@ -6,6 +6,7 @@ x-app-environment: &app-environment
   DATABASE_URL: postgresql+psycopg://tally_app:dev_app_password@db:5432/tally
   READER_DATABASE_URL: postgresql+psycopg://tally_reader:dev_reader_password@db:5432/tally
   ADMIN_DATABASE_URL: postgresql+psycopg://tally_admin:${POSTGRES_ADMIN_PASSWORD:-dev_admin_password}@db:5432/tally
+  WORKER_DATABASE_URL: postgresql+psycopg://tally_worker:dev_worker_password@db:5432/tally
   JWT_SECRET: ${JWT_SECRET:-dev-only-jwt-secret-change-me-0123456789}
   JWT_TTL_MINUTES: ${JWT_TTL_MINUTES:-30}
   LLM_PROVIDER: ${LLM_PROVIDER:-mock}

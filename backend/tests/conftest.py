@@ -81,6 +81,11 @@ def reader_dsn(settings: Settings) -> str:
 
 
 @pytest.fixture(scope="session")
+def worker_dsn(settings: Settings) -> str:
+    return to_dsn(settings.worker_database_url)
+
+
+@pytest.fixture(scope="session")
 def app_dsn(settings: Settings) -> str:
     return to_dsn(settings.database_url)
 

@@ -125,8 +125,8 @@ def test_demo_runs_stay_inside_their_tenant(
     assert not [run for run in listed.json()["runs"] if run["is_demo"]]
 
     response = client.get("/api/v1/analyses/run_demo_blocked", headers=auth_header(globex))
-    assert response.status_code == 403
-    assert response.json()["error"]["code"] == "TENANT_MISMATCH"
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "RUN_NOT_FOUND"
 
 
 def test_the_cli_seeds_and_prints_the_ids(capsys: pytest.CaptureFixture[str]) -> None:
