@@ -245,11 +245,18 @@ class Verifier:
         )
         return queries
 
-    def verify(self, ctx: ExecutionContext, expected: ExpectedSnapshot) -> VerificationReport:
+    def verify(
+        self,
+        ctx: ExecutionContext,
+        expected: ExpectedSnapshot,
+        *,
+        snapshot_id: str | None = None,
+    ) -> VerificationReport:
         checks: list[VerificationCheck] = []
         results: dict[str, dict[str, Any]] = {}
         row_sets: dict[str, list[dict[str, Any]]] = {}
         dimension = expected.drilldown_dimension or "channel"
+        verification_snapshot = snapshot_id or f"verify_{ctx.run_id}"
         for index, query in enumerate(self.build_queries(ctx, dimension), start=1):
             decision = self.guard.evaluate(query, ctx, queries_in_run=index)
             if not decision.allowed:
@@ -261,7 +268,7 @@ class Verifier:
                     )
                 )
                 return VerificationReport(status="FAILED", checks=tuple(checks), residual_cents=0)
-            evidence = self.executor.execute(query, ctx, snapshot_id=f"verify_{ctx.run_id}")
+            evidence = self.executor.execute(query, ctx, snapshot_id=verification_snapshot)
             rows = list(evidence.result)
             row_sets[query.query_key] = rows
             if len(rows) == 1:

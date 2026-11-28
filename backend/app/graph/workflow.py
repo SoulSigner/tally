@@ -80,7 +80,12 @@ def execute_run(
 ) -> AnalysisState:
     compiled_graph = graph or build_analysis_graph(build_nodes(deps))
     state = build_state(run, deps, deps.runs)
-    final: AnalysisState = compiled_graph.invoke(
-        state, config={"configurable": {"run_id": run.id}}
-    )
-    return final
+    try:
+        final: AnalysisState = compiled_graph.invoke(
+            state, config={"configurable": {"run_id": run.id}}
+        )
+        return final
+    finally:
+        # A failed stage between execute and verify must not leak a reader
+        # transaction into the next run handled by this worker.
+        deps.executor.close(run.id)  # type: ignore[union-attr]

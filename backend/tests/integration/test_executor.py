@@ -122,6 +122,46 @@ def test_evidence_hashes_are_stable_across_runs(
     assert first.result == second.result
 
 
+def test_execute_many_shares_one_snapshot(
+    seeded_database: None, executor: ReaderExecutor
+) -> None:
+    queries = [
+        CompiledQuery(
+            query_key=f"snapshot_{index}",
+            sql="SELECT pg_current_snapshot()::text AS snapshot",
+            params={},
+            purpose="snapshot-test",
+        )
+        for index in range(2)
+    ]
+
+    evidence = executor.execute_many(queries, make_ctx(), "snap-shared")
+
+    assert [item.snapshot_id for item in evidence] == ["snap-shared", "snap-shared"]
+    assert evidence[0].result[0]["snapshot"] == evidence[1].result[0]["snapshot"]
+
+
+def test_run_session_reuses_one_snapshot_across_execute_calls(
+    seeded_database: None, executor: ReaderExecutor
+) -> None:
+    query = CompiledQuery(
+        query_key="snapshot_run",
+        sql="SELECT pg_current_snapshot()::text AS snapshot",
+        params={},
+        purpose="snapshot-test",
+    )
+    ctx = make_ctx()
+
+    executor.begin(ctx, "snap-run")
+    try:
+        first = executor.execute(query, ctx, "snap-run")
+        second = executor.execute(query, ctx, "snap-run")
+    finally:
+        executor.close(ctx.run_id)
+
+    assert first.result[0]["snapshot"] == second.result[0]["snapshot"]
+
+
 def test_row_limit_is_enforced(seeded_database: None, settings) -> None:
     limited = ReaderExecutor(
         reader_dsn=settings.reader_database_url.replace("postgresql+psycopg://", "postgresql://"),

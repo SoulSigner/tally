@@ -4416,3 +4416,70 @@ npm audit --omit=dev --audit-level=moderate → found 0 vulnerabilities
 - 未做真实浏览器全流程回归；依赖现有 69 条组件/路由测试与截图脚本；
 - `--omit=dev` 审计为 0，但 devDependencies 中 vitest/tinypool/glob 仍有 dev-only 公告；
   升级 vitest 4 / coverage-v8 5 属于独立 breaking 任务，本轮不做。
+
+### 25.47 OPT-36 快照语义：稳定 ID + run 级 reader 事务（完成，2026-11-28）
+
+**行为**：
+
+- `snapshot_id` 从 `(data_version, as_of, rule_version, tenant)` 改为
+  `(tenant, data_version, rule_version, period)` 的稳定哈希，不再随时间变化；
+- `ReaderExecutor` 增加 run 级 reader session：`begin()` 打开
+  `REPEATABLE READ READ ONLY` 事务，`execute_many()` 在同一事务里执行整批查询；
+  execute 阶段打开，analyze 后由 verify 复用，verify 结束/异常时关闭，report LLM 前不再持有事务；
+- verify 查询也使用 run 的 `snapshot_id`（不再用 `verify_{run_id}`）；
+- `execute_run()` 的 `finally` 兜底关闭 session，避免 worker 复用时泄漏。
+
+**问题证据**：
+
+- 旧 `_snapshot_id` 包含 `as_of=now()`，同一租户/期间/数据版本重复创建也会得到不同 ID；
+- 旧 executor 每条 SQL 新建连接和事务，两条查询之间可能看到不同数据库快照；
+- resume 只验证了证据复用，没有断言 `snapshot_id` 不变。
+
+**实现**：
+
+| 位置 | 变更 |
+|---|---|
+| `services/runs.py` | `_snapshot_id(tenant, data_version, rule_version, period)`；`create_run` 传 `period_value`；移除 `as_of` 和未用的 `now` |
+| `domain/executor.py` | `begin()` / `close()` / `execute_many()`；session 缓存按 `run_id`；`_execute_one()` 复用连接 |
+| `graph/nodes.py` | execute 阶段 `begin` + `execute_many`；verify 阶段复用 session 并在 `finally` 关闭；verify 传 run snapshot |
+| `domain/verifier.py` | `verify(..., snapshot_id=None)`；默认仍兼容 `verify_{run_id}` |
+| `graph/workflow.py` | `execute_run` finally 关闭 run session |
+| 测试 | 新增 `test_snapshot_semantics.py`；executor 两条集成测试；worker resume 断言 snapshot 不变 |
+
+**TDD 证据**：
+
+```text
+RED：
+pytest backend/tests/unit/test_snapshot_semantics.py -q
+  → TypeError: _snapshot_id() got an unexpected keyword argument 'period'
+
+GREEN：
+pytest backend/tests/unit/test_snapshot_semantics.py -q → 1 passed
+pytest backend/tests/unit -q → 405 passed
+
+集成：
+pytest backend/tests/integration/test_executor.py -q -k 'execute_many or run_session'
+  → 2 passed（两条查询 pg_current_snapshot() 相同；begin 后两次 execute 相同）
+pytest backend/tests/integration/test_worker.py::test_resume_after_execute_reuses_evidence
+  → 1 passed（resumed.snapshot_id == snapshot_before）
+ruff check backend → All checks passed
+mypy → Success: no issues found in 43 source files
+```
+
+**语义说明**：
+
+- “同一快照”指 execute 阶段所有查询在同一个 REPEATABLE READ 事务中读取；
+  verify 复用同一事务；report 不再读数据库，事务在 report LLM 前关闭；
+- `snapshot_id` 只描述数据/规则/租户/期间，不声称数据库在任意时刻都冻结；
+  数据库变更后重复创建会得到相同 ID，但新 run 会开启新事务读到新数据——这是
+  “快照身份”与“事务可见性”分离的刻意设计；
+- execute 批次失败时整批回滚（不保存部分证据），resume 会重跑缺失查询；
+  旧实现逐条保存，失败时可能留下部分证据。
+
+**已知限制**：
+
+- 事务跨 execute → analyze → verify，期间持有只读事务的 snapshot（WAL/旧版本保留）；
+  analyze 是确定性计算，耗时短；report LLM 前已关闭；
+- `execute` 单查询仍可独立使用（verifier 外部调用时），此时是单语句事务；
+- 长事务在极端并发写入下可能增加 vacuum 压力；
+- 本地集成测试因宿主 Docker I/O 很慢（2 条 398s，resume 660s），CI 仍会跑完整套件。

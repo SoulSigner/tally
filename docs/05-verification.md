@@ -1082,6 +1082,38 @@ npm audit --omit=dev --audit-level=moderate → found 0 vulnerabilities
 > `npm audit --omit=dev` 为 0；devDependencies（vitest/tinypool/glob）仍有 dev-only 公告，
 > 升级 vitest 4 / coverage-v8 5 属于独立 breaking 任务。
 
+### 2.53 迭代验证（OPT-36 快照语义，2026-11-28）
+
+```text
+pytest backend/tests/unit/test_snapshot_semantics.py -q
+  → RED TypeError（缺少 period 参数）
+  → GREEN 1 passed
+pytest backend/tests/unit -q → 405 passed
+
+pytest backend/tests/integration/test_executor.py -q \
+  -k 'execute_many or run_session' → 2 passed
+  - execute_many 两条查询 pg_current_snapshot() 相同
+  - begin 后两次 execute 的 snapshot 相同
+
+pytest backend/tests/integration/test_worker.py::test_resume_after_execute_reuses_evidence
+  → 1 passed（snapshot_id 不变、证据不重复）
+
+ruff check backend → All checks passed
+mypy → Success: no issues found in 43 source files
+```
+
+关键断言：
+
+- `_snapshot_id` 对同一 `(tenant,data_version,rule_version,period)` 稳定，四个维度任一变化都不同；
+- execute 阶段的所有查询共享一个 REPEATABLE READ 事务；
+- verify 复用同一 session，结束后关闭；`execute_run` finally 兜底；
+- report LLM 前不再持有 reader 事务；
+- resume 后 `snapshot_id` 与首次创建一致，query_evidence 数量不增加；
+- 本地集成测试很慢（2 条 398s、resume 660s），但均通过；CI 会跑完整套件。
+
+> snapshot_id 描述快照身份，不等于“数据库永远冻结”；新 run 仍会在新事务中读取当前数据。
+> execute 批次失败会整批回滚，resume 重跑缺失查询。
+
 ---
 
 ## 3. Definition of Done 对照

@@ -386,6 +386,7 @@ OPT-01 心跳续期
 | 2026-11-28 | v1.31 | OPT-39 远端 CI run 46134549999 全绿（bundle 57.80/61.77 kB；backend 705 passed + 2 skipped、93.71%；frontend 38s；docker 44s） |
 | 2026-11-28 | v1.32 | OPT-50 完成（react-router-dom 6.28→7.18.7；npm audit moderate 0；契约测试拒绝 v6；首屏 63.54/67.51 kB gzip，仍在预算内） |
 | 2026-11-28 | v1.33 | OPT-50 远端 CI run 46136063398 全绿（npm audit 0；bundle 63.54/67.51 kB；backend 706 passed + 2 skipped、93.71%；frontend 48s；docker 40s） |
+| 2026-11-28 | v1.34 | OPT-36 完成（snapshot_id 稳定哈希；execute 所有查询共享 REPEATABLE READ 事务，verify 复用、report 前关闭；resume 断言 ID 不变；unit 405 passed） |
 
 ---
 
@@ -421,10 +422,11 @@ OPT-01 心跳续期
 | OPT-49 | 依赖漏洞扫描进 CI | P2 | **完成**（pip-audit 无已知漏洞；npm audit high 门槛通过，2 个 React Router moderate 已记录；CI 契约测试；见 docs/03 §25.44、docs/05 §2.50） |
 | OPT-39 | 前端路由级懒加载 + 包体预算 | P2 | **完成**（三页 + ReportPanel 懒加载；首屏 entry 57.80 kB gzip / total 61.77 kB；`check:bundle` 预算 70/80 进 CI；见 docs/03 §25.45、docs/05 §2.51） |
 | OPT-50 | React Router v7 升级 | P1 | **完成**（`react-router-dom@7.18.7`；npm audit moderate 0；契约测试拒绝 v6；entry 63.54/67.51 kB gzip 仍在预算内；见 docs/03 §25.46、docs/05 §2.52） |
+| OPT-36 | 快照语义：稳定 `snapshot_id` + run 级 reader 事务 | P2 | **完成**（ID 改为 tenant/data_version/rule_version/period 稳定哈希；execute 所有查询共享 REPEATABLE READ 事务，verify 复用并在 report 前关闭；resume 断言 ID 不变；见 docs/03 §25.47、docs/05 §2.53） |
 
 > OPT-36 起为条件/候选任务，见 §12.5；§11 只保留状态。
 >
-> **§12 状态：Wave A/B + OPT-42…OPT-50 + OPT-39 完成；OPT-36/37/38 条件任务未启动。**
+> **§12 状态：Wave A/B + OPT-42…OPT-50 + OPT-36 + OPT-39 完成；OPT-37/38 条件任务未启动。**
 
 ---
 
@@ -444,7 +446,7 @@ OPT-01 心跳续期
 | 评测（真实 DeepSeek） | **20/20（完成类 18/18 + 拒绝类 2/2）**、12/12、P50 **7,197** / P90 **12,427** / P95 **13,649 ms**、35 次成功调用（plan_spec 18 / report 17）、fallback 3/18（16.7%；空回答 2 + 数字不合规 1）；P95 在 15s 目标内 |
 | 迁移 | HEAD `0010_perf_indexes`（7 索引 + 冗余索引清理） |
 | 部署 | compose `db/api/worker/reaper`；CI 三 job 全绿；本机 Docker Hub 已配置 registry mirror |
-| 已知债务 | docs/04 的 token/测试数仍手写、platform 表无 RLS、JWT 无法撤销、快照语义偏名义、真实模型空回答 2/18 + 数字不合规 1/18、成本未配单价、devDependencies（vitest/tinypool）仍有 dev-only 公告 |
+| 已知债务 | docs/04 的 token/测试数仍手写、platform 表无 RLS、JWT 无法撤销、真实模型空回答 2/18 + 数字不合规 1/18、成本未配单价、devDependencies（vitest/tinypool）仍有 dev-only 公告 |
 
 ### 12.2 计划原则
 
@@ -731,7 +733,7 @@ OPT-01 心跳续期
 
 | ID | 任务 | 优先级 | 触发条件 | 估算 |
 |---|---|---|---|---|
-| OPT-36 | 快照语义：稳定 `snapshot_id` + run 级 reader 事务 | P2 | 想强化“同一快照”叙事时 | 6 h |
+| OPT-36 | 快照语义：稳定 `snapshot_id` + run 级 reader 事务 | P2 | **完成**（2026-11-28；见 docs/03 §25.47、docs/05 §2.53） |
 | OPT-37 | platform 表 RLS（应用层 WHERE 之外的 DB 防线） | P3 | 明确要讲“DB 层租户隔离覆盖 platform”时 | 8 h |
 | OPT-38 | JWT 撤销/登出黑名单 + active/role 回查 | P3 | 安全叙事需要“登出即失效”时 | 4 h |
 | OPT-39 | 前端路由级懒加载 + 包体预算（拆 react-markdown） | P2 | 首屏性能成为演示重点时 | 4 h |

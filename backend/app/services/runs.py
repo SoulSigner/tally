@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 from hashlib import sha256
 from typing import Any
 from uuid import uuid4
@@ -308,12 +308,11 @@ class RunService:
             )
             data_version = meta.get("data_version")
             rule_version = meta.get("rule_version")
-            now = datetime.now(UTC)
             snapshot_id = self._snapshot_id(
                 tenant_id=user.tenant_id,
                 data_version=data_version,
                 rule_version=rule_version,
-                as_of=now,
+                period=period_value,
             )
             if parent_run_id:
                 parent = self._fetch(session, parent_run_id)
@@ -400,14 +399,21 @@ class RunService:
 
     @staticmethod
     def _snapshot_id(
-        *, tenant_id: str, data_version: str | None, rule_version: str | None, as_of: datetime
+        *, tenant_id: str, data_version: str | None, rule_version: str | None, period: str
     ) -> str:
+        """Stable identity for the data/rule/tenant/period combination.
+
+        `as_of` is deliberately excluded: the identity describes the snapshot
+        contents, so retrying or re-creating the same analysis keeps the same
+        id. The executor's REPEATABLE READ transaction provides the
+        point-in-time read consistency.
+        """
         payload = "|".join(
             [
-                data_version or "unknown-data",
-                as_of.isoformat(),
-                rule_version or "unknown-rule",
                 tenant_id,
+                data_version or "unknown-data",
+                rule_version or "unknown-rule",
+                period,
             ]
         )
         return sha256(payload.encode("utf-8")).hexdigest()

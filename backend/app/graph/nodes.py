@@ -26,7 +26,7 @@ from app.domain.analyst import Analyst, AnalystResult, DifferenceBridge
 from app.domain.catalog import SemanticCatalog, get_catalog
 from app.domain.compiler import CompiledQuery, SqlCompiler
 from app.domain.context import ExecutionContext
-from app.domain.executor import QueryEvidence, ReaderExecutor
+from app.domain.executor import ReaderExecutor
 from app.domain.numbers import NumberWhitelist
 from app.domain.pii import pii_kinds
 from app.domain.plan import AnalysisPlan
@@ -252,16 +252,18 @@ def _govern_body(state: AnalysisState, deps: StageDependencies) -> dict[str, Any
 def _execute_body(state: AnalysisState, deps: StageDependencies) -> dict[str, Any]:
     ctx = _context(state)
     snapshot_id = state.get("snapshot_id") or f"snap_{state['run_id']}"
+    queries = _compiled_from_state(state, deps)
     existing = {item["query_key"]: item for item in deps.evidence.load(state["run_id"])}
-    evidence: list[dict[str, Any]] = []
-    for query in _compiled_from_state(state, deps):
-        if query.query_key in existing:
-            evidence.append(existing[query.query_key])
-            continue
-        result: QueryEvidence = deps.executor.execute(query, ctx, snapshot_id)  # type: ignore[union-attr]
-        deps.evidence.save(state["run_id"], result)
-        evidence.append(
-            {
+    missing = [query for query in queries if query.query_key not in existing]
+    if missing:
+        # One REPEATABLE READ transaction for the whole execute stage; this
+        # session stays open through analyze and verify, then closes before
+        # the report LLM call.
+        deps.executor.begin(ctx, snapshot_id)  # type: ignore[union-attr]
+        results = deps.executor.execute_many(missing, ctx, snapshot_id)  # type: ignore[union-attr]
+        for result in results:
+            deps.evidence.save(state["run_id"], result)
+            existing[result.query_key] = {
                 "query_key": result.query_key,
                 "purpose": result.purpose,
                 "result": result.result,
@@ -272,8 +274,7 @@ def _execute_body(state: AnalysisState, deps: StageDependencies) -> dict[str, An
                 "cost_estimate": None,
                 "latency_ms": result.latency_ms,
             }
-        )
-    return {"evidence": evidence}
+    return {"evidence": [existing[query.query_key] for query in queries]}
 
 
 def _first_row(item: Mapping[str, Any]) -> Any:
@@ -385,7 +386,16 @@ def _verify_body(state: AnalysisState, deps: StageDependencies) -> dict[str, Any
             for item in (state.get("evidence") or deps.evidence.load(state["run_id"]))
         ),
     )
-    report: VerificationReport = deps.verifier.verify(_context(state), expected)  # type: ignore[union-attr]
+    report: VerificationReport
+    deps.executor.begin(_context(state), state.get("snapshot_id") or f"snap_{state['run_id']}")  # type: ignore[union-attr]
+    try:
+        report = deps.verifier.verify(  # type: ignore[union-attr]
+            _context(state),
+            expected,
+            snapshot_id=state.get("snapshot_id"),
+        )
+    finally:
+        deps.executor.close(state["run_id"])  # type: ignore[union-attr]
     if not report.passed:
         failed = [check.name for check in report.checks if check.status != "PASSED"]
         raise VerificationFailed(f"verification failed: {', '.join(failed)}")

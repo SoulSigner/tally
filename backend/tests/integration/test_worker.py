@@ -287,6 +287,7 @@ def test_resume_after_execute_reuses_evidence(
     runs: RunService, analyst: AuthUser, admin_conn: Any
 ) -> None:
     run = create_run(runs, analyst)
+    snapshot_before = run.snapshot_id
     isolate_queue(admin_conn, [run.id])
     first_worker = AnalysisWorker(runs=runs, worker_id=f"worker_{uuid4().hex[:8]}")
     assert first_worker.run_once() is True
@@ -309,6 +310,7 @@ def test_resume_after_execute_reuses_evidence(
 
     resumed = runs.get_run_internal(run.id)
     assert resumed.status == "COMPLETED"
+    assert resumed.snapshot_id == snapshot_before
     evidence_after = admin_conn.execute(
         "SELECT COUNT(*) FROM platform.query_evidence WHERE run_id = %s", (run.id,)
     ).fetchone()[0]
