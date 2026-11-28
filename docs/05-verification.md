@@ -27,8 +27,8 @@
 
 ```powershell
 ruff check backend        # All checks passed
-pytest -q                 # CI: 709 passed, 2 skipped, 2 deselected；本地含 dist 时 711 selected
-pytest --cov=app          # CI: 93.72%（4874 行 / 299 未覆盖）
+pytest -q                 # CI: 730 passed, 2 skipped, 2 deselected；本地含 dist 时 732 selected
+pytest --cov=app          # CI: 93.68%（4874 行 / 299 未覆盖）
 cd frontend; npm run lint          # 0 problems
 cd frontend; npm run test:coverage # 69 passed；覆盖率门槛通过
 cd frontend; npm run build         # tsc --noEmit + vite build 成功
@@ -1144,6 +1144,7 @@ ruff / mypy → 通过
 
 > `tally_worker` 是受信任的跨租户角色；生产需独立凭据与网络边界。`app_meta`/`eval_runs`
 > 是全局表，刻意不加 RLS。
+> 远端 CI run `46163096318`：backend 730 passed + 2 skipped、93.68%；frontend 30s、docker 45s，全绿。
 
 ---
 
@@ -1152,7 +1153,7 @@ ruff / mypy → 通过
 | 项 | 证据 | 状态 |
 |---|---|---|
 | 先写失败测试并确认 RED | 各阶段实现记录（P1 §20、P5 §23、恢复缺陷复现测试） | ✅ |
-| 最小实现转 GREEN | CI `pytest` 709 passed + 2 skipped（dist 未构建）；覆盖率 93.72% | ✅ |
+| 最小实现转 GREEN | CI `pytest` 730 passed + 2 skipped（dist 未构建）；覆盖率 93.68% | ✅ |
 | 回归测试 | 全量 pytest + 前端测试 | ✅ |
 | `ruff check` | All checks passed | ✅ |
 | 前端构建 | `npm run build` 成功（首屏 entry 63.54 kB / gzip 67.51 kB；bundle 预算 70/80） | ✅ |

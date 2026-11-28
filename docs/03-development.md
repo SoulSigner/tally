@@ -4536,6 +4536,7 @@ test_schema.py：113 passed（含 platform RLS policy / worker BYPASSRLS）
 test_audit_chain_integration.py：5 passed（全局链 + 篡改检测）
 test_ops_metrics.py：5 passed
 ruff / mypy：通过
+远端 CI run 46163096318：730 passed + 2 skipped、93.68%；frontend 30s、docker 45s
 ```
 
 **安全语义**：
